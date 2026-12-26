@@ -2002,7 +2002,7 @@ scope for the rewrite. Replace it, without Electron:
 - Tests: Playwright (already used by the current UI) against both the
   old and the new UI for the shared scenarios.
 
-Status: **step 15a done (15a, uncommitted)**: design in
+Status: **step 15a done (15a, 67f02b070)**: design in
 [GUI.md](GUI.md). Feasibility on the cluster: crates.io and npm are
 reachable from the compute nodes, the wasm32 target installs, Tauri's
 Linux libraries (webkit2gtk-4.1, libsoup3) are missing on the hosts and

@@ -228,7 +228,7 @@ Status (13, a2cbf9958).
 
 - `.github/workflows/rust.yml` runs on every push and pull request that
   touches `rust/` (or the workflow), except `rust/gui/` (its own workflow
-  `gui.yml`, see "GUI"; (15a, uncommitted)): `cargo build --release --workspace`,
+  `gui.yml`, see "GUI"; (15a, 67f02b070)): `cargo build --release --workspace`,
   `cargo clippy --workspace --all-targets -- -D warnings` and
   `cargo test --release --workspace` with `KAPPA_ORACLE=none`, on Linux
   x86_64 (`ubuntu-latest`), Linux aarch64 (`ubuntu-24.04-arm`), macOS
@@ -541,7 +541,7 @@ also covers the interactive mode of `KaSim`.
 
 ## GUI
 
-Status (15a, uncommitted): first slice. `rust/gui/` is a separate cargo
+Status (15a, 67f02b070): first slice. `rust/gui/` is a separate cargo
 workspace (not built by `cargo build` in `rust/`) with the replacement of
 the OCaml/js_of_ocaml UI: a Tauri 2 desktop app (`kappa-gui`) and a
 Leptos front end compiled to wasm32, on an engine API over the ported

@@ -1,6 +1,6 @@
 # The GUI in Rust (Phase 15): Tauri 2 + Leptos
 
-Status: **step 15a (15a, uncommitted)**: feasibility checked, architecture
+Status: **step 15a (15a, 67f02b070)**: feasibility checked, architecture
 below, first vertical slice built and tested (editor with highlighting
 and located errors, simulation with pause/continue, SVG plot; engine,
 HTTP backend, Leptos front end, Tauri shell). Later steps: §5 and §8.
