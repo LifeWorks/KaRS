@@ -86,16 +86,16 @@ fn ub11_implicit_ascending_unchanged() {
 
 #[test]
 fn ub11_corpus_snapshots_compile() {
-    // KaSim's own max-reached snapshots of counter models
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    // KaSim's own max-reached snapshots of counter models (copies of the
+    // generated, untracked tests/integration/compiler/{d}/output/
+    // counter_perturbation.ka, so the test runs on a clean checkout)
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
     for d in [
         "counters_everywhere",
         "counters_perturbation",
         "counters_signature_with_contact_map",
     ] {
-        let f = root.join(format!(
-            "tests/integration/compiler/{d}/output/counter_perturbation.ka"
-        ));
+        let f = root.join(format!("ub11_{d}.ka.txt"));
         let st = compile(
             &[f.to_string_lossy().to_string()],
             &Options::new(Syntax::V4),

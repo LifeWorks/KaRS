@@ -1,0 +1,9 @@
+# Rust rewrite (branch rust-rewrite): OCaml written for the differential
+# oracle. Not reformatted: the known-diff patches in dev/oracle/known_diffs
+# are line-based against these files, and the oracle harness is removed with
+# the OCaml sources (PLAN.md, phase 16).
+dev/oracle/**
+core/dataStructures/lockstep.ml
+core/dataStructures/random_tree.mli
+core/simulation/generic_rule_interpreter.ml
+core/simulation/state_interpreter.ml
