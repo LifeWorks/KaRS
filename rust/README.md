@@ -232,7 +232,7 @@ Status (13, a2cbf9958).
   `cargo clippy --workspace --all-targets -- -D warnings` and
   `cargo test --release --workspace` with `KAPPA_ORACLE=none`, on Linux
   x86_64 (`ubuntu-latest`), Linux aarch64 (`ubuntu-24.04-arm`), macOS
-  arm64 (`macos-latest`) and Windows x86_64 (`windows-latest`). The tests
+  arm64 (`macos-15`; `macos-latest` jobs were not picked up for lack of runner capacity in December 2026) and Windows x86_64 (`windows-latest`). The tests
   are built optimised but without the release profile's fat LTO
   (`CARGO_PROFILE_RELEASE_LTO=false`, 16 codegen units), which would make
   each of the ~120 test executables a whole-program link; the LTO build
