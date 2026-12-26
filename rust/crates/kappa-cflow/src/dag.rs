@@ -376,136 +376,214 @@ pub fn prehash(_parameter: &Parameter, _handler: &Handler, error: Errors, graph:
     (error, smash(&l))
 }
 
-/// The suffix of a `to_beat` key list (shared vector + start)
+/// The suffix of a bound (shared vector + start)
 #[derive(Debug, Clone)]
 struct Suffix {
     v: Rc<Vec<Key>>,
     start: usize,
 }
 
+/// A bound of the search: `None` = no bound
 type ToBeat = Option<Suffix>;
 
-/// `pop [x] to_beat`
-fn pop(t: &Key, to_beat: &ToBeat) -> Option<ToBeat> {
-    match to_beat {
-        None => Some(None),
-        Some(s) => match s.v.get(s.start) {
-            None => None,
-            Some(tr) => match compare_elt(t, tr) {
-                Ordering::Less => Some(None),
-                Ordering::Equal => Some(Some(Suffix { v: s.v.clone(), start: s.start + 1 })),
-                Ordering::Greater => None,
-            },
-        },
+/// `pop keys to_beat`: the bound left after `keys`; `None` if `keys` is
+/// worse than the bound, `Some None` if it is better
+fn pop(keys: &[Key], to_beat: &ToBeat) -> Option<ToBeat> {
+    let Some(s) = to_beat else { return Some(None) };
+    let mut p = s.start;
+    for k in keys {
+        match compare_elt(k, s.v.get(p)?) {
+            Ordering::Less => return Some(None),
+            Ordering::Equal => p += 1,
+            Ordering::Greater => return None,
+        }
     }
+    Some(Some(Suffix { v: s.v.clone(), start: p }))
 }
 
-/// a successful visit: (encoding, map, fresh position, residue)
-type Visit = (Vec<Key>, Map<i64, i64>, i64, ToBeat);
+/// UB-155: at most this many partial encodings (states) are kept per step
+/// of the search; beyond, the first ones (the form stays an encoding of the
+/// graph, only its canonicity can be lost)
+const MAX_STATES: usize = 32;
 
-/// the result of `aux`: (map, fresh position, encoding, residue)
-type AuxOut = (Map<i64, i64>, i64, Vec<Key>, ToBeat);
+/// A state of the search: the position of each node already encoded
+/// (`-1`: not yet) and the next fresh position
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct State {
+    pos: Vec<i64>,
+    fresh: i64,
+}
 
+/// The canonical form search (UB-155): the smallest depth-first encoding
+/// (`compare_elt` order) over every order of the causes of every node.
+/// Upstream (`best_sibbling`) kept one cause per step and, on a tie with the
+/// recorded cause, replaced it while keeping the tie's residue (computed
+/// against the record: an empty bound), so the rest of the encoding was cut
+/// and the form was `[]`. Here a step keeps every state reaching the
+/// smallest encoding of the step; a tied cause whose new nodes only lead to
+/// that cause (a closed region) with the same successors as a kept one is
+/// an automorphic image and is dropped; at most `MAX_STATES` states.
 struct Canon<'a> {
     graph: &'a Graph,
+    /// the nodes whose causes (resp. conflict causes) contain the node
+    succ: Vec<Vec<i64>>,
+    succ_conflict: Vec<Vec<i64>>,
 }
 
-impl Canon<'_> {
+impl<'a> Canon<'a> {
+    fn new(graph: &'a Graph) -> Self {
+        let n = graph.labels.length();
+        let mut succ = vec![Vec::new(); n];
+        let mut succ_conflict = vec![Vec::new(); n];
+        for i in 0..n {
+            for &j in Self::sibblings(&graph.pred, i as i64).iter() {
+                if let Some(v) = usize::try_from(j).ok().and_then(|j| succ.get_mut(j)) {
+                    v.push(i as i64);
+                }
+            }
+            for &j in Self::sibblings(&graph.conflict_pred, i as i64).iter() {
+                if let Some(v) = usize::try_from(j).ok().and_then(|j| succ_conflict.get_mut(j)) {
+                    v.push(i as i64);
+                }
+            }
+        }
+        Canon { graph, succ, succ_conflict }
+    }
+
     fn label(&self, i: i64) -> Rc<Node> {
         match usize::try_from(i) {
-            Ok(i) => self.graph.labels.get(i).clone(),
-            Err(_) => Rc::new((NodeKind::Fictitious, String::new())),
+            Ok(i) if i < self.graph.labels.length() => self.graph.labels.get(i).clone(),
+            _ => Rc::new((NodeKind::Fictitious, String::new())),
         }
     }
 
     fn sibblings(a: &DynArray<Vec<i64>>, i: i64) -> Vec<i64> {
         match usize::try_from(i) {
-            Ok(i) => a.get(i).clone(),
-            Err(_) => Vec::new(),
+            Ok(i) if i < a.length() => a.get(i).clone(),
+            _ => Vec::new(),
         }
     }
 
-    fn g(&self, map: &Map<i64, i64>, x: i64) -> Key {
-        match map.find_option(&x) {
-            Some(x) => Key::Former(*x),
-            None => Key::Fresh(self.label(x)),
+    fn pos(s: &State, i: i64) -> i64 {
+        usize::try_from(i).ok().and_then(|i| s.pos.get(i).copied()).unwrap_or(-1)
+    }
+
+    fn g(&self, s: &State, x: i64) -> Key {
+        match Self::pos(s, x) {
+            -1 => Key::Fresh(self.label(x)),
+            p => Key::Former(p),
         }
     }
 
-    fn sort_sibblings(&self, map: &Map<i64, i64>, mut l: Vec<i64>) -> Vec<i64> {
-        l.sort_by(|a, b| compare_elt(&self.g(map, *a), &self.g(map, *b)));
-        l
+    fn succs(&self, i: i64) -> (&[i64], &[i64]) {
+        match usize::try_from(i) {
+            Ok(i) if i < self.succ.len() => (&self.succ[i], &self.succ_conflict[i]),
+            _ => (&[], &[]),
+        }
     }
 
-    /// `best_sibbling m f candidates not_best to_beat record`;
-    /// `not_best` is stored in push order (OCaml prepends)
-    fn best_sibbling(
-        &self,
-        m: &Map<i64, i64>,
-        f: i64,
-        candidates: &[i64],
-        mut not_best: Vec<i64>,
-        mut to_beat: ToBeat,
-    ) -> Option<(Vec<i64>, Visit)> {
-        let mut record: Option<(i64, Visit)> = None;
-        for t in candidates {
-            match self.visit(*t, m, f, &to_beat) {
-                None => not_best.push(*t),
-                Some((encoding, map, fresh, residue)) => {
-                    if residue.is_none() {
-                        to_beat = Some(Suffix { v: Rc::new(encoding.clone()), start: 0 });
-                    }
-                    if let Some((best, _)) = &record {
-                        not_best.push(*best);
-                    }
-                    record = Some((*t, (encoding, map, fresh, residue)));
+    /// The nodes not encoded in `s` reachable from `t` through causes and
+    /// conflict causes lead only to `t` (only `t` has a successor outside)
+    fn closed(&self, s: &State, t: i64) -> bool {
+        let mut inside = vec![false; s.pos.len()];
+        let mark = |inside: &mut Vec<bool>, v: i64| match usize::try_from(v).ok().and_then(|v| inside.get_mut(v)) {
+            Some(b) if !*b => {
+                *b = true;
+                true
+            }
+            _ => false,
+        };
+        let mut region = vec![t];
+        mark(&mut inside, t);
+        let mut k = 0;
+        while k < region.len() {
+            let u = region[k];
+            for v in Self::sibblings(&self.graph.pred, u).into_iter().chain(Self::sibblings(&self.graph.conflict_pred, u)) {
+                if Self::pos(s, v) == -1 && mark(&mut inside, v) {
+                    region.push(v);
                 }
             }
+            k += 1;
         }
-        record.map(|(_, r)| {
-            not_best.reverse();
-            (not_best, r)
+        region.iter().skip(1).all(|&u| {
+            let (a, b) = self.succs(u);
+            a.iter().chain(b.iter()).all(|&v| usize::try_from(v).ok().and_then(|v| inside.get(v).copied()).unwrap_or(false))
         })
     }
 
-    /// `aux m f l sol to_beat`
-    fn aux(&self, m: Map<i64, i64>, f: i64, l: Vec<i64>, sol: Vec<Key>, to_beat: ToBeat) -> Option<AuxOut> {
-        let (mut m, mut f, mut l, mut sol, mut to_beat) = (m, f, l, sol, to_beat);
-        loop {
-            if l.is_empty() {
-                return Some((m, f, sol, to_beat));
-            }
-            let (not_best, (best, map, fresh_pos, to_beat_after)) = self.best_sibbling(&m, f, &l, Vec::new(), to_beat)?;
-            m = map;
-            f = fresh_pos;
-            l = not_best;
-            sol.extend(best);
-            to_beat = to_beat_after;
-        }
+    /// `t` and `t2`, tied from `s`, are exchanged by an automorphism that
+    /// fixes the nodes encoded in `s`
+    fn equivalent(&self, s: &State, t: i64, t2: i64) -> bool {
+        Self::pos(s, t) == -1 && Self::pos(s, t2) == -1 && self.succs(t) == self.succs(t2) && self.closed(s, t) && self.closed(s, t2)
     }
 
-    /// `visit i map fresh_pos to_beat`
-    fn visit(&self, i: i64, map: &Map<i64, i64>, fresh_pos: i64, to_beat: &ToBeat) -> Option<Visit> {
-        if let Some(j) = map.find_option(&i) {
-            let k = Key::Former(*j);
-            let to_beat = pop(&k, to_beat)?;
-            return Some((vec![k], map.clone(), fresh_pos, to_beat));
+    /// The smallest encoding of node `i` from state `s` and every state
+    /// reaching it; `None` if it is worse than `to_beat`
+    fn visit(&self, i: i64, s: &State, to_beat: &ToBeat) -> Option<(Vec<Key>, Vec<State>)> {
+        if Self::pos(s, i) != -1 {
+            let k = self.g(s, i);
+            pop(std::slice::from_ref(&k), to_beat)?;
+            return Some((vec![k], vec![s.clone()]));
         }
-        let map = map.add(i, fresh_pos);
-        let fresh_pos = fresh_pos + 1;
+        let mut s0 = s.clone();
+        if let Some(p) = usize::try_from(i).ok().and_then(|i| s0.pos.get_mut(i)) {
+            *p = s.fresh;
+        }
+        s0.fresh += 1;
         let fresh = Key::Fresh(self.label(i));
-        let to_beat = pop(&fresh, to_beat)?;
-        let sibbling1 = Self::sibblings(&self.graph.pred, i);
-        let sibbling2 = Self::sibblings(&self.graph.conflict_pred, i);
-        let sibbling1 = self.sort_sibblings(&map, sibbling1);
-        let (map, fresh_pos, mut list, to_beat) = self.aux(map, fresh_pos, sibbling1, vec![fresh], to_beat)?;
-        let to_beat = pop(&Key::Stop, &to_beat)?;
-        list.push(Key::Stop);
-        let sibbling2 = self.sort_sibblings(&map, sibbling2);
-        let (map, fresh_pos, mut list, to_beat) = self.aux(map, fresh_pos, sibbling2, list, to_beat)?;
-        let to_beat = pop(&Key::Stop, &to_beat)?;
-        list.push(Key::Stop);
-        Some((list, map, fresh_pos, to_beat))
+        let mut to_beat = pop(std::slice::from_ref(&fresh), to_beat)?;
+        let mut list = vec![fresh];
+        let mut states = vec![s0];
+        for sibblings in [Self::sibblings(&self.graph.pred, i), Self::sibblings(&self.graph.conflict_pred, i)] {
+            let mut cur: Vec<(State, Vec<i64>)> = states.into_iter().map(|s| (s, sibblings.clone())).collect();
+            while cur.first().is_some_and(|(_, l)| !l.is_empty()) {
+                let mut best: Option<Rc<Vec<Key>>> = None;
+                let mut next: Vec<(State, Vec<i64>)> = Vec::new();
+                let mut kept: Vec<(usize, i64)> = Vec::new();
+                for (k, (s, l)) in cur.iter().enumerate() {
+                    let mut order: Vec<usize> = (0..l.len()).collect();
+                    order.sort_by(|&a, &b| compare_elt(&self.g(s, l[a]), &self.g(s, l[b])));
+                    for &o in &order {
+                        let t = l[o];
+                        let bound = match &best {
+                            Some(e) => Some(Suffix { v: e.clone(), start: 0 }),
+                            None => to_beat.clone(),
+                        };
+                        let Some((e, outs)) = self.visit(t, s, &bound) else { continue };
+                        let better = best.as_ref().is_none_or(|b| compare_canonic(&e, b) == Ordering::Less);
+                        if better {
+                            best = Some(Rc::new(e));
+                            next.clear();
+                            kept.clear();
+                        } else if kept.iter().any(|&(k2, t2)| k2 == k && self.equivalent(s, t2, t)) {
+                            continue;
+                        }
+                        kept.push((k, t));
+                        let mut rest = l.clone();
+                        rest.remove(o);
+                        for out in outs {
+                            let x = (out, rest.clone());
+                            if next.len() < MAX_STATES && !next.contains(&x) {
+                                next.push(x);
+                            }
+                        }
+                    }
+                }
+                let best = best?;
+                to_beat = pop(&best, &to_beat)?;
+                list.extend(best.iter().cloned());
+                cur = next;
+            }
+            to_beat = pop(&[Key::Stop], &to_beat)?;
+            list.push(Key::Stop);
+            states = Vec::new();
+            for (s, _) in cur {
+                if !states.contains(&s) {
+                    states.push(s);
+                }
+            }
+        }
+        Some((list, states))
     }
 }
 
@@ -519,9 +597,10 @@ pub fn canonicalize(
 ) -> (Errors, LogInfo, CanonicalForm) {
     let kasa = h::get_kasa_parameters(parameter);
     let (error, log_info) = story_profiling::add_event(kasa, error, StepKind::CannonicFormComputation, None, log_info);
-    let c = Canon { graph };
-    let output = match c.visit(graph.root, &Map::empty(), 0, &None) {
-        Some((rep, _, _, _)) => rep,
+    let c = Canon::new(graph);
+    let start = State { pos: vec![-1; graph.labels.length()], fresh: 0 };
+    let output = match c.visit(graph.root, &start, &None) {
+        Some((rep, _)) => rep,
         None => Vec::new(),
     };
     let (error, log_info) = story_profiling::close_event(kasa, error, StepKind::CannonicFormComputation, None, log_info);

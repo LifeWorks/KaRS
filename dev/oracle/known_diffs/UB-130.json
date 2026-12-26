@@ -1,0 +1,19 @@
+{
+  "ub": "UB-130",
+  "status": "fixed",
+  "commit": "",
+  "summary": "Parallel_bonds.apply_gen read both pre-states of the other sites from the first tuple (x') in the Snd case. Fixed together with UB-154 (whose unsound Undefined branch this read masked): Snd reads y'. Its OCaml change is part of UB-154.patch; Rust kappa-reachability parallel_bonds.rs. Part of the patched KaSa (patched_kasa), strict.",
+  "oracle_patch": "",
+  "patched_kasa": true,
+  "patched_oracle": {
+    "tools": [
+      "KaSa",
+      "KaSaAgent",
+      "oracle_kasa_reachability"
+    ],
+    "mode": "strict",
+    "env": "KNOWN_DIFFS_PATCHED_BIN",
+    "patch_of": "UB-154"
+  },
+  "rules": []
+}

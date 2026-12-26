@@ -1,19 +1,20 @@
 # Known differences: accepting the effect of fixed upstream bugs in the oracle gates
 
-Status (end of the rewrite, 2026-12-25): the registry holds 120 entries,
+Status (end of the rewrite, 2026-12-25; updated (ub155, uncommitted)): the registry holds 123 entries,
 all `"fixed"`: one per fixed upstream bug that changes some output (the
 fixed bugs without an observable effect and the Rust-only ones have no
-entry; UPSTREAM_BUGS.md has all 139). 94 entries carry their own OCaml
+entry; UPSTREAM_BUGS.md has all 140). 96 entries carry their own OCaml
 patch (the `PATCHES` of the final combined patched oracle
-runs/11/patched-b6/bin); 24 others name the patch that covers them
+runs/11/patched-b7/bin); 25 others name the patch that covers them
 (`"patched_oracle": {"patch_of": ...}`), and the last two are explained
-by rules alone (UB-151, UB-152: OCaml not patched). 53 entries are
-`"patched_kasa": true`; the 41 of them with a patch of their own make
+by rules alone (UB-151, UB-152: OCaml not patched). 55 entries are
+`"patched_kasa": true`; the 42 of them with a patch of their own make
 the oracle's `KASA_PATCHES`. The gates compare the Rust tools
 strictly against that patched oracle; the rules (KaDE hooks, accept rules
 for OCaml-only stack overflows, the agents' rules UB-151/UB-152) explain
-what a patch cannot. The open bugs UB-104, UB-130, UB-154 and UB-155 have
-no entry (Rust reproduces them). The history, fix by fix:
+what a patch cannot. The open bug UB-104 has no entry (Rust reproduces
+it); UB-155, UB-154 and UB-130, open until then, were fixed in batch
+ub155 (ub155, uncommitted). The history, fix by fix:
 
 Mechanism implemented (`dev/oracle/known_diffs.py`); registry:
 UB-142 (KaDE, hook on a patched OCaml KaDE; fixed in Rust, 7c8b2aa5a),
@@ -50,8 +51,13 @@ comparison against the patched OCaml ("Patched fixes of batch b5" below).
 Batch b6 (UB-2, UB-10, UB-13, UB-17, UB-35, UB-36, UB-40; the long
 counter chains of UB-11 (b6, 08ed64bb9)): strict comparison against the
 patched OCaml ("Patched fixes of batch b6" below).
-Current combined patched oracle: runs/11/patched-b6/bin (b6, 08ed64bb9).
-Before: runs/11/patched-b5/bin (b5, 6aa0f8d19).
+Batch ub155 (UB-155, UB-154 with UB-130; KaStor's canonical form of a
+story, KaSa's pairs of bonds (ub155, uncommitted)): strict comparison
+against the patched OCaml ("Patched fixes of batch ub155" below).
+Current combined patched oracle: runs/11/patched-b7/bin
+(ub155, uncommitted) (patched-b6 + UB-155.patch + UB-154.patch). Before:
+runs/11/patched-b6/bin (b6, 08ed64bb9), runs/11/patched-b5/bin (b5,
+6aa0f8d19).
 
 ## Problem
 
@@ -258,7 +264,7 @@ UB-18 + UB-1 (with UB-9) + UB-61 (with UB-62) + UB-3 (with UB-4, UB-5,
 UB-6) + UB-7 + UB-11 (with UB-12) + UB-15 + UB-14 + UB-23 + UB-27 + UB-28 +
 UB-29 + UB-25 + UB-26 + UB-32 (with UB-31), 2026-12-24):
 `/data/fengs/kappa-hpc/runs/11/patched-ub31/bin`. **Superseded:** the final
-build, with all 94 patches, is `/data/fengs/kappa-hpc/runs/11/patched-b6/bin`
+build, with all 96 patches, is `/data/fengs/kappa-hpc/runs/11/patched-b7/bin` (ub155, uncommitted; before: patched-b6, 94 patches)
 and the gates export `KNOWN_DIFFS_PATCHED_BIN` with it (TESTING.md, section 1).
 (older builds: `runs/11/patched-ub25/bin` has everything but the
 environment reader fix UB-32/UB-31, `runs/11/patched-ub29/bin` has everything but the KaSimAgent
@@ -1224,6 +1230,29 @@ change). Without a patched oracle the affected tests skip or map back and
 count the cases (see the entries). Gate scripts
 runs/11/b6/{build,testsA,testsB,rest1,rest2}.sh. Reach and gate numbers:
 UPSTREAM_BUGS.md, "Batch b6 checks".
+
+### Patched fixes of batch ub155 (UB-155; UB-154 with UB-130)
+
+**Status: Fixed in Rust (ub155, uncommitted).** The three new entries have
+`"rules": []` and compare **strictly** against `$KNOWN_DIFFS_PATCHED_BIN`
+(runs/11/patched-b7/bin); both new patches are line-neutral:
+
+- `UB-155.patch` (dag.ml): `canonicalize` replaced by the exact search of
+  the smallest depth-first encoding (150 lines for 150; the `__POS__` at
+  line 712 stays). Tools: KaStor, KaSim, KaSimAgent (story output),
+  `oracle_causal`, `oracle_kastor`. Changes the stories of every story
+  with two tied causes (classes split; story files, `*_Summary.dat`,
+  counts, numbering).
+- `UB-154.patch` (parallel_bonds.ml; `"patched_kasa": true`): the first
+  agent's other site decides whether a rule makes a pair; a pair whose
+  second agent is not bound back is non-parallel (`Val false`), unless the
+  closure proves the partner (then impossible). Also holds the UB-130
+  change (`Snd` reads `y'`), so `UB-130.json` has
+  `"patch_of": "UB-154"`. Tools: KaSa, KaSaAgent,
+  `oracle_kasa_reachability`.
+
+Gate scripts runs/11/ub155/{build,testsA,testsB,rest1,rest2}.sh. Reach,
+tests and KaSim evidence: UPSTREAM_BUGS.md, the UB-155 and UB-154 entries.
 
 ## Option alias substitution (UB-141)
 

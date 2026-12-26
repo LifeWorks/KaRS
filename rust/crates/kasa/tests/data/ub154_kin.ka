@@ -1,0 +1,21 @@
+%agent: Kin(b, l, s1, z, y)
+%token: t0
+%token: t1
+%token: t2
+'r0' Kin(b[1], z[.]), Kin(b[_], l[1]) -> Kin(b[.], z[.]), . @ inf
+'r1' Kin(l[.], s1[.], y[.]) -> Kin(l[.], s1[.], y[.]) @ [max] (([E] / 1.33)) (0.193)
+'r2' Kin(b[.], s1[_], z[#], y[.])-, Kin(z[.]), Kin(l[.], s1[.])+ @ 10.7
+'r3' Kin(b[s1.Kin], l[.], s1[.]), Kin(l[#], s1[.])-, Kin(s1[.], z[.], y[.])+ @ 0.339
+'r4' Kin(l[.], z[.]), Kin(b[.], l[.], s1[#]) -> Kin(l[101], z[102]), Kin(b[101], l[102], s1[#]) @ 0 {9.12}
+Kin(b[.], l[.], z[#], y[.]) | 13.6 t1 -> Kin(b[.], l[.], z[#], y[.]) | 0 t2 @ [exp] (0.000814004)
+'r6' Kin(b[.], z[_], y[./101]), Kin(z[./101], y[.]) @ 17
+'r7' Kin(b[1], l[.], z[./102], y[./102]), Kin(b[.], l[1], s1[.]), Kin(l[.]) @ 0.00217524 {1e12}
+%obs: 'o0' |Kin(b[#], l[_], z[#], y[_]), Kin(b[_], l[.])|
+%init: 16 Kin(b[.], l[101], s1[.], z[101], y[.])
+%init: 0 Kin(b[.], l[.], s1[.], z[.], y[.])
+%init: 15 t1
+%init: 8.82 t2
+%mod: [true] do $ADD 0.273 Kin(b[.], l[.], y[.]); $ADD 12.3 Kin(b[101], l[.], s1[101], z[.], y[.]); $SPECIES_OF Kin(b[1]), Kin(b[s1.Kin], l[1], z[.]) [true] > "snap.txt";
+%mod: (|t0| <> 2 && |t2| = 10) do $DEL 9.08 Kin(b[1], l[2], z[.], y[.]), Kin(b[.], l[1], s1[.], z[2], y[.]);
+%mod: [E-] > 2000 do $STOP;
+%mod: [E] > 20000 do $STOP;

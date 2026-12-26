@@ -1,0 +1,273 @@
+--- a/core/cflow/dag.ml
++++ b/core/cflow/dag.ml
+@@ -363,138 +363,138 @@
+           !l)) )
+ 
+ let canonicalize parameter _handler log_info error graph =
+-  let asso = Mods.IntMap.empty in
++  (* UB-155: the smallest depth-first encoding (compare_elt order) over every
++     order of the causes of every node. Upstream, best_sibbling kept one cause
++     per step and, on a tie with its record, replaced it and kept the tie's
++     residue (computed against the record: an empty bound), so the rest of
++     the encoding was cut and the form was []. A step keeps every state
++     reaching its smallest encoding (at most max_states); a tied cause whose
++     new nodes only lead to it (a closed region) with the same successors as
++     a kept one is an automorphic image and is dropped. Beyond max_states
++     the first states are kept: the form still encodes the whole graph,
++     only its canonicity can be lost. (Line-neutral patch.) *)
++  (* max_states: the same bound as the Rust port (dag.rs MAX_STATES) *)
++  let max_states = 32 in
++  let n = A.length graph.labels in
+   let label i = try A.get graph.labels i with _ -> FICTITIOUS, "" in
+-  let rec pop (candidate : key list) (to_beat : key list option) =
+-    match candidate, to_beat with
+-    | [], _ | _, None ->
+-      Some to_beat (* candidate is a prefix of to_beat, we output the suffix *)
+-    | _ :: _, Some [] -> None (* the candidate is worse *)
++  let sibblings a i = try A.get a i with _ -> [] in
++  let succ = Array.make n [] and succ_conflict = Array.make n [] in
++  let () =
++    for i = n - 1 downto 0 do
++      List.iter (fun j -> if j >= 0 && j < n then succ.(j) <- i :: succ.(j))
++        (sibblings graph.pred i);
++      List.iter (fun j -> if j >= 0 && j < n then
++                    succ_conflict.(j) <- i :: succ_conflict.(j))
++        (sibblings graph.conflict_pred i)
++    done
++  in
++  let succs i = if i >= 0 && i < n then succ.(i), succ_conflict.(i) else [], [] in
++  let get pos i = if i >= 0 && i < Array.length pos then pos.(i) else -1 in
++  let g pos x = match get pos x with -1 -> Fresh (label x) | p -> Former p in
++  let rec pop keys to_beat =
++    match keys, to_beat with
++    | _, None -> Some None
++    | [], _ -> Some to_beat
++    | _ :: _, Some [] -> None
+     | t :: q, Some (tr :: qr) ->
+       let cmp = compare_elt t tr in
+-      if cmp < 0 then
+-        Some None (* the candidate is better *)
+-      else if cmp = 0 then
+-        pop q (Some qr)
+-      (* we do not know, we look further *)
+-      else
+-        None
+-    (* the candidate is worse *)
+-  in
+-  let rec visit (i : int) (map : int Mods.IntMap.t) (fresh_pos : int)
+-      (to_beat : key list option) =
+-    match Mods.IntMap.find_option i map with
+-    | Some i ->
+-      (* the node has already been seen, we put a pointer *)
+-      (*0*)
+-      (match pop [ Former i ] to_beat with
+-      | None ->
+-        (* to beat is better, we cut the construction *)
+-        None
+-      | Some to_beat ->
+-        (* to beat may be improved, we go on *)
+-        Some ([ Former i ], map, fresh_pos, to_beat))
+-    (*0*)
+-    | None ->
+-      (* the node is seen for the first time *)
+-      let map = Mods.IntMap.add i fresh_pos map in
+-      let fresh_pos = fresh_pos + 1 in
+-      (*0*)
+-      (match pop [ Fresh (label i) ] to_beat with
+-      | None -> None
+-      | Some (to_beat : key list option) ->
+-        (*1*)
+-        let sibbling1 = try A.get graph.pred i with Not_found -> [] in
+-        let sibbling2 =
+-          try A.get graph.conflict_pred i with Not_found -> []
+-        in
+-        let rec best_sibbling (m : int Mods.IntMap.t) (f : int)
+-            (candidates : int list) (not_best : int list)
+-            (to_beat : key list option)
+-            (record :
+-              (int * (key list * int Mods.IntMap.t * int * key list option))
+-              option) =
+-          match candidates with
+-          | [] ->
+-            (*2*)
+-            (match record with
+-            | None -> None
+-            | Some record -> Some (not_best, record))
+-          (*2*)
+-          | t :: q ->
+-            let rep = visit t m f to_beat in
+-            (*2*)
+-            (match rep with
+-            | None -> best_sibbling m f q (t :: not_best) to_beat record
+-            | Some ((encoding : key list), map, fresh, residue) ->
+-              (*3*)
+-              let (to_beat_after : key list option) =
+-                match residue with
+-                | None -> Some encoding
+-                | _ -> to_beat
+-              in
+-              let (not_best : int list) =
+-                match record with
+-                | None -> not_best
+-                | Some (best, _) -> best :: not_best
+-              in
+-              best_sibbling m f q not_best to_beat_after
+-                (Some (t, (encoding, map, fresh, residue))))
+-          (*3*)
+-          (*2*)
++      if cmp < 0 then Some None else if cmp = 0 then pop q (Some qr) else None
++  in
++  let closed pos t =
++    let inside = Array.make (Array.length pos) false in
++    let mark v =
++      if v >= 0 && v < Array.length inside && not inside.(v) then (
++        inside.(v) <- true; true) else false in
++    let _ = mark t in
++    let rec grow region = function
++      | [] -> region
++      | u :: q ->
++        let q, region =
++          List.fold_left
++            (fun (q, region) v ->
++              if get pos v = -1 && mark v then v :: q, v :: region else q, region)
++            (q, region) (sibblings graph.pred u @ sibblings graph.conflict_pred u)
+         in
+-        let rec aux m f l sol to_beat =
+-          match l with
+-          | [] -> Some (m, f, sol, to_beat)
++        grow region q
++    in
++    List.for_all
++      (fun u -> let a, b = succs u in
++        List.for_all (fun v -> v >= 0 && v < Array.length inside && inside.(v)) (concat a b))
++      (grow [] [ t ])
++  in
++  let equivalent pos t t2 =
++    get pos t = -1 && get pos t2 = -1 && succs t = succs t2 && closed pos t
++    && closed pos t2
++  in
++  let rec visit i (pos, fresh) to_beat =
++    if get pos i <> -1 then (
++      let k = g pos i in
++      match pop [ k ] to_beat with
++      | None -> None
++      | Some _ -> Some ([ k ], [ pos, fresh ])
++    ) else (
++      let pos0 = Array.copy pos in
++      let () = if i >= 0 && i < Array.length pos0 then pos0.(i) <- fresh in
++      let fresh_key = Fresh (label i) in
++      match pop [ fresh_key ] to_beat with
++      | None -> None
++      | Some to_beat ->
++        let rec steps cur list to_beat =
++          match cur with
++          | [] | (_, []) :: _ -> Some (cur, list, to_beat)
+           | _ ->
+-            (*2*)
+-            (match best_sibbling m f l [] to_beat None with
++            let best = ref None and next = ref [] and nnext = ref 0 and kept = ref [] in
++            List.iteri
++              (fun k (((pos, _) as s), l) ->
++                let order = List.stable_sort (fun (_, a) (_, b) -> quick_compare (g pos) a b)
++                    (List.mapi (fun o t -> o, t) l) in
++                List.iter
++                  (fun (o, t) ->
++                    let bound = match !best with Some e -> Some e | None -> to_beat in
++                    match visit t s bound with
++                    | None -> ()
++                    | Some (e, outs) ->
++                      let better = match !best with None -> true | Some b -> compare_canonic e b < 0 in
++                      let skip =
++                        if better then (best := Some e; next := []; nnext := 0; kept := []; false)
++                        else List.exists (fun (k2, t2) -> k2 = k && equivalent pos t2 t) !kept
++                      in
++                      if not skip then (
++                        kept := (k, t) :: !kept;
++                        let rest = List.filteri (fun o' _ -> o' <> o) l in
++                        List.iter
++                          (fun out ->
++                            let x = out, rest in
++                            if !nnext < max_states && not (List.mem x !next) then (
++                              next := x :: !next; incr nnext))
++                          outs))
++                  order)
++              cur;
++            (match !best with
+             | None -> None
+-            | Some (not_best, record) ->
+-              let _, (best, map, fresh_pos, to_beat_after) = record in
+-              aux map fresh_pos not_best (concat sol best) to_beat_after)
+-          (*2*)
+-        in
+-        let list = [ Fresh (label i) ] in
+-        (*2*)
+-        let g x =
+-          match Mods.IntMap.find_option x map with
+-          | Some x -> Former x
+-          | None -> Fresh (label x)
++            | Some best ->
++              (match pop best to_beat with
++              | None -> None
++              | Some to_beat -> steps (List.rev !next) (List.rev_append best list) to_beat))
+         in
+-        let sibbling1 = List.sort (quick_compare g) sibbling1 in
+-        (match aux map fresh_pos sibbling1 list to_beat with
+-        | None -> None
+-        | Some (map, fresh_pos, list, to_beat) ->
+-          (*3*)
+-          (match pop [ Stop ] to_beat with
+-          | None -> None
+-          | Some to_beat ->
+-            (*4*)
+-            let list = concat list [ Stop ] in
+-            (*5*)
+-            let g x =
+-              match Mods.IntMap.find_option x map with
+-              | Some x -> Former x
+-              | None -> Fresh (label x)
+-            in
+-            let sibbling2 = List.sort (quick_compare g) sibbling2 in
+-            (match aux map fresh_pos sibbling2 list to_beat with
++        let rec lists ls states list to_beat =
++          match ls with
++          | [] -> Some (List.rev list, states)
++          | sibs :: ls ->
++            (match steps (List.map (fun s -> s, sibs) states) list to_beat with
+             | None -> None
+-            | Some (map, fresh_pos, list, to_beat) ->
+-              (*6*)
++            | Some (cur, list, to_beat) ->
+               (match pop [ Stop ] to_beat with
+               | None -> None
+               | Some to_beat ->
+-                let list = concat list [ Stop ] in
+-                Some (list, map, fresh_pos, to_beat)))
+-            (*6*)
+-            (*5*))
+-          (*4*))
+-        (*3*)
+-        (*2*))
+-    (*1*)
+-    (*0*)
++                let states =
++                  List.fold_left (fun acc (s, _) -> if List.mem s acc then acc else s :: acc) [] cur
++                in
++                lists ls (List.rev states) (Stop :: list) to_beat))
++        in
++        lists [ sibblings graph.pred i; sibblings graph.conflict_pred i ]
++          [ pos0, fresh + 1 ] [ fresh_key ] to_beat
++    )
+   in
+   let error, log_info =
+     StoryProfiling.StoryStats.add_event
+@@ -502,8 +502,8 @@
+       error StoryProfiling.Cannonic_form_computation None log_info
+   in
+   let error, output =
+-    match visit graph.root asso 0 None with
+-    | Some (rep, _, _, _) -> error, rep
++    match visit graph.root (Array.make n (-1), 0) None with
++    | Some (rep, _) -> error, rep
+     | None -> error, []
+   in
+   let error, log_info =

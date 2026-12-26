@@ -1,0 +1,32 @@
+--- a/core/KaSa_rep/reachability_analysis/parallel_bonds.ml
++++ b/core/KaSa_rep/reachability_analysis/parallel_bonds.ml
+@@ -994,7 +994,7 @@
+                               pre_state2, pre_state2'
+                             | Snd ->
+                               let _, _, _, _, pre_state1, _ = x' in
+-                              let _, _, _, _, pre_state1', _ = x' in
++                              let _, _, _, _, pre_state1', _ = y' in (* UB-130 *)
+                               pre_state1, pre_state1'
+                           in
+                           (*check if the pre_state_other and pre_state_other'
+@@ -1004,7 +1004,7 @@
+                           if
+                             not
+                               (pre_state_other = state_unspecified
+-                              && pre_state_other' = state_unspecified')
++                              && true) (* UB-154: the first agent's other site decides; the second's below *)
+                           then (
+                             (* Not the good states *)
+                             let new_value =
+@@ -1118,9 +1118,9 @@
+                                 ( error,
+                                   dynamic,
+                                   precondition,
+-                                  Usual_domains.Val true )
++                                  (if pre_state_other' = state_unspecified' then Usual_domains.Val true else Usual_domains.Undefined) ) (* UB-154: proven same partner: impossible *)
+                               else
+-                                error, dynamic, precondition, Usual_domains.Any
++                                error, dynamic, precondition, (if pre_state_other' = state_unspecified' then Usual_domains.Any else Usual_domains.Val false) (* UB-154: not bound back: non-parallel *)
+                             in
+                             let new_value =
+                               Usual_domains.lub value update_value

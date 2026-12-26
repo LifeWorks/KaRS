@@ -1,0 +1,18 @@
+{
+  "ub": "UB-154",
+  "status": "fixed",
+  "commit": "",
+  "summary": "Parallel_bonds.apply_gen: when a rule creates one bond of a potential pair, the pair is created for the first agent when its other site is bound to the expected site of the second agent's type. Upstream required BOTH agents' other sites in the expected states and recorded Undefined (nothing) otherwise, so the case where the second agent's site is not bound back (the first agent's partner is then another agent: a non-parallel pair) was lost and an unsound 'always parallel' property could be derived (live in the Fst case: upstream prints `Kin(y[z.Kin],z[y.Kin]) => [ Kin(y[2],z[1]),Kin(y[1],z[2]) v Kin(y[1],z[1]) ]` for kafuzz model 9760256 while KaSim reaches a Kin bound by y and z to two different Kin in 13 of 20 seeds; in the Snd case masked by UB-130, which read both pre-states from the first tuple). Fixed: the first agent's state decides whether a pair is made; if the second agent's site is not bound back, the contribution is Val false (non-parallel), unless the closure proves that the partner is the rule's agent (then the case is impossible: Undefined); bound back: Val true if proven, else Any (as upstream). UB-154.patch also holds the UB-130 fix (Snd reads y'); line-neutral. Rust kappa-reachability parallel_bonds.rs apply_gen. Part of the patched KaSa (patched_kasa), strict.",
+  "oracle_patch": "UB-154.patch",
+  "patched_kasa": true,
+  "patched_oracle": {
+    "tools": [
+      "KaSa",
+      "KaSaAgent",
+      "oracle_kasa_reachability"
+    ],
+    "mode": "strict",
+    "env": "KNOWN_DIFFS_PATCHED_BIN"
+  },
+  "rules": []
+}

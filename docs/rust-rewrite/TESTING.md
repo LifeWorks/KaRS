@@ -47,15 +47,15 @@ Three switches control this:
 
 The details are in [KNOWN_DIFFS.md](KNOWN_DIFFS.md).
 
-**Current patched oracle** (final, batch b6, 08ed64bb9):
-`/data/fengs/kappa-hpc/runs/11/patched-b6/bin`. Its `PATCHES` file lists
-the 94 OCaml patches of the fixed bugs (the other fixed entries share a
+**Current patched oracle** (batch ub155, (ub155, uncommitted); before: patched-b6, batch b6, 08ed64bb9):
+`/data/fengs/kappa-hpc/runs/11/patched-b7/bin` (patched-b6 plus UB-155.patch and UB-154.patch). Its `PATCHES` file lists
+the 96 OCaml patches of the fixed bugs (the other fixed entries share a
 patch with them, `"patch_of"`, or are Rust only or output-neutral). Its
-`KASA_PATCHES` lists 41 of them: the KaSa gates use its KaSa, KaSaAgent
+`KASA_PATCHES` lists 42 of them: the KaSa gates use its KaSa, KaSaAgent
 and KaSa stage oracles. `only/UB-n/KaDE` exists for the nine KaDE fixes
 that the KaDE hooks attribute (UB-11, UB-15, UB-46, UB-135, UB-136,
 UB-137, UB-142, UB-143, UB-148). The registry
-(`dev/oracle/known_diffs/UB-*.json`) has 120 entries, all `"fixed"`.
+(`dev/oracle/known_diffs/UB-*.json`) has 123 entries, all `"fixed"` (ub155, uncommitted; was 120).
 
 **Current lockstep reference**:
 `/data/fengs/kappa-hpc/runs/11/ub1/lockstep-ocaml-patched`. It was made
@@ -157,7 +157,24 @@ file.
 
 ### Last green run
 
-The final gate of the rewrite ((wrap, d6796303b)): tree c21767c1c plus the wrap-up changes,
+Batch ub155 ((ub155, uncommitted); tree 122f6785c plus the batch's
+changes; scripts and outputs in `/data/fengs/kappa-hpc/runs/11/ub155/`,
+`gates/`; `KNOWN_DIFFS_PATCHED_BIN` = runs/11/patched-b7/bin), every part
+under 1 h:
+
+| Part | PBS job (node) | Result |
+|---|---|---|
+| build | 375469 (n023) | release build exit 0; clippy (all targets) 0 warnings; tests compile, 127 test executables listed |
+| testsA | 375470 (n085) | 126 binaries, 0 with a non-zero exit; 333 tests passed, 0 failed; `fuzz_regressions` 20/20 under load |
+| testsB | 375471 (n023) | `oracle_influence` 2 passed (3011 s) |
+| rest1 | 375472 (n075) | integration 159 OK, with every tool in Rust 264 OK; kasa cli 140 OK; kade compare: integration SAME 67, cli SAME 123 + KNOWN 8, fuzz SAME 2368 + KNOWN 93 + SKIP 239, DIFF 0; unpatched OCaml against the `.ref` files 264 OK, 0 `REF-OCAML-FAILS`; no stray file |
+| rest2 | 375473 (n074) | kasa agent SAME 2010; lockstep 57 OK; kamoha SAME 3841 + KNOWN(UB-151) 3; agents cli 81/82 + 1 KNOWN(UB-152); agent stack direct 452/453 + the `fuzz099` harness timeout (recorded alone for the golden set, PBS 375467: OCaml 36 min, transcript identical, OK), switchman 39/39, tests/kappy OK, malformed 540/540, AST mutants 2000/2000 × 2; switchman compare SAME 1499; no stray file |
+
+`KAPPA_ORACLE=none cargo test --workspace` under `runs/11/p13/hide13.sh`
+(no OCaml, Python or golden set; PBS 375482): 335 passed, 0 failed, 2
+ignored (90 of them SKIP). Golden replay of set `b7-v1`: see "Set b7-v1".
+
+Before: The final gate of the rewrite ((wrap, d6796303b)): tree c21767c1c plus the wrap-up changes,
 scripts and outputs in `/data/fengs/kappa-hpc/runs/11/wrap/`
 (`KNOWN_DIFFS_PATCHED_BIN` = runs/11/patched-b6/bin), every part under
 1 h:
@@ -468,7 +485,7 @@ One set of environment variables drives every harness and the Rust tests.
 | Variable | Meaning |
 |---|---|
 | none of the two below | live mode, the default: the harness runs OCaml as before |
-| `KAPPA_GOLDEN=SET` | replay mode: the OCaml outputs come from the golden set `SET` (a directory such as `/data/fengs/kappa-hpc/golden/b6-v1`); the OCaml binary arguments are ignored and may not exist |
+| `KAPPA_GOLDEN=SET` | replay mode: the OCaml outputs come from the golden set `SET` (a directory such as `/data/fengs/kappa-hpc/golden/b7-v1`, the current set (ub155, uncommitted; before: `b6-v1`)); the OCaml binary arguments are ignored and may not exist |
 | `KAPPA_GOLDEN_RECORD=STAGE` | record mode: the harness runs live and also writes the OCaml outputs to `STAGE/<flavour>/<harness>/` (uncompressed); `golden.py pack` compresses a stage into a set |
 | `KAPPA_GOLDEN_FLAVOUR` | `patched` (default) or `unpatched`. In record mode it must agree with `KNOWN_DIFFS_PATCHED_BIN` (set for patched, unset for unpatched) |
 | `KAPPA_GOLDEN_CACHE` | where the archives are extracted (default `$TMPDIR/kappa-golden`) |
@@ -476,7 +493,7 @@ One set of environment variables drives every harness and the Rust tests.
 
 The two flavours are the two oracles of section 1. **patched** is what the
 gate compares with: the harness run with
-`KNOWN_DIFFS_PATCHED_BIN=runs/11/patched-b6/bin`, so each harness records
+`KNOWN_DIFFS_PATCHED_BIN=runs/11/patched-b7/bin` (set `b7-v1`; `b6-v1`: patched-b6), so each harness records
 exactly the OCaml side it uses in the gate (for KaDE: the unpatched KaDE
 plus the hook reruns of the patched one). **unpatched** is the same
 harness run without the patched oracle: the reach measurements and the
@@ -574,8 +591,8 @@ the OCaml agent and so exceeds `agent_compare.sh`'s 1800 s limit, is
 recorded alone by `runs/11/p11a/recE99.sh`), then
 
 ```sh
-python3 -I dev/oracle/golden.py pack /data/fengs/kappa-hpc/golden/stage/b6-v1 /data/fengs/kappa-hpc/golden/b6-v1 b6-v1
-python3 -I dev/oracle/golden.py verify /data/fengs/kappa-hpc/golden/b6-v1
+python3 -I dev/oracle/golden.py pack /data/fengs/kappa-hpc/golden/stage/b7-v1 /data/fengs/kappa-hpc/golden/b7-v1 b7-v1
+python3 -I dev/oracle/golden.py verify /data/fengs/kappa-hpc/golden/b7-v1
 ```
 
 `pack` takes an optional list (`HARNESS`, `FLAVOUR/HARNESS`,
@@ -591,7 +608,7 @@ and every `runs/11/patched*` directory, so no OCaml binary can run even
 by an absolute path:
 
 ```sh
-G=/data/fengs/kappa-hpc/runs/11/p11a; SET=/data/fengs/kappa-hpc/golden/b6-v1
+G=/data/fengs/kappa-hpc/runs/11/p11a; SET=/data/fengs/kappa-hpc/golden/b7-v1
 dev/hpc/qrun.sh -n 48 -m 128gb -t 00:58:00 -N golden-rest1 -- $G/hide.sh $SET $G/grest1.sh
 dev/hpc/qrun.sh -n 48 -m 128gb -t 00:58:00 -N golden-rest2 -- $G/hide.sh $SET $G/grest2.sh
 ```
@@ -638,6 +655,44 @@ OK).
 A golden set belongs to one oracle state. Re-record it (a new `<id>`)
 whenever the patched oracle changes (a new upstream fix) or a harness
 changes its inputs, while OCaml still exists.
+
+### Set b7-v1 (ub155, uncommitted)
+
+`/data/fengs/kappa-hpc/golden/b7-v1` (manifest
+`dev/oracle/golden/b7-v1.json`) replaces `b6-v1` after batch ub155
+(UB-155, UB-154, UB-130), whose patched oracle is runs/11/patched-b7.
+Every patched harness of both layers was recorded again from
+patched-b7 into `stage/b7-v1` (`runs/11/ub155/recA.sh` parts A, B, C, D,
+F; `recE99.sh` for `fuzz099`; `recL.sh` A and B for the Layer-2 test
+binaries), then `runs/11/ub155/pack155.sh` packed the stage into a
+scratch set, compared every patched archive with `b6-v1` by content
+(`runs/11/ub155/gcmp.py`: records by key, files by content, provenance
+ignored; result in `runs/11/ub155/gcmp.txt`) and built `b7-v1` from
+`b6-v1`: the 35 patched archives whose content changed (the stories and
+KaSa outputs of the fixes, and the version strings, timings and
+temporary names that differ between any two recordings) come from the
+new recording, together with `meta` (`PATCHES`, `KASA_PATCHES`); the 25
+patched archives with the same content (`kamoha`, `lockstep`, and the
+Layer-2 archives `l2_lockstep_tier_a`, `l2_non_utf8`,
+`l2_oracle_collections`, `counter_sets`, `edges`, `format`, `graph`,
+`hashtbl`, `influence`, `loggers`, `map`, `misc`, `mvbdu`, `nbr`,
+`numerical`, `printf`, `random`, `random_tree`, `set`, `setmap`,
+`signature`, `stdio`, `storage`, `symmetries`) and the 60 unpatched
+archives (the unpatched OCaml did not change) are copies of `b6-v1`'s.
+121 archives, 712 MB; `golden.py verify` OK (PBS 375483). Replay of the
+patched flavour with the oracle hidden, equal to the live gate of batch
+ub155: Layer 2 under `runs/11/p12/hide12.sh` (OCaml and Python hidden):
+`greplay.sh A` 375486 126 binaries, 333 passed, 0 failed,
+`fuzz_regressions` 20/20; `greplay.sh B` 375487 `oracle_influence` 2/0;
+`cargo test --workspace` (fresh build included) 375503 335 passed, 0
+failed, 2 ignored. CLI harnesses under `runs/11/p11a/hide.sh` (OCaml
+hidden): `g11a-rest1.sh` 375500 (integration 159 / 264 OK, kasa cli 140,
+kade as live, `.ref` 0), `g11a-rest2.sh` 375501 (kasa agent 2010,
+lockstep 57, kamoha 3841 + 3, agents cli 80/82 + 2 known (racy UB-152),
+agent direct 453/453 with `fuzz099` from the record, switchman 39/39,
+malformed 540, astfuzz 2000 × 2, switchman compare 1499),
+`g11a-tests.sh` 375502 (KaStor CLI 5 passed, interactive 124 OK).
+Scripts: `runs/11/ub155/{greplay,g11a-rest1,g11a-rest2,g11a-tests,gcargo}.sh`.
 
 ### Step 11b: the Rust tests (11b, 679588bcd)
 
@@ -810,7 +865,7 @@ for Phase 12; checked on the tree of 11b):
 - `cargo test --workspace`: with `KAPPA_GOLDEN=SET` no OCaml, opam or
   `_build`. Without it (live mode) the Layer-2 tests need the dune build
   (`dev/oracle/*.exe`, `_build/install/default/bin/KaSim`) and
-  `KNOWN_DIFFS_PATCHED_BIN` (patched-b6). Python 3 (standard library
+  `KNOWN_DIFFS_PATCHED_BIN` (patched-b7; patched-b6 before (ub155, uncommitted)). Python 3 (standard library
   only) is still needed in both modes by `integration_tier_a`
   (`dev/oracle/integration_compare.sh`), `oracle_reachability`
   (`kasa_compare.py`), `oracle_frontend` and `oracle_influence`

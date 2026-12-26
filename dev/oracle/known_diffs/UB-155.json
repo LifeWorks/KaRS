@@ -1,0 +1,13 @@
+{
+  "ub": "UB-155",
+  "status": "fixed",
+  "commit": "",
+  "summary": "Dag.canonicalize (best_sibbling) replaced its record with a sibling whose encoding only tied with it and kept that sibling's residue, computed against the record (an empty bound), as the bound of the rest of the encoding: every later sibling was cut, the visit failed up to the root and the canonical form was []. Every story with two tied causes (e.g. two causes with the same label and no cause) had the empty form, so both story tables merged all such stories of one prehash (same multiset of labels) whatever their shape: one cflow file and the summed count for stories of different depths. Now canonicalize computes the smallest depth-first encoding over every order of the causes: a step keeps every state reaching its smallest encoding (at most 32), a tied cause with a closed region and the same successors as a kept one is dropped (automorphic image); the form always encodes the whole graph (injective) and is canonical below the bound. Changes the stories KaStor (and KaSim/KaSimAgent story output) prints when a story had two tied causes: classes split, story files, *_Summary.dat lines, counts and numbering. Rust: kappa-cflow/src/dag.rs canonicalize. OCaml: UB-155.patch (dag.ml, line-neutral); strict against the patched oracle.",
+  "oracle_patch": "UB-155.patch",
+  "patched_oracle": {
+    "tools": ["KaStor", "KaSim", "KaSimAgent", "oracle_causal", "oracle_kastor"],
+    "mode": "strict",
+    "env": "KNOWN_DIFFS_PATCHED_BIN"
+  },
+  "rules": []
+}

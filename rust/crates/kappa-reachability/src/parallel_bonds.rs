@@ -383,12 +383,13 @@ impl ParallelBondsDomain {
                     for (x2, y2) in &potential_list {
                         let (pre_state_other, pre_state_other2) = match pos {
                             pbs::Pos::Fst => (x2.5, y2.5),
-                            // UB-130: OCaml reads both states from x'; not
-                            // fixed: reading y' makes the analysis unsound
-                            // (UB-154, the compatible-states branch below)
-                            pbs::Pos::Snd => (x2.4, x2.4),
+                            // UB-130: upstream read both states from x'
+                            pbs::Pos::Snd => (x2.4, y2.4),
                         };
-                        if !(pre_state_other == state_unspecified && pre_state_other2 == state_unspecified2) {
+                        // UB-154: the first agent's other site decides
+                        // whether the rule makes a pair for it; the second
+                        // agent's (bound back or not) decides the value below
+                        if pre_state_other != state_unspecified {
                             value = lub(&value, &FlatLattice::Undefined);
                         } else {
                             let (e, closure_list) =
@@ -433,7 +434,18 @@ impl ParallelBondsDomain {
                                 }
                             }
                             error = e;
-                            let update_value = if found { FlatLattice::Val(true) } else { FlatLattice::Any };
+                            // UB-154: when the second agent's site is not
+                            // bound back, the first agent's partner is another
+                            // agent: a non-parallel pair (upstream: Undefined,
+                            // nothing recorded, an unsound "always parallel"),
+                            // unless the closure proves the partner is the
+                            // rule's agent (then the case is impossible)
+                            let update_value = match (pre_state_other2 == state_unspecified2, found) {
+                                (true, true) => FlatLattice::Val(true),
+                                (true, false) => FlatLattice::Any,
+                                (false, true) => FlatLattice::Undefined,
+                                (false, false) => FlatLattice::Val(false),
+                            };
                             value = lub(&value, &update_value);
                         }
                     }
