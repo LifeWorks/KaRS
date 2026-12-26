@@ -227,7 +227,8 @@ alone (run these in `rust/`, or add `--manifest-path rust/Cargo.toml`):
 Status (13, a2cbf9958).
 
 - `.github/workflows/rust.yml` runs on every push and pull request that
-  touches `rust/` (or the workflow): `cargo build --release --workspace`,
+  touches `rust/` (or the workflow), except `rust/gui/` (its own workflow
+  `gui.yml`, see "GUI"; (15a, uncommitted)): `cargo build --release --workspace`,
   `cargo clippy --workspace --all-targets -- -D warnings` and
   `cargo test --release --workspace` with `KAPPA_ORACLE=none`, on Linux
   x86_64 (`ubuntu-latest`), Linux aarch64 (`ubuntu-24.04-arm`), macOS
@@ -537,6 +538,23 @@ The protocols, the scheduling of a running simulation, and the details
 of every agent are described in
 [`docs/rust-rewrite/AGENT.md`](../docs/rust-rewrite/AGENT.md). That file
 also covers the interactive mode of `KaSim`.
+
+## GUI
+
+Status (15a, uncommitted): first slice. `rust/gui/` is a separate cargo
+workspace (not built by `cargo build` in `rust/`) with the replacement of
+the OCaml/js_of_ocaml UI: a Tauri 2 desktop app (`kappa-gui`) and a
+Leptos front end compiled to wasm32, on an engine API over the ported
+crates (`kappa-gui-core`: a KaMoHa project, the KaSim agent's
+simulation). The slice has the editor with highlighting and located
+errors, simulations with pause/continue, and the plot; the plot of a GUI
+simulation is the `KaSim` CLI's for the same seed (tested). A headless
+HTTP backend (`kappa-gui-server`) serves the same front end to a browser
+and to the Playwright tests. Design, feasibility, the parity checklist
+against the old UI and the build commands:
+[`docs/rust-rewrite/GUI.md`](../docs/rust-rewrite/GUI.md). CI:
+`.github/workflows/gui.yml` (Linux; the shell needs the webkit2gtk-4.1
+system libraries).
 
 ## Performance and memory
 

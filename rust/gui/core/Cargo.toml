@@ -1,0 +1,18 @@
+[package]
+name = "kappa-gui-core"
+description = "The GUI's engine: a Kappa project (KaMoHa catalog) and its simulation (the KaSim agent's facade) behind kappa-gui-api requests"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+kappa-gui-api.workspace = true
+serde_json.workspace = true
+kappa-ds = { path = "../../crates/kappa-ds" }
+kappa-terms = { path = "../../crates/kappa-terms" }
+kasim = { path = "../../crates/kasim" }
+kamoha = { path = "../../crates/kamoha" }
+ocaml-compat = { path = "../../crates/ocaml-compat" }
+
+[lints]
+workspace = true

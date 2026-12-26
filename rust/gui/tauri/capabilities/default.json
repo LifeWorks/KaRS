@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The main window: Tauri's core API (the front end only calls the app's own `kappa` command)",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

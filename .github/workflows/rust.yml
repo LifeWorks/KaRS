@@ -11,10 +11,13 @@ on:
   push:
     paths:
       - "rust/**"
+      # the GUI workspace has its own workflow (gui.yml, Phase 15)
+      - "!rust/gui/**"
       - ".github/workflows/rust.yml"
   pull_request:
     paths:
       - "rust/**"
+      - "!rust/gui/**"
       - ".github/workflows/rust.yml"
   workflow_dispatch:
 

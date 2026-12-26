@@ -1,0 +1,43 @@
+# The GUI (Phase 15, docs/rust-rewrite/GUI.md): a cargo workspace of its own,
+# so that the main workspace (rust/Cargo.toml: crates/*) keeps its
+# dependencies, its lock file and its CI unchanged. The members reach the
+# engine crates of the main workspace by path.
+#
+# `cargo build` / `cargo test` here build the default members only: the
+# engine API (kappa-gui-api, kappa-gui-core) and the headless HTTP backend
+# (kappa-gui-server). The Leptos front end is built for wasm32 by trunk
+# (frontend/Trunk.toml); the Tauri shell needs the webkit2gtk-4.1 system
+# libraries (`cargo build -p kappa-gui-tauri`, after the front end).
+[workspace]
+resolver = "2"
+members = ["api", "core", "server", "frontend", "tauri"]
+default-members = ["api", "core", "server"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "LGPL-3.0-only"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+kappa-gui-api = { path = "api" }
+kappa-gui-core = { path = "core" }
+
+[profile.release]
+# the engine runs in the backend: as fast as the CLI (rust/Cargo.toml)
+lto = "fat"
+codegen-units = 1
+
+# the wasm front end: small
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"

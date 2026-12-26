@@ -1,0 +1,6 @@
+/target
+/frontend/dist
+/tauri/gen
+/node_modules
+/test-results
+/playwright-report

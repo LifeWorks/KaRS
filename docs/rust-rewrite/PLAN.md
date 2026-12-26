@@ -2002,6 +2002,30 @@ scope for the rewrite. Replace it, without Electron:
 - Tests: Playwright (already used by the current UI) against both the
   old and the new UI for the shared scenarios.
 
+Status: **step 15a done (15a, uncommitted)**: design in
+[GUI.md](GUI.md). Feasibility on the cluster: crates.io and npm are
+reachable from the compute nodes, the wasm32 target installs, Tauri's
+Linux libraries (webkit2gtk-4.1, libsoup3) are missing on the hosts and
+come from an apptainer image (`--fakeroot`, Ubuntu 24.04, the apt list of
+CI); the engine crates do not compile for wasm32 yet (`ocaml-compat::sys`
+uses `libc` time/strerror, `mimalloc`), so the browser build uses a
+native HTTP backend until step 15e. `rust/gui/` is a separate cargo
+workspace (own lock file; the main build, CI and its 1.100.0 pin are
+unchanged): `kappa-gui-api` (serde messages), `kappa-gui-core` (engine
+over the KaMoHa catalog and the KaSim agent's facade, engine thread,
+JSON command layer), `kappa-gui-server` (HTTP), `kappa-gui-frontend`
+(Leptos 0.8, trunk), `kappa-gui-tauri` (Tauri 2.13). Slice: editor with
+highlighting, located syntax and compile errors, simulation
+start/pause/continue/stop with pause condition, plot period and seed,
+SVG plot with log axes; the plot equals the KaSim CLI's for the same seed
+(`rust/gui/core/tests/engine.rs`); Playwright (headless Chromium against
+the HTTP backend) passes the old UI's "editor" and "Simulation, plot"
+scenarios in their new form; the Tauri shell builds in the image; CI
+workflow `.github/workflows/gui.yml` (not run yet: nothing pushed). Next steps: GUI.md §5 (15b: plot
+options and exports, log, interventions, outputs, files, URL loading,
+KaSa warnings; 15c: KaSa maps, snapshots, DIN; 15d: stories, projects,
+preferences; 15e: engine in wasm; 15f: remote engines, packaging).
+
 ### Phase 16: remove OCaml (ask first)
 When phases 11–15 are done and the user agrees: remove the OCaml sources,
 opam files, dune files and the js_of_ocaml UI; keep the golden files and

@@ -1,0 +1,22 @@
+[package]
+name = "kappa-gui-server"
+description = "Headless backend of the GUI: the front end's files and the engine (POST /api) over HTTP, for browsers and the Playwright tests"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "kappa-gui-server"
+path = "src/main.rs"
+
+[dependencies]
+kappa-gui-api.workspace = true
+kappa-gui-core.workspace = true
+serde_json.workspace = true
+tiny_http = "0.12"
+
+[lints]
+workspace = true

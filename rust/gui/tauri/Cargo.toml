@@ -1,0 +1,20 @@
+[package]
+name = "kappa-gui-tauri"
+description = "The GUI desktop app: a Tauri 2 shell around the Leptos front end and the engine (kappa-gui-core)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "kappa-gui"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+kappa-gui-core.workspace = true
+tauri = { version = "2", features = [] }
+
+[lints]
+workspace = true

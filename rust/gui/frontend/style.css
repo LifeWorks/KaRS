@@ -1,0 +1,50 @@
+/* The GUI front end (Phase 15a). Light and dark follow the system. */
+:root {
+  --bg: #ffffff; --fg: #1d1d1f; --muted: #6b6b70; --line: #d8d8dc; --panel: #f6f6f8;
+  --err: #c62828; --warn: #b26a00; --ok: #2e7d32;
+  --tok-comment: #6a737d; --tok-directive: #6f42c1; --tok-string: #032f62; --tok-number: #005cc5;
+  --tok-primitive: #e36209; --tok-agent: #22863a; --tok-operator: #d73a49; --tok-keyword: #6f42c1;
+  font-family: system-ui, sans-serif; font-size: 14px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1b1b1d; --fg: #e8e8ea; --muted: #9a9aa0; --line: #3a3a3e; --panel: #232326;
+    --err: #ef5350; --warn: #ffb74d; --ok: #81c784;
+    --tok-comment: #8b949e; --tok-directive: #d2a8ff; --tok-string: #a5d6ff; --tok-number: #79c0ff;
+    --tok-primitive: #ffa657; --tok-agent: #7ee787; --tok-operator: #ff7b72; --tok-keyword: #d2a8ff;
+  }
+}
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); }
+body { display: flex; flex-direction: column; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 10px;
+  border-bottom: 1px solid var(--line); background: var(--panel); }
+.toolbar .brand { font-weight: 600; }
+.toolbar .mode { color: var(--muted); font-size: 12px; margin-right: 8px; }
+.toolbar input { background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; }
+.toolbar input.wide { width: 12em; } .toolbar input.narrow { width: 5em; }
+.toolbar button { padding: 4px 10px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; }
+.toolbar button:disabled { opacity: 0.45; cursor: default; }
+.toolbar .progress { color: var(--muted); font-variant-numeric: tabular-nums; margin-left: auto; }
+main { flex: 1; display: flex; min-height: 0; }
+.editor-panel { flex: 1 1 50%; display: flex; flex-direction: column; min-width: 0; border-right: 1px solid var(--line); }
+.plot-panel { flex: 1 1 50%; display: flex; flex-direction: column; min-width: 0; padding: 8px; }
+.editor { flex: 1; display: flex; min-height: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.45; }
+.editor pre, .editor textarea { margin: 0; padding: 6px; font: inherit; line-height: inherit; tab-size: 4; }
+.gutter { color: var(--muted); text-align: right; min-width: 3em; overflow: hidden; background: var(--panel); user-select: none; border-right: 1px solid var(--line); }
+.gutter .err { color: var(--err); font-weight: 700; }
+.code { position: relative; flex: 1; min-width: 0; }
+.code .highlight, .code textarea { position: absolute; inset: 0; white-space: pre; overflow: auto; border: 0; box-sizing: border-box; }
+.code .highlight { pointer-events: none; color: var(--fg); overflow: hidden; }
+.code textarea { color: transparent; background: transparent; caret-color: var(--fg); resize: none; outline: none; }
+.code textarea::selection { background: rgba(100, 150, 255, 0.35); }
+.tok-comment { color: var(--tok-comment); font-style: italic; } .tok-directive { color: var(--tok-directive); font-weight: 600; }
+.tok-string { color: var(--tok-string); } .tok-number { color: var(--tok-number); } .tok-primitive { color: var(--tok-primitive); }
+.tok-agent { color: var(--tok-agent); } .tok-operator { color: var(--tok-operator); } .tok-keyword { color: var(--tok-keyword); }
+.diagnostics { margin: 0; padding: 6px 10px; list-style: none; max-height: 30%; overflow: auto; border-top: 1px solid var(--line); background: var(--panel); }
+.diagnostics li { padding: 2px 0; cursor: pointer; } .diagnostics li.error { color: var(--err); }
+.diagnostics li.warning { color: var(--warn); } .diagnostics li.ok { color: var(--ok); cursor: default; }
+.plot-options { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 6px; }
+.plot { width: 100%; height: auto; max-height: 100%; }
+.plot .axis { stroke: var(--muted); } .plot .grid { stroke: var(--line); stroke-dasharray: 2 3; }
+.plot .tick { fill: var(--muted); font-size: 11px; }
+.status { color: var(--err); min-height: 1.2em; }

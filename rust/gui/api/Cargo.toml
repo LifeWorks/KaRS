@@ -1,0 +1,15 @@
+[package]
+name = "kappa-gui-api"
+description = "Requests and responses between the GUI front end and the Kappa engine (serde only; builds for wasm32)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

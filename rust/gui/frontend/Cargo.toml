@@ -1,0 +1,20 @@
+[package]
+name = "kappa-gui-frontend"
+description = "The GUI's front end: Leptos (client-side rendering), built for wasm32 by trunk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+kappa-gui-api.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+leptos = { version = "0.8", features = ["csr"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+console_error_panic_hook = "0.1"
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlElement", "HtmlTextAreaElement", "Request", "RequestInit", "Response", "Headers", "Event"] }
+
+[lints]
+workspace = true
