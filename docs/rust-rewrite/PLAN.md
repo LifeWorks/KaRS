@@ -1990,6 +1990,11 @@ pass on PBS, job 374740; cross-target clippy `-D warnings` clean, job
 TESTING.md §9; rust/README.md, "kappy".
 
 ### Phase 15: GUI in Rust (Tauri 2 + Leptos)
+
+**Paused (user, 2026-12-26):** the user has not yet decided that Tauri is
+the right framework. Step 15a (67f02b070) stays committed as a prototype;
+step 15b was stopped and its partial work kept out of the tree (git stash
+"p15b partial"). No further GUI work until the framework is chosen.
 The OCaml/js_of_ocaml web UI (`gui/`, `js/`, the JS workers) was out of
 scope for the rewrite. Replace it, without Electron:
 - Tauri 2 desktop app with a Leptos (WASM) front end; the simulation
