@@ -1,6 +1,6 @@
 # Known differences: accepting the effect of fixed upstream bugs in the oracle gates
 
-Status (end of the rewrite, 2026-12-25; updated (ub155, uncommitted)): the registry holds 123 entries,
+Status (end of the rewrite, 2026-12-25; updated (ub155, 2117e3d42)): the registry holds 123 entries,
 all `"fixed"`: one per fixed upstream bug that changes some output (the
 fixed bugs without an observable effect and the Rust-only ones have no
 entry; UPSTREAM_BUGS.md has all 140). 96 entries carry their own OCaml
@@ -14,7 +14,7 @@ strictly against that patched oracle; the rules (KaDE hooks, accept rules
 for OCaml-only stack overflows, the agents' rules UB-151/UB-152) explain
 what a patch cannot. The open bug UB-104 has no entry (Rust reproduces
 it); UB-155, UB-154 and UB-130, open until then, were fixed in batch
-ub155 (ub155, uncommitted). The history, fix by fix:
+ub155 (ub155, 2117e3d42). The history, fix by fix:
 
 Mechanism implemented (`dev/oracle/known_diffs.py`); registry:
 UB-142 (KaDE, hook on a patched OCaml KaDE; fixed in Rust, 7c8b2aa5a),
@@ -52,10 +52,10 @@ Batch b6 (UB-2, UB-10, UB-13, UB-17, UB-35, UB-36, UB-40; the long
 counter chains of UB-11 (b6, 08ed64bb9)): strict comparison against the
 patched OCaml ("Patched fixes of batch b6" below).
 Batch ub155 (UB-155, UB-154 with UB-130; KaStor's canonical form of a
-story, KaSa's pairs of bonds (ub155, uncommitted)): strict comparison
+story, KaSa's pairs of bonds (ub155, 2117e3d42)): strict comparison
 against the patched OCaml ("Patched fixes of batch ub155" below).
 Current combined patched oracle: runs/11/patched-b7/bin
-(ub155, uncommitted) (patched-b6 + UB-155.patch + UB-154.patch). Before:
+(ub155, 2117e3d42) (patched-b6 + UB-155.patch + UB-154.patch). Before:
 runs/11/patched-b6/bin (b6, 08ed64bb9), runs/11/patched-b5/bin (b5,
 6aa0f8d19).
 
@@ -264,7 +264,7 @@ UB-18 + UB-1 (with UB-9) + UB-61 (with UB-62) + UB-3 (with UB-4, UB-5,
 UB-6) + UB-7 + UB-11 (with UB-12) + UB-15 + UB-14 + UB-23 + UB-27 + UB-28 +
 UB-29 + UB-25 + UB-26 + UB-32 (with UB-31), 2026-12-24):
 `/data/fengs/kappa-hpc/runs/11/patched-ub31/bin`. **Superseded:** the final
-build, with all 96 patches, is `/data/fengs/kappa-hpc/runs/11/patched-b7/bin` (ub155, uncommitted; before: patched-b6, 94 patches)
+build, with all 96 patches, is `/data/fengs/kappa-hpc/runs/11/patched-b7/bin` (ub155, 2117e3d42; before: patched-b6, 94 patches)
 and the gates export `KNOWN_DIFFS_PATCHED_BIN` with it (TESTING.md, section 1).
 (older builds: `runs/11/patched-ub25/bin` has everything but the
 environment reader fix UB-32/UB-31, `runs/11/patched-ub29/bin` has everything but the KaSimAgent
@@ -1233,7 +1233,7 @@ UPSTREAM_BUGS.md, "Batch b6 checks".
 
 ### Patched fixes of batch ub155 (UB-155; UB-154 with UB-130)
 
-**Status: Fixed in Rust (ub155, uncommitted).** The three new entries have
+**Status: Fixed in Rust (ub155, 2117e3d42).** The three new entries have
 `"rules": []` and compare **strictly** against `$KNOWN_DIFFS_PATCHED_BIN`
 (runs/11/patched-b7/bin); both new patches are line-neutral:
 

@@ -47,7 +47,7 @@ Three switches control this:
 
 The details are in [KNOWN_DIFFS.md](KNOWN_DIFFS.md).
 
-**Current patched oracle** (batch ub155, (ub155, uncommitted); before: patched-b6, batch b6, 08ed64bb9):
+**Current patched oracle** (batch ub155, (ub155, 2117e3d42); before: patched-b6, batch b6, 08ed64bb9):
 `/data/fengs/kappa-hpc/runs/11/patched-b7/bin` (patched-b6 plus UB-155.patch and UB-154.patch). Its `PATCHES` file lists
 the 96 OCaml patches of the fixed bugs (the other fixed entries share a
 patch with them, `"patch_of"`, or are Rust only or output-neutral). Its
@@ -55,7 +55,7 @@ patch with them, `"patch_of"`, or are Rust only or output-neutral). Its
 and KaSa stage oracles. `only/UB-n/KaDE` exists for the nine KaDE fixes
 that the KaDE hooks attribute (UB-11, UB-15, UB-46, UB-135, UB-136,
 UB-137, UB-142, UB-143, UB-148). The registry
-(`dev/oracle/known_diffs/UB-*.json`) has 123 entries, all `"fixed"` (ub155, uncommitted; was 120).
+(`dev/oracle/known_diffs/UB-*.json`) has 123 entries, all `"fixed"` (ub155, 2117e3d42; was 120).
 
 **Current lockstep reference**:
 `/data/fengs/kappa-hpc/runs/11/ub1/lockstep-ocaml-patched`. It was made
@@ -157,7 +157,7 @@ file.
 
 ### Last green run
 
-Batch ub155 ((ub155, uncommitted); tree 122f6785c plus the batch's
+Batch ub155 ((ub155, 2117e3d42); tree 122f6785c plus the batch's
 changes; scripts and outputs in `/data/fengs/kappa-hpc/runs/11/ub155/`,
 `gates/`; `KNOWN_DIFFS_PATCHED_BIN` = runs/11/patched-b7/bin), every part
 under 1 h:
@@ -485,7 +485,7 @@ One set of environment variables drives every harness and the Rust tests.
 | Variable | Meaning |
 |---|---|
 | none of the two below | live mode, the default: the harness runs OCaml as before |
-| `KAPPA_GOLDEN=SET` | replay mode: the OCaml outputs come from the golden set `SET` (a directory such as `/data/fengs/kappa-hpc/golden/b7-v1`, the current set (ub155, uncommitted; before: `b6-v1`)); the OCaml binary arguments are ignored and may not exist |
+| `KAPPA_GOLDEN=SET` | replay mode: the OCaml outputs come from the golden set `SET` (a directory such as `/data/fengs/kappa-hpc/golden/b7-v1`, the current set (ub155, 2117e3d42; before: `b6-v1`)); the OCaml binary arguments are ignored and may not exist |
 | `KAPPA_GOLDEN_RECORD=STAGE` | record mode: the harness runs live and also writes the OCaml outputs to `STAGE/<flavour>/<harness>/` (uncompressed); `golden.py pack` compresses a stage into a set |
 | `KAPPA_GOLDEN_FLAVOUR` | `patched` (default) or `unpatched`. In record mode it must agree with `KNOWN_DIFFS_PATCHED_BIN` (set for patched, unset for unpatched) |
 | `KAPPA_GOLDEN_CACHE` | where the archives are extracted (default `$TMPDIR/kappa-golden`) |
@@ -656,7 +656,7 @@ A golden set belongs to one oracle state. Re-record it (a new `<id>`)
 whenever the patched oracle changes (a new upstream fix) or a harness
 changes its inputs, while OCaml still exists.
 
-### Set b7-v1 (ub155, uncommitted)
+### Set b7-v1 (ub155, 2117e3d42)
 
 `/data/fengs/kappa-hpc/golden/b7-v1` (manifest
 `dev/oracle/golden/b7-v1.json`) replaces `b6-v1` after batch ub155
@@ -865,7 +865,7 @@ for Phase 12; checked on the tree of 11b):
 - `cargo test --workspace`: with `KAPPA_GOLDEN=SET` no OCaml, opam or
   `_build`. Without it (live mode) the Layer-2 tests need the dune build
   (`dev/oracle/*.exe`, `_build/install/default/bin/KaSim`) and
-  `KNOWN_DIFFS_PATCHED_BIN` (patched-b7; patched-b6 before (ub155, uncommitted)). Python 3 (standard library
+  `KNOWN_DIFFS_PATCHED_BIN` (patched-b7; patched-b6 before (ub155, 2117e3d42)). Python 3 (standard library
   only) is still needed in both modes by `integration_tier_a`
   (`dev/oracle/integration_compare.sh`), `oracle_reachability`
   (`kasa_compare.py`), `oracle_frontend` and `oracle_influence`

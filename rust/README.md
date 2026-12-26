@@ -15,7 +15,7 @@ commit `7f8fd869c`. The port has two goals:
   on all but two small cases, where it uses 2% and 5% more (see
   "Performance and memory").
 
-Status (2026-12-25, (wrap, d6796303b); bug counts updated (ub155, uncommitted)): the port is complete. Every tool is ported, 136
+Status (2026-12-25, (wrap, d6796303b); bug counts updated (ub155, 2117e3d42)): the port is complete. Every tool is ported, 136
 of the 140 recorded upstream bugs are fixed (3 needed no change, 1 is
 open), and the full
 gate suite is green against the patched OCaml oracle. Next is replacing
@@ -272,7 +272,7 @@ Status (13, a2cbf9958).
   `cargo clippy --workspace --all-targets -- -D warnings` is clean with
   the new version.
 - Neither workflow needs OCaml or the golden set. The differential gates
-  (TESTING.md) stay on the cluster: the golden set (`b7-v1`, 712 MB; (ub155, uncommitted)) is
+  (TESTING.md) stay on the cluster: the golden set (`b7-v1`, 712 MB; (ub155, 2117e3d42)) is
   not published.
 
 ## Differences from the OCaml tools
@@ -384,8 +384,8 @@ outputs, error logs); the table lists the fixed bugs by effect:
 | UB-135, UB-136, UB-137 | KaSa `--compute-symmetries`, KaDE `--with-symmetries` and printers | Subtracting rates kept the wrong sign for terms only in the second operand, so sites could be reported symmetric and KaDE could lump species that are not equivalent (UB-135); symmetry orbits were checked again from each of their rules (UB-136, cost and trace); KaDE printed the agent of a binding type from the site id, a wrong name or an "index out of bounds" crash (UB-137). Fixed in 6f202357f. |
 | UB-143 | KaDE | The unary applications of a binary rule reused a mixture that the first application had consumed: KaDE stopped with an assertion failure (no ODE file) on some valid models. Fixed in 876793a2a. |
 | UB-140 | KaSa `--compute-symmetries`, KaDE | `List_util.smart_map` overflowed the stack on huge species (for example `big_1`). Rust computes the result at any size (DV-4 emulation removed). Fixed in 876793a2a. |
-| UB-155 | KaStor and KaSim/agents stories (every level) | The canonical form of a story was empty whenever two of its causes tied (for example two causes with the same label), so the story tables merged non-isomorphic stories, of different depths too, into one class: one `cflow_*` file and a summed count. The canonical form is now the exact smallest encoding; such classes split (13 to 15 of 623 corpus traces per level). (ub155, uncommitted) |
-| UB-154, UB-130 | KaSa reachability, pairs of bonds | When a rule created one bond of a pair while the first agent's other site was bound to another agent, the non-parallel case was dropped, so KaSa could print an unsound "always parallel" line (for example on kafuzz model 9760256, where KaSim reaches the non-parallel state in 13 of 20 runs). It is now recorded; UB-130 (both pre-states read from one agent) is fixed with it. Every changed line on the corpus was checked against KaSim. (ub155, uncommitted) |
+| UB-155 | KaStor and KaSim/agents stories (every level) | The canonical form of a story was empty whenever two of its causes tied (for example two causes with the same label), so the story tables merged non-isomorphic stories, of different depths too, into one class: one `cflow_*` file and a summed count. The canonical form is now the exact smallest encoding; such classes split (13 to 15 of 623 corpus traces per level). (ub155, 2117e3d42) |
+| UB-154, UB-130 | KaSa reachability, pairs of bonds | When a rule created one bond of a pair while the first agent's other site was bound to another agent, the non-parallel case was dropped, so KaSa could print an unsound "always parallel" line (for example on kafuzz model 9760256, where KaSim reaches the non-parallel state in 13 of 20 runs). It is now recorded; UB-130 (both pre-states read from one agent) is fixed with it. Every changed line on the corpus was checked against KaSim. (ub155, 2117e3d42) |
 | UB-66, UB-60, UB-73, UB-74, UB-76 | story compression internals | Dead statistics code and debug-only printers; no output change (Rust only). Fixed in 21b04e4a2 and 8773dd929. |
 
 Because of these fixes, some upstream integration tests no longer match
@@ -403,7 +403,7 @@ until the golden files are frozen (PLAN.md, Phase 11); TESTING.md,
 
 One bug is open: no sound fix has been designed. The Rust tools
 reproduce it, as OCaml does, and tests pin it. (UB-155, UB-154 and UB-130,
-open until then, were fixed in batch ub155 (ub155, uncommitted).)
+open until then, were fixed in batch ub155 (ub155, 2117e3d42).)
 
 | Bug | Severity | Tool | Problem |
 |---|---|---|---|
@@ -690,7 +690,7 @@ Rust-only ones. The list is in
 
 Some tests compare with OCaml binaries patched for the fixed upstream
 bugs. They take them from `KNOWN_DIFFS_PATCHED_BIN` (see KNOWN_DIFFS.md;
-the final gates use `/data/fengs/kappa-hpc/runs/11/patched-b7/bin` (ub155, uncommitted; before: patched-b6), which
+the final gates use `/data/fengs/kappa-hpc/runs/11/patched-b7/bin` (ub155, 2117e3d42; before: patched-b6), which
 has every patch, see TESTING.md).
 
 ### Comparison scripts
