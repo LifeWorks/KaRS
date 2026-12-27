@@ -2126,7 +2126,7 @@ pykappa hooks. Survey and order of work in
 go ahead after the survey; the golden data stays on the cluster; upstream
 bugs are not reported to the Kappa project.
 
-**17a, porting survey — done (17a, uncommitted).** UPSTREAM_SYNC.md
+**17a, porting survey — done (17a, 2e16a7765).** UPSTREAM_SYNC.md
 "Phase 17a survey (2026-12-27)". The new OCaml tools build (PBS 376034;
 8 of 19 `dev/oracle` executables need API fixes); 87 of the 96 known-diff
 patches apply, 9 need a rebase, only UB-41 is partly fixed upstream, none

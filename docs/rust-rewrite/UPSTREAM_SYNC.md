@@ -45,7 +45,7 @@ explicit request).
    `dataStructures/lockstep.ml`, `random_tree.ml`, `siteGraphs/edges.ml`,
    `simulation/{generic_rule,state}_interpreter.ml`, which `kafuzz.py` and
    `lockstep_suite.sh` need (`KAPPA_LOCKSTEP`); it applies to `9eab3046a`
-   without a conflict (17a, uncommitted)).
+   without a conflict (17a, 2e16a7765)).
 3. **Rebuild the oracles.** Build the unpatched OCaml tools
    (`dune build @install`, OCaml 4.14, docs/rust-rewrite/ORACLE.md), then the
    patched oracle with `dev/oracle/known_diffs/build_patched.sh OUT`. Rebase
@@ -106,7 +106,7 @@ changes first (they change the parse tables and the AST every tool uses),
 then the term changes, then incremental KaSa, then the GUI hooks. The
 measured porting list is in the next section.
 
-## Phase 17a survey (2026-12-27) (17a, uncommitted)
+## Phase 17a survey (2026-12-27) (17a, 2e16a7765)
 
 Analysis only: nothing was ported, `rust-rewrite` and its OCaml tree are
 unchanged. Everything is under `/data/fengs/kappa-hpc/runs/17/`:
