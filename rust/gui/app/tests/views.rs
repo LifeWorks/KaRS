@@ -214,6 +214,38 @@ fn influence_map_view() -> R<()> {
     let mm = h.state().views.influence_map.clone().ok_or("no map")?;
     assert_eq!(mm.nodes.len(), m.nodes.len());
     assert!(mm.edges.len() < m.edges.len());
+    // the filter: rules only, then activations only (the map drawn and
+    // its SVG; the DOT export stays KaSa's whole map)
+    click(&mut h, "Variables");
+    frames(&mut h);
+    let (fm, fl) = h.state().views.shown_map().map(|(m, l)| (m.clone(), l.to_vec())).ok_or("no map")?;
+    assert!(fm.nodes.iter().all(|n| n.kind == ImNodeKind::Rule));
+    assert_eq!(fm.nodes.len(), mm.nodes.iter().filter(|n| n.kind == ImNodeKind::Rule).count());
+    assert_eq!(fl, graph::influence_layout(&fm));
+    assert_eq!(count(&h, "Cpp"), 0);
+    assert_eq!(count(&h, "ab.c"), 1);
+    let rule_edges = |m: &kappa_gui_api::InfluenceMap, pos: Option<bool>| {
+        m.edges
+            .iter()
+            .filter(|e| m.nodes[e.from].kind == ImNodeKind::Rule && m.nodes[e.to].kind == ImNodeKind::Rule && pos.is_none_or(|p| e.positive == p))
+            .count()
+    };
+    assert_eq!(fm.edges.len(), rule_edges(&mm, None));
+    click(&mut h, "Inhibitions");
+    frames(&mut h);
+    let fm2 = h.state().views.shown_map().map(|(m, _)| m.clone()).ok_or("no map")?;
+    assert!(fm2.edges.iter().all(|e| e.positive));
+    assert_eq!(fm2.edges.len(), rule_edges(&mm, Some(true)));
+    let _ = std::fs::remove_file(dir.join("influence_map.svg"));
+    click(&mut h, "Export SVG…");
+    let svg = wait_file(&mut h, &dir.join("influence_map.svg"))?;
+    assert_eq!(svg.matches("class=\"node\"").count(), fm2.nodes.len());
+    assert_eq!(svg.matches("class=\"inhibition\"").count(), 0);
+    click(&mut h, "Variables");
+    click(&mut h, "Inhibitions");
+    frames(&mut h);
+    assert_eq!(h.state().views.shown_map().map(|(m, _)| m.nodes.len()), Some(mm.nodes.len()));
+    assert_eq!(count(&h, "Cpp"), 1);
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
@@ -310,7 +342,44 @@ fn snapshots_and_flux_maps() -> R<()> {
     let d = h.state().views.din.clone().ok_or("none")?;
     assert!(d.rules.iter().any(|r| r == "ab.c"));
     assert!(d.start >= 5.0 && d.end >= 15.0);
+    // the chord diagram (the old UI's): a checkbox per rule with its hits
+    // (all but the first checked), the rules' names around the circle
+    assert!(h.state().views.din_chord);
+    for (i, r) in d.rules.iter().enumerate() {
+        let label = format!("{r} ({} occurences)", d.hits[i]);
+        assert!(has_text(&h, &label), "{label}");
+        assert_eq!(h.state().views.din_rules[i], i != 0);
+    }
+    let shown = |a: &KappaApp| {
+        let v = &a.views;
+        let d = v.din.as_ref().map(|d| kappa_gui_app::app::chord_matrix(d, &v.din_rules, v.din_self, v.din_correction));
+        d.map(|(rules, _)| rules).unwrap_or_default()
+    };
+    let rules = shown(h.state());
+    assert_eq!(rules, (1..d.rules.len()).collect::<Vec<_>>());
+    for &i in &rules {
+        assert!(count(&h, &d.rules[i]) >= 1, "{}", d.rules[i]);
+    }
+    let (_, m) = kappa_gui_app::app::chord_matrix(&d, &h.state().views.din_rules, false, kappa_gui_app::app::Correction::None);
+    let layout = graph::chord_layout(&m);
+    assert_eq!(layout.groups.len(), rules.len());
+    // no flux of a rule on itself unless asked; |flux| otherwise
+    for (a, &i) in rules.iter().enumerate() {
+        assert_eq!(m[a][a], 0.0);
+        for (b, &j) in rules.iter().enumerate() {
+            if a != b {
+                assert_eq!(m[a][b], d.fluxs[i][j].abs());
+            }
+        }
+    }
+    click(&mut h, "Toggle rules");
+    assert_eq!(shown(h.state()), vec![0]);
+    click(&mut h, "Toggle rules");
+    click(&mut h, "Self influence");
+    assert!(h.state().views.din_self);
     // the table: a row and a column per rule, the hits
+    click(&mut h, "Table");
+    assert!(!h.state().views.din_chord);
     assert!(count(&h, "ab.c") >= 2);
     for hits in &d.hits {
         assert!(count(&h, &hits.to_string()) >= 1);
@@ -320,5 +389,55 @@ fn snapshots_and_flux_maps() -> R<()> {
     click(&mut h, "Export .json…");
     assert!(wait_file(&mut h, &dir.join("flux.json"))?.contains("din_fluxs"));
     let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+/// A chain of 20 agents: beyond 15 agents the contact map is laid out in
+/// layers (deterministic, agents apart, each bond between agents of
+/// neighbouring layers), and so is the influence map of its 19 rules
+#[test]
+fn big_maps_layered() -> R<()> {
+    let mut h = harness()?;
+    wait(&mut h, "abc.ka loaded", loaded)?;
+    let n = 20;
+    let mut text = String::new();
+    for i in 0..n {
+        text.push_str(&format!("%agent: A{i}(l, r)\n%init: 10 A{i}()\n"));
+    }
+    for i in 0..n - 1 {
+        text.push_str(&format!("'b{i}' A{i}(r[.]), A{}(l[.]) -> A{i}(r[1]), A{}(l[1]) @ 1\n", i + 1, i + 1));
+    }
+    fill(&mut h, "Model", &text);
+    wait(&mut h, "the chain", |a| loaded(a) && a.project_ok == Some(true))?;
+    click(&mut h, "Contact map");
+    wait(&mut h, "the contact map", |a| a.views.contact_map.as_ref().is_some_and(|m| m.agents.len() == n))?;
+    let m = h.state().views.contact_map.clone().ok_or("no map")?;
+    let l = h.state().views.cm_layout.clone().ok_or("no layout")?;
+    assert_eq!(l, graph::contact_layout_layered(&m));
+    assert_eq!(l, graph::contact_layout(&m));
+    for i in 0..n {
+        for j in i + 1..n {
+            assert!(l.agents[i].0.distance(l.agents[j].0) > 2.0 * (graph::AGENT_RADIUS + graph::SITE_RADIUS), "A{i} and A{j} overlap");
+        }
+    }
+    // the chain: a path, so every layer is one row apart
+    let mut ys: Vec<f32> = l.agents.iter().map(|(c, _)| c.y).collect();
+    ys.sort_by(f32::total_cmp);
+    ys.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+    assert!(ys.len() >= 5, "{ys:?}");
+    for &((i, _), (j, _)) in &m.bonds {
+        let (yi, yj) = (l.agents[i].0.y, l.agents[j].0.y);
+        let gap = |y: f32| ys.iter().position(|x| (x - y).abs() < 0.5).unwrap_or(0) as i64;
+        assert!((gap(yi) - gap(yj)).abs() <= 1, "bond A{i}-A{j} spans layers");
+    }
+    for i in 0..n {
+        assert_eq!(count(&h, &format!("A{i}")), 1);
+    }
+    click(&mut h, "Influences");
+    wait(&mut h, "the influence map", |a| a.views.influence_map.as_ref().is_some_and(|m| m.nodes.len() > graph::LAYERED_ABOVE))?;
+    let im = h.state().views.influence_map.clone().ok_or("no map")?;
+    let half: Vec<egui::Vec2> = im.nodes.iter().map(|x| graph::node_half_size(&graph::node_text(&x.label))).collect();
+    let edges: Vec<(usize, usize)> = im.edges.iter().map(|e| (e.from, e.to)).collect();
+    assert_eq!(h.state().views.im_layout, graph::layered(&half, &edges));
     Ok(())
 }

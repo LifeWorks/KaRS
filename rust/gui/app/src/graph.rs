@@ -1,5 +1,6 @@
-//! Graphs drawn on an egui canvas: the contact map, the influence map
-//! and the species of a snapshot.
+//! Graphs drawn on an egui canvas: the contact map, the influence map,
+//! the species of a snapshot, the stories and the flux maps (a chord
+//! diagram).
 //!
 //! Each graph has a deterministic layout (a function of the graph only,
 //! in "model" units), drawn through a [`View`] (pan by dragging, zoom with
@@ -8,7 +9,7 @@
 //! accessibility tree. The same layouts are written as SVG.
 
 use egui::{Color32, Pos2, Rect, Stroke, Vec2};
-use kappa_gui_api::{ContactMap, ImNodeKind, InfluenceMap, SiteKind, Species};
+use kappa_gui_api::{ContactMap, ImNodeKind, InfluenceMap, SiteKind, Species, Story, StoryNodeKind};
 use std::f32::consts::TAU;
 
 /// Pan and zoom of a canvas
@@ -67,11 +68,194 @@ fn circle(n: usize, r: f32) -> Vec<Pos2> {
 }
 
 // ---------------------------------------------------------------------
+// layered layout
+// ---------------------------------------------------------------------
+
+/// Graphs with more nodes than this are drawn layered, not on a circle
+pub const LAYERED_ABOVE: usize = 15;
+
+/// A deterministic layered layout (Sugiyama-like) of `half.len()` nodes
+/// (`half`: each node's half size) and directed `edges`: the cycles are
+/// broken by a depth-first search in node order (its back edges count
+/// reversed), each node is put on the layer of its longest path from a
+/// source, the order of each layer comes from barycentre sweeps (four
+/// down and up passes, ties kept in the previous order), and the layers
+/// are rows from the top, each centred. A function of the graph only.
+pub fn layered(half: &[Vec2], edges: &[(usize, usize)]) -> Vec<Pos2> {
+    let n = half.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let mut out: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for &(a, b) in edges {
+        if a < n && b < n && a != b {
+            out[a].push(b);
+        }
+    }
+    for l in &mut out {
+        l.sort_unstable();
+        l.dedup();
+    }
+    // depth-first search in node order: back edges are reversed
+    let mut state = vec![0u8; n];
+    let mut dag: Vec<(usize, usize)> = Vec::new();
+    for root in 0..n {
+        if state[root] != 0 {
+            continue;
+        }
+        let mut stack: Vec<(usize, usize)> = vec![(root, 0)];
+        state[root] = 1;
+        while let Some(&mut (v, ref mut k)) = stack.last_mut() {
+            if *k < out[v].len() {
+                let w = out[v][*k];
+                *k += 1;
+                match state[w] {
+                    0 => {
+                        dag.push((v, w));
+                        state[w] = 1;
+                        stack.push((w, 0));
+                    }
+                    1 => dag.push((w, v)),
+                    _ => dag.push((v, w)),
+                }
+            } else {
+                state[v] = 2;
+                stack.pop();
+            }
+        }
+    }
+    dag.sort_unstable();
+    dag.dedup();
+    // longest path layering (Kahn, smallest node first)
+    let mut preds: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut succs: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut indeg = vec![0usize; n];
+    for &(a, b) in &dag {
+        succs[a].push(b);
+        preds[b].push(a);
+        indeg[b] += 1;
+    }
+    let mut layer = vec![0usize; n];
+    let mut ready: std::collections::BTreeSet<usize> = (0..n).filter(|&v| indeg[v] == 0).collect();
+    while let Some(v) = ready.pop_first() {
+        for &w in &succs[v] {
+            layer[w] = layer[w].max(layer[v] + 1);
+            indeg[w] -= 1;
+            if indeg[w] == 0 {
+                ready.insert(w);
+            }
+        }
+    }
+    let depth = layer.iter().copied().max().unwrap_or(0) + 1;
+    let mut rows: Vec<Vec<usize>> = vec![Vec::new(); depth];
+    for v in 0..n {
+        rows[layer[v]].push(v);
+    }
+    // barycentre sweeps
+    let mut pos = vec![0.0f32; n];
+    let place = |rows: &Vec<Vec<usize>>, pos: &mut Vec<f32>| {
+        for r in rows {
+            let k = r.len().max(1) as f32;
+            for (i, &v) in r.iter().enumerate() {
+                pos[v] = (i as f32 + 0.5) / k;
+            }
+        }
+    };
+    place(&rows, &mut pos);
+    for pass in 0..8 {
+        let down = pass % 2 == 0;
+        let order: Vec<usize> = if down { (1..depth).collect() } else { (0..depth.saturating_sub(1)).rev().collect() };
+        for l in order {
+            let nb = if down { &preds } else { &succs };
+            let mut keyed: Vec<(f32, f32, usize)> = rows[l]
+                .iter()
+                .map(|&v| {
+                    let ns = &nb[v];
+                    let key = if ns.is_empty() { pos[v] } else { ns.iter().map(|&w| pos[w]).sum::<f32>() / ns.len() as f32 };
+                    (key, pos[v], v)
+                })
+                .collect();
+            keyed.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+            rows[l] = keyed.into_iter().map(|(_, _, v)| v).collect();
+            let k = rows[l].len().max(1) as f32;
+            for (i, &v) in rows[l].iter().enumerate() {
+                pos[v] = (i as f32 + 0.5) / k;
+            }
+        }
+    }
+    // coordinates: rows from the top, each centred on x = 0
+    const GAP_X: f32 = 28.0;
+    const GAP_Y: f32 = 56.0;
+    let mut at = vec![Pos2::ZERO; n];
+    let mut y = 0.0;
+    for r in &rows {
+        let h = r.iter().map(|&v| half[v].y).fold(0.0f32, f32::max);
+        let width: f32 = r.iter().map(|&v| 2.0 * half[v].x).sum::<f32>() + GAP_X * r.len().saturating_sub(1) as f32;
+        let mut x = -width / 2.0;
+        for &v in r {
+            at[v] = Pos2::new(x + half[v].x, y + h);
+            x += 2.0 * half[v].x + GAP_X;
+        }
+        y += 2.0 * h + GAP_Y;
+    }
+    // centred on the origin
+    let cy = y.max(GAP_Y) / 2.0 - GAP_Y / 2.0;
+    at.into_iter().map(|p| Pos2::new(p.x, p.y - cy)).collect()
+}
+
+/// The edges of an undirected graph oriented for [`layered`]: away from
+/// a root of each connected component (its node of most edges, the first
+/// one on ties), by breadth-first search; edges within a level are left
+/// out
+pub fn orient_undirected(n: usize, edges: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for &(a, b) in edges {
+        if a < n && b < n && a != b {
+            adj[a].push(b);
+            adj[b].push(a);
+        }
+    }
+    for l in &mut adj {
+        l.sort_unstable();
+        l.dedup();
+    }
+    let mut level = vec![usize::MAX; n];
+    // roots: by decreasing degree, then index
+    let mut by_degree: Vec<usize> = (0..n).collect();
+    by_degree.sort_by_key(|&v| (std::cmp::Reverse(adj[v].len()), v));
+    for root in by_degree {
+        if level[root] != usize::MAX {
+            continue;
+        }
+        level[root] = 0;
+        let mut q = std::collections::VecDeque::from([root]);
+        while let Some(v) = q.pop_front() {
+            for &w in &adj[v] {
+                if level[w] == usize::MAX {
+                    level[w] = level[v] + 1;
+                    q.push_back(w);
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (a, l) in adj.iter().enumerate() {
+        for &b in l {
+            if level[a] < level[b] {
+                out.push((a, b));
+            }
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------
 // contact map
 // ---------------------------------------------------------------------
 
 /// The contact map's layout: the agents on a circle (in KaSa's order),
-/// each agent's sites around it
+/// each agent's sites around it; layered beyond [`LAYERED_ABOVE`] agents
+/// ([`contact_layout_layered`])
 #[derive(Debug, Clone, PartialEq)]
 pub struct CmLayout {
     /// centre and radius of each agent
@@ -85,6 +269,9 @@ pub const SITE_RADIUS: f32 = 9.0;
 
 pub fn contact_layout(m: &ContactMap) -> CmLayout {
     let n = m.agents.len();
+    if n > LAYERED_ABOVE {
+        return contact_layout_layered(m);
+    }
     // room for the agents and their sites on the circle
     let r = if n <= 1 { 0.0 } else { (n as f32 * 2.6 * (AGENT_RADIUS + 3.0 * SITE_RADIUS) / TAU).max(110.0) };
     let centres = circle(n, r);
@@ -106,6 +293,52 @@ pub fn contact_layout(m: &ContactMap) -> CmLayout {
         );
     }
     CmLayout { agents, sites }
+}
+
+/// The contact map's layered layout (more than [`LAYERED_ABOVE`] agents):
+/// the agents by [`layered`] on the bonds between agents
+/// ([`orient_undirected`]); each agent's sites around it, in their order,
+/// turned so that the bound sites face their partners on average
+pub fn contact_layout_layered(m: &ContactMap) -> CmLayout {
+    let n = m.agents.len();
+    let pairs: Vec<(usize, usize)> = m.bonds.iter().map(|&((i, _), (j, _))| (i, j)).collect();
+    let max_label = |a: &kappa_gui_api::CmAgent| {
+        a.sites.iter().map(|s| site_label(&s.name, s.kind, &s.states).chars().count()).max().unwrap_or(0) as f32
+    };
+    let half: Vec<Vec2> = m
+        .agents
+        .iter()
+        .map(|a| {
+            let r = AGENT_RADIUS + 2.0 * SITE_RADIUS + 2.0;
+            Vec2::new(r + 4.0 * max_label(a).min(16.0) + 6.0, r + 14.0)
+        })
+        .collect();
+    let centres = layered(&half, &orient_undirected(n, &pairs));
+    let ring = AGENT_RADIUS + SITE_RADIUS + 2.0;
+    let mut sites = Vec::new();
+    for (i, a) in m.agents.iter().enumerate() {
+        let c = centres[i];
+        let k = a.sites.len();
+        // the mean direction of the partners of the agent's bound sites
+        let mut d = Vec2::ZERO;
+        for &((x, _), (y, _)) in &m.bonds {
+            if x == i && y != i {
+                d += (centres[y] - c).normalized();
+            } else if y == i && x != i {
+                d += (centres[x] - c).normalized();
+            }
+        }
+        let base = if d.length() > 1e-3 { d.y.atan2(d.x) } else { -TAU / 4.0 };
+        sites.push(
+            (0..k)
+                .map(|j| {
+                    let t = base + TAU * j as f32 / k.max(1) as f32;
+                    c + Vec2::new(ring * t.cos(), ring * t.sin())
+                })
+                .collect(),
+        );
+    }
+    CmLayout { agents: centres.into_iter().map(|c| (c, AGENT_RADIUS)).collect(), sites }
 }
 
 fn site_color(k: SiteKind) -> Color32 {
@@ -222,9 +455,15 @@ pub fn contact_map_svg(m: &ContactMap, l: &CmLayout) -> String {
 // ---------------------------------------------------------------------
 
 /// The influence map's layout: the nodes on a circle in KaSa's order
-/// (rules, then variables)
+/// (rules, then variables); layered ([`layered`], on the influences)
+/// beyond [`LAYERED_ABOVE`] nodes
 pub fn influence_layout(m: &InfluenceMap) -> Vec<Pos2> {
     let n = m.nodes.len();
+    if n > LAYERED_ABOVE {
+        let half: Vec<Vec2> = m.nodes.iter().map(|x| node_half_size(&node_text(&x.label))).collect();
+        let edges: Vec<(usize, usize)> = m.edges.iter().map(|e| (e.from, e.to)).collect();
+        return layered(&half, &edges);
+    }
     // the circle holds the boxes side by side, with room between them
     let perimeter: f32 = m.nodes.iter().map(|x| 2.0 * node_half_size(&node_text(&x.label)).x + 24.0).sum();
     let r = if n <= 1 { 0.0 } else { (perimeter / TAU).max(120.0) };
@@ -416,6 +655,225 @@ pub fn species_ui(ui: &mut egui::Ui, s: &Species, l: &CmLayout, v: &mut View) {
 }
 
 // ---------------------------------------------------------------------
+// stories
+// ---------------------------------------------------------------------
+
+pub const STORY_INIT: Color32 = Color32::from_rgb(0x8f, 0xd0, 0x8f);
+pub const STORY_OBS: Color32 = Color32::from_rgb(0xf4, 0x8f, 0x8f);
+pub const STORY_PERT: Color32 = Color32::from_rgb(0x5f, 0xb8, 0x5f);
+
+fn story_fill(k: StoryNodeKind) -> Color32 {
+    match k {
+        StoryNodeKind::Init => STORY_INIT,
+        StoryNodeKind::Obs => STORY_OBS,
+        StoryNodeKind::Pert => STORY_PERT,
+        StoryNodeKind::Rule | StoryNodeKind::Hidden => RULE_COLOR,
+    }
+}
+
+/// The half size of a story event's box (a hidden event: a point)
+fn story_half(s: &Story) -> Vec<Vec2> {
+    s.nodes
+        .iter()
+        .map(|n| if n.kind == StoryNodeKind::Hidden { Vec2::splat(2.0) } else { node_half_size(&node_text(&n.label)) })
+        .collect()
+}
+
+/// A story's layout: layered by depth ([`layered`] on its causal edges:
+/// the first events at the top, the observable at the bottom)
+pub fn story_layout(s: &Story) -> Vec<Pos2> {
+    let edges: Vec<(usize, usize)> = s.edges.iter().filter(|e| !e.conflict).map(|e| (e.from, e.to)).collect();
+    layered(&story_half(s), &edges)
+}
+
+/// Draw a story: its events (boxes by kind: init, rule, observable,
+/// perturbation), the causal edges (arrows) and the conflicts (dotted,
+/// with a bar)
+pub fn story_ui(ui: &mut egui::Ui, s: &Story, l: &[Pos2], v: &mut View) {
+    let (rect, painter) = canvas(ui, v);
+    let p = |x: Pos2| v.to_screen(rect, x);
+    let z = v.zoom;
+    let half: Vec<Vec2> = story_half(s).into_iter().map(|h| h * z).collect();
+    let ink = ui.visuals().text_color();
+    for e in &s.edges {
+        if e.from >= l.len() || e.to >= l.len() || e.from == e.to {
+            continue;
+        }
+        let (a, b) = arc_ends(p(l[e.from]), half[e.from], p(l[e.to]), half[e.to]);
+        let dir = (b - a).normalized();
+        let side = Vec2::new(-dir.y, dir.x);
+        if e.conflict {
+            painter.add(egui::Shape::dashed_line(&[a, b], Stroke::new(1.2, INHIBITION), 4.0 * z, 3.0 * z));
+            let h = 5.0 * z;
+            painter.line_segment([b + side * h, b - side * h], Stroke::new(2.0, INHIBITION));
+        } else {
+            painter.line_segment([a, b], Stroke::new(1.3, ink));
+            let h = 7.0 * z;
+            painter.add(egui::Shape::convex_polygon(vec![b, b - dir * h + side * h * 0.5, b - dir * h - side * h * 0.5], ink, Stroke::NONE));
+        }
+    }
+    for (i, n) in s.nodes.iter().enumerate() {
+        if n.kind == StoryNodeKind::Hidden || i >= l.len() {
+            continue;
+        }
+        let r = Rect::from_center_size(p(l[i]), half[i] * 2.0);
+        painter.rect(r, 3.0, story_fill(n.kind), Stroke::new(1.0, Color32::GRAY), egui::StrokeKind::Middle);
+    }
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    child.set_clip_rect(rect);
+    let size = (12.0 * z).clamp(6.0, 36.0);
+    for (i, n) in s.nodes.iter().enumerate() {
+        if n.kind == StoryNodeKind::Hidden || i >= l.len() {
+            continue;
+        }
+        let lab = egui::Label::new(egui::RichText::new(node_text(&n.label)).size(size).color(Color32::BLACK)).selectable(false);
+        child.put(Rect::from_center_size(p(l[i]), half[i] * 2.0), lab).on_hover_text(&n.label);
+    }
+}
+
+/// A story as SVG (the layout drawn)
+pub fn story_svg(s: &Story, l: &[Pos2]) -> String {
+    let half = story_half(s);
+    let (min, max) = bounds(l.iter().zip(&half).map(|(c, h)| (*c, h.x + 20.0)));
+    let mut out = svg_head(min, max);
+    out.push_str(
+        "<defs><marker id=\"arrow\" viewBox=\"0 0 10 10\" refX=\"10\" refY=\"5\" markerWidth=\"8\" markerHeight=\"8\" orient=\"auto\">\
+         <path d=\"M0,0 L10,5 L0,10 z\" fill=\"#333\"/></marker></defs>\n",
+    );
+    for e in &s.edges {
+        if e.from >= l.len() || e.to >= l.len() || e.from == e.to {
+            continue;
+        }
+        let (a, b) = arc_ends(l[e.from], half[e.from], l[e.to], half[e.to]);
+        let style = if e.conflict { "class=\"conflict\" stroke=\"#d62728\" stroke-dasharray=\"4 3\"" } else { "class=\"causal\" stroke=\"#333\" marker-end=\"url(#arrow)\"" };
+        out.push_str(&format!("<line {style} x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\"/>\n", a.x, a.y, b.x, b.y));
+    }
+    for (i, n) in s.nodes.iter().enumerate() {
+        if n.kind == StoryNodeKind::Hidden || i >= l.len() {
+            continue;
+        }
+        let (c, h) = (l[i], half[i]);
+        out.push_str(&format!(
+            "<g class=\"event\"><rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" rx=\"3\" fill=\"{}\" stroke=\"#888\"/>\
+             <text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-size=\"11\">{}</text></g>\n",
+            c.x - h.x,
+            c.y - h.y,
+            2.0 * h.x,
+            2.0 * h.y,
+            hex(story_fill(n.kind)),
+            c.x,
+            c.y + 4.0,
+            esc(&node_text(&n.label))
+        ));
+    }
+    out.push_str("</svg>\n");
+    out
+}
+
+// ---------------------------------------------------------------------
+// flux map: a chord diagram
+// ---------------------------------------------------------------------
+
+/// The geometry of a chord diagram (the old UI's `flux.js`, `d3.chord`
+/// with a pad angle of 0.05 and the subgroups in decreasing order): each
+/// rule an arc of the circle as long as its row's total, each pair of
+/// rules a chord between the parts of their arcs given to each other
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChordLayout {
+    /// each group's start and end angle (radians, clockwise from the top)
+    pub groups: Vec<(f32, f32)>,
+    /// (i, j, angle in i's arc, angle in j's arc, width i->j, width j->i)
+    pub chords: Vec<(usize, usize, f32, f32, f32, f32)>,
+}
+
+/// The chord diagram of the non-negative matrix `m` (`m[i][j]`: the flux
+/// of rule i on rule j, after the correction chosen)
+pub fn chord_layout(m: &[Vec<f64>]) -> ChordLayout {
+    let n = m.len();
+    let at = |i: usize, j: usize| m.get(i).and_then(|r| r.get(j)).copied().filter(|x| x.is_finite() && *x > 0.0).unwrap_or(0.0);
+    let totals: Vec<f64> = (0..n).map(|i| (0..n).map(|j| at(i, j)).sum()).collect();
+    let sum: f64 = totals.iter().sum();
+    const PAD: f32 = 0.05;
+    let free = (TAU - PAD * n as f32).max(0.0);
+    let k = if sum > 0.0 { free as f64 / sum } else { 0.0 };
+    let mut groups = Vec::with_capacity(n);
+    // the angle of each (i, j) part: its middle and its width
+    let mut part = vec![vec![(0.0f32, 0.0f32); n]; n];
+    let mut a = 0.0f32;
+    for (i, row) in part.iter_mut().enumerate() {
+        let start = a;
+        let mut order: Vec<usize> = (0..n).collect();
+        order.sort_by(|&x, &y| at(i, y).total_cmp(&at(i, x)).then(x.cmp(&y)));
+        for j in order {
+            let w = (at(i, j) * k) as f32;
+            row[j] = (a + w / 2.0, w);
+            a += w;
+        }
+        groups.push((start, a));
+        a += PAD;
+    }
+    let mut chords = Vec::new();
+    for i in 0..n {
+        for j in i..n {
+            if at(i, j) > 0.0 || at(j, i) > 0.0 {
+                chords.push((i, j, part[i][j].0, part[j][i].0, part[i][j].1, part[j][i].1));
+            }
+        }
+    }
+    ChordLayout { groups, chords }
+}
+
+/// The point of the circle of radius `r` at `angle` (clockwise from the top)
+fn on_circle(r: f32, angle: f32) -> Pos2 {
+    Pos2::new(r * angle.sin(), -r * angle.cos())
+}
+
+pub const CHORD_RADIUS: f32 = 220.0;
+
+/// Draw a chord diagram: `labels` around, `positive[i][j]`: the colour
+/// of the chord between i and j (green: activation, red: inhibition, by
+/// the larger of its two fluxes)
+pub fn chord_ui(ui: &mut egui::Ui, labels: &[String], l: &ChordLayout, positive: &dyn Fn(usize, usize) -> bool, v: &mut View) {
+    let (rect, painter) = canvas(ui, v);
+    let p = |x: Pos2| v.to_screen(rect, x);
+    let r = CHORD_RADIUS;
+    for &(i, j, ai, aj, wi, wj) in &l.chords {
+        let pos = if wi >= wj { positive(i, j) } else { positive(j, i) };
+        let color = if pos { ACTIVATION } else { INHIBITION };
+        let width = (((wi + wj) / 2.0) * r * v.zoom).clamp(1.0, 40.0);
+        let (s, t) = (p(on_circle(r, ai)), p(on_circle(r, aj)));
+        let pts: Vec<Pos2> = if i == j {
+            let out = p(on_circle(r * 0.8, ai));
+            vec![s, out, s]
+        } else {
+            let c = p(Pos2::ZERO);
+            (0..=24).map(|k| {
+                let t_ = k as f32 / 24.0;
+                let u = 1.0 - t_;
+                Pos2::new(u * u * s.x + 2.0 * u * t_ * c.x + t_ * t_ * t.x, u * u * s.y + 2.0 * u * t_ * c.y + t_ * t_ * t.y)
+            }).collect()
+        };
+        painter.add(egui::Shape::line(pts, Stroke::new(width, color.gamma_multiply(0.55))));
+    }
+    for &(a0, a1) in &l.groups {
+        let k = ((a1 - a0) / 0.02).ceil().max(1.0) as usize;
+        let pts: Vec<Pos2> = (0..=k).map(|x| p(on_circle(r + 6.0, a0 + (a1 - a0) * x as f32 / k as f32))).collect();
+        painter.add(egui::Shape::line(pts, Stroke::new(8.0 * v.zoom.min(2.0), ui.visuals().text_color())));
+    }
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    child.set_clip_rect(rect);
+    let size = (12.0 * v.zoom).clamp(6.0, 30.0);
+    for (i, &(a0, a1)) in l.groups.iter().enumerate() {
+        let Some(name) = labels.get(i) else { continue };
+        let mid = (a0 + a1) / 2.0;
+        let chars = name.chars().count();
+        let dir = on_circle(1.0, mid).to_vec2();
+        let at = p(on_circle(r + 18.0, mid)) + Vec2::new(dir.x * 0.35 * size * chars as f32, dir.y * 0.6 * size);
+        put_label(&mut child, at, size, egui::RichText::new(name));
+    }
+}
+
+// ---------------------------------------------------------------------
 // helpers
 // ---------------------------------------------------------------------
 
@@ -534,5 +992,111 @@ mod tests {
         assert_eq!(svg.matches("<rect x=").count() - 1, 2);
         assert_eq!(svg.matches("<ellipse").count(), 1);
         assert_eq!(node_text(&"x".repeat(40)).chars().count(), 30);
+    }
+    #[test]
+    fn layered_layout() {
+        // a DAG with a long edge and a diamond: layers by longest path,
+        // each edge going down, no overlap in a row, deterministic
+        let half = vec![Vec2::new(20.0, 10.0); 6];
+        let edges = [(0, 1), (0, 2), (1, 3), (2, 3), (3, 4), (0, 4), (5, 4)];
+        let l = layered(&half, &edges);
+        assert_eq!(l, layered(&half, &edges));
+        for &(a, b) in &edges {
+            assert!(l[a].y < l[b].y, "{a} -> {b}");
+        }
+        assert_eq!(l[1].y, l[2].y);
+        for i in 0..6 {
+            for j in i + 1..6 {
+                if (l[i].y - l[j].y).abs() < 0.1 {
+                    assert!((l[i].x - l[j].x).abs() >= 40.0, "{i} and {j} overlap");
+                }
+            }
+        }
+        // a cycle is broken (a back edge counts reversed), self loops ignored
+        let c = layered(&half[..3], &[(0, 1), (1, 2), (2, 0), (1, 1)]);
+        assert!(c[0].y < c[1].y && c[1].y < c[2].y);
+        assert_eq!(layered(&[], &[]), Vec::<Pos2>::new());
+        assert_eq!(layered(&half[..1], &[]).len(), 1);
+        // the barycentre order: the children of the left parent on the left
+        let half = vec![Vec2::new(10.0, 10.0); 6];
+        let l = layered(&half, &[(0, 5), (1, 4), (0, 3), (1, 2)]);
+        assert!(l[0].x < l[1].x, "{l:?}");
+        assert!(l[3].x.max(l[5].x) < l[2].x.min(l[4].x), "{l:?}");
+    }
+
+    #[test]
+    fn undirected_orientation() {
+        // a star around 2 and a separate pair: away from the roots
+        let o = orient_undirected(6, &[(0, 2), (1, 2), (2, 3), (4, 5), (3, 3)]);
+        assert_eq!(o, vec![(2, 0), (2, 1), (2, 3), (4, 5)]);
+    }
+
+    #[test]
+    fn big_contact_map_is_layered() {
+        let site = |n: &str| CmSite { name: n.into(), kind: SiteKind::Binding, states: vec![] };
+        let n = 18;
+        let m = ContactMap {
+            agents: (0..n).map(|i| CmAgent { name: format!("A{i}"), sites: vec![site("l"), site("r")] }).collect(),
+            bonds: (0..n - 1).map(|i| ((i, 1), (i + 1, 0))).collect(),
+            ..ContactMap::default()
+        };
+        let l = contact_layout(&m);
+        assert_eq!(l, contact_layout_layered(&m));
+        for i in 0..n {
+            for j in i + 1..n {
+                assert!(l.agents[i].0.distance(l.agents[j].0) > 2.0 * (AGENT_RADIUS + 2.0 * SITE_RADIUS));
+            }
+            for s in &l.sites[i] {
+                assert!((s.distance(l.agents[i].0) - (AGENT_RADIUS + SITE_RADIUS + 2.0)).abs() < 0.01);
+            }
+        }
+        // 15 agents or fewer: the circle
+        let small = ContactMap { agents: m.agents[..3].to_vec(), bonds: vec![((0, 1), (1, 0))], ..ContactMap::default() };
+        assert_ne!(contact_layout(&small), contact_layout_layered(&small));
+    }
+
+    #[test]
+    fn story_layout_and_svg() {
+        use kappa_gui_api::{StoryEdge, StoryMode, StoryNode};
+        let node = |l: &str, kind| StoryNode { label: l.into(), kind };
+        let s = Story {
+            mode: StoryMode::Weak,
+            id: 0,
+            hits: vec![],
+            nodes: vec![node("Intro A", StoryNodeKind::Init), node("Intro B", StoryNodeKind::Init), node("a.b", StoryNodeKind::Rule), node("AB", StoryNodeKind::Obs), node("", StoryNodeKind::Hidden)],
+            edges: vec![
+                StoryEdge { from: 0, to: 2, conflict: false },
+                StoryEdge { from: 1, to: 2, conflict: false },
+                StoryEdge { from: 2, to: 3, conflict: false },
+                StoryEdge { from: 3, to: 0, conflict: true },
+            ],
+            file: None,
+        };
+        let l = story_layout(&s);
+        assert!(l[0].y < l[2].y && l[2].y < l[3].y && l[0].y == l[1].y);
+        let svg = story_svg(&s, &l);
+        assert_eq!(svg.matches("class=\"event\"").count(), 4);
+        assert_eq!(svg.matches("class=\"causal\"").count(), 3);
+        assert_eq!(svg.matches("class=\"conflict\"").count(), 1);
+    }
+
+    #[test]
+    fn chord_geometry() {
+        // rule 0 -> 1: 3, 1 -> 0: 1, 2: nothing
+        let m = vec![vec![0.0, 3.0, 0.0], vec![1.0, 0.0, 0.0], vec![0.0, 0.0, 0.0]];
+        let c = chord_layout(&m);
+        assert_eq!(c.groups.len(), 3);
+        let span = |g: (f32, f32)| g.1 - g.0;
+        assert!((span(c.groups[0]) / span(c.groups[1]) - 3.0).abs() < 1e-3);
+        assert_eq!(span(c.groups[2]), 0.0);
+        // the arcs and pads fill the circle
+        let total: f32 = c.groups.iter().map(|g| span(*g)).sum::<f32>() + 0.05 * 3.0;
+        assert!((total - TAU).abs() < 1e-3);
+        assert_eq!(c.chords.len(), 1);
+        let (i, j, ai, aj, wi, wj) = c.chords[0];
+        assert_eq!((i, j), (0, 1));
+        assert!(ai > c.groups[0].0 && ai < c.groups[0].1 && aj > c.groups[1].0 && aj < c.groups[1].1);
+        assert!((wi / wj - 3.0).abs() < 1e-3);
+        assert!(chord_layout(&[]).groups.is_empty());
     }
 }

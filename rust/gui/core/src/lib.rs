@@ -35,6 +35,7 @@ use std::rc::Rc;
 
 mod handle;
 pub mod outputs;
+pub mod stories;
 pub mod views;
 pub use handle::{EngineHandle, Pending, Waker};
 
@@ -143,6 +144,8 @@ pub struct Engine {
     colors: Colors,
     /// the KaSa session of the compiled project (the KaSa agent's)
     kasa: Option<views::Kasa>,
+    /// the story computation of the simulation (the KaStor agent's)
+    stories: Option<stories::StoryJob>,
 }
 
 impl Default for Engine {
@@ -165,6 +168,7 @@ impl Engine {
             task: None,
             colors,
             kasa: None,
+            stories: None,
         }
     }
 
@@ -339,6 +343,26 @@ impl Engine {
                     }
                 }))
             }
+            Request::LaunchStories(options) => {
+                if self.stories.as_ref().is_some_and(stories::StoryJob::is_running) {
+                    return Err(ApiError::msg("The stories are being computed"));
+                }
+                let (p, f) = match &self.simulation {
+                    Some((p, f)) => (p.clone(), f.clone()),
+                    None => return Err(ApiError::msg("No simulation available")),
+                };
+                if !p.store_trace {
+                    return Err(ApiError::msg("The simulation does not store its trace (\"Store trace\" at start)"));
+                }
+                let trace = f.borrow().raw_trace().map_err(|e| api_error(vec![kasim::agent::facade::catch_error(&e)]))?;
+                self.stories = Some(stories::StoryJob::launch(trace, options)?);
+                Ok(Response::Done)
+            }
+            Request::Stories => Ok(Response::Stories(self.stories.as_ref().map(stories::StoryJob::state).unwrap_or_default())),
+            Request::ExportStory { file, format } => match self.stories.as_ref().and_then(|j| j.file(&file, format)) {
+                Some(t) => Ok(Response::Text(t)),
+                None => Err(ApiError::msg(format!("story {file} not found"))),
+            },
             Request::Version => Ok(Response::Version(format!(
                 "kappa-gui-core {} (Kappa Simulator: {})",
                 env!("CARGO_PKG_VERSION"),
@@ -436,6 +460,7 @@ impl Engine {
             Some(Err(l)) => return Err(api_error(l.clone())),
             Some(Ok(f)) => f.clone(),
         };
+        self.stories = None;
         let (r, task) = f.borrow_mut().start(&sp, &mut self.colors);
         self.task = task;
         let seed = r.map_err(api_error)?;

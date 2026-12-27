@@ -20,6 +20,12 @@ kamoha = { path = "../../crates/kamoha" }
 ocaml-compat = { path = "../../crates/ocaml-compat" }
 kappa-logging = { path = "../../crates/kappa-logging" }
 kappa-sitegraph = { path = "../../crates/kappa-sitegraph" }
+kappa-cflow = { path = "../../crates/kappa-cflow" }
+kappa-trace = { path = "../../crates/kappa-trace" }
+
+[dev-dependencies]
+# the KaStor CLI, for the stories test (tests/stories.rs)
+kastor = { path = "../../crates/kastor" }
 
 [lints]
 workspace = true

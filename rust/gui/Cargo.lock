@@ -1901,6 +1901,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "kappa-cflow"
+version = "0.1.0"
+dependencies = [
+ "kappa-ds",
+ "kappa-grammar",
+ "kappa-logging",
+ "kappa-params",
+ "kappa-sitegraph",
+ "kappa-terms",
+ "kappa-toolset",
+ "kappa-trace",
+ "ocaml-compat",
+]
+
+[[package]]
 name = "kappa-ds"
 version = "0.1.0"
 dependencies = [
@@ -1939,6 +1954,7 @@ dependencies = [
  "kasim",
  "png",
  "rfd",
+ "serde",
  "serde_json",
  "tiny_http",
  "ureq",
@@ -1949,6 +1965,7 @@ name = "kappa-gui-core"
 version = "0.1.0"
 dependencies = [
  "kamoha",
+ "kappa-cflow",
  "kappa-ds",
  "kappa-grammar",
  "kappa-gui-api",
@@ -1958,8 +1975,10 @@ dependencies = [
  "kappa-sim",
  "kappa-sitegraph",
  "kappa-terms",
+ "kappa-trace",
  "kasa",
  "kasim",
+ "kastor",
  "ocaml-compat",
  "serde_json",
 ]
@@ -2099,6 +2118,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kappa-trace"
+version = "0.1.0"
+dependencies = [
+ "kappa-ds",
+ "kappa-sitegraph",
+ "kappa-terms",
+ "ocaml-compat",
+]
+
+[[package]]
 name = "kasa"
 version = "0.1.0"
 dependencies = [
@@ -2130,6 +2159,22 @@ dependencies = [
  "kappa-sim",
  "kappa-sitegraph",
  "kappa-terms",
+ "libc",
+ "mimalloc",
+ "ocaml-compat",
+]
+
+[[package]]
+name = "kastor"
+version = "0.1.0"
+dependencies = [
+ "kappa-cflow",
+ "kappa-ds",
+ "kappa-logging",
+ "kappa-params",
+ "kappa-sim",
+ "kappa-terms",
+ "kappa-trace",
  "libc",
  "mimalloc",
  "ocaml-compat",

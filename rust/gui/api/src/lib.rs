@@ -275,6 +275,128 @@ pub enum DinFormat {
     Html,
 }
 
+/// Which stories to compute (the old stories tab's "Compression level"
+/// boxes: Causal = no compression, Weakly, Strongly; the old UI starts
+/// with Weakly only)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoryOptions {
+    pub causal: bool,
+    pub weak: bool,
+    pub strong: bool,
+}
+
+impl Default for StoryOptions {
+    fn default() -> Self {
+        StoryOptions { causal: false, weak: true, strong: false }
+    }
+}
+
+/// The compression a story was computed with (`Story_json`'s
+/// `current_compression_mode`)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum StoryMode {
+    Causal,
+    Weak,
+    Strong,
+}
+
+impl StoryMode {
+    /// The old UI's name (`Kastor_client.print_compression_modes`)
+    pub fn name(self) -> &'static str {
+        match self {
+            StoryMode::Causal => "CAUSAL",
+            StoryMode::Weak => "WEAK",
+            StoryMode::Strong => "STRONG",
+        }
+    }
+
+    /// The part of KaStor's file names (`cflow_<tag>_<n>.dot`)
+    pub fn file_tag(self) -> &'static str {
+        match self {
+            StoryMode::Causal => "none",
+            StoryMode::Weak => "Weakly",
+            StoryMode::Strong => "Strongly",
+        }
+    }
+}
+
+/// The kind of an event of a story (KaStor's node kinds)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StoryNodeKind {
+    Init,
+    Rule,
+    Obs,
+    Pert,
+    /// a fictitious node (KaStor draws it invisible)
+    Hidden,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoryNode {
+    pub label: String,
+    pub kind: StoryNodeKind,
+}
+
+/// `from` precedes `to` (causality), or, `conflict`, `from` must happen
+/// after `to` (KaStor's dotted edges with a tee)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoryEdge {
+    pub from: usize,
+    pub to: usize,
+    pub conflict: bool,
+}
+
+/// An observable hit a story explains (`Trace.Simulation_info`)
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct StoryHit {
+    pub id: i64,
+    pub time: f64,
+    pub event: i64,
+}
+
+/// A story: its graph (as KaStor's agent mode sends it) and the
+/// observable hits it explains (one list per time KaStor found it)
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Story {
+    pub mode: StoryMode,
+    /// KaStor's id (per compression mode)
+    pub id: i64,
+    pub hits: Vec<Vec<StoryHit>>,
+    pub nodes: Vec<StoryNode>,
+    pub edges: Vec<StoryEdge>,
+    /// the name of KaStor's files for it without extension
+    /// (`cflow_Weakly_0`): what [`Request::ExportStory`] exports
+    pub file: Option<String>,
+}
+
+impl Story {
+    /// How many observable hits it explains
+    pub fn count(&self) -> usize {
+        self.hits.iter().map(Vec::len).sum()
+    }
+}
+
+/// The story computation of a project (the old stories tab)
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Stories {
+    /// computing
+    pub running: bool,
+    /// KaStor's progress bar: done, of
+    pub progress: Option<(i64, i64)>,
+    /// the computation's log (its phases, then what KaStor printed)
+    pub log: Vec<String>,
+    /// the stories found, by mode, then in KaStor's order
+    pub stories: Vec<Story>,
+    pub options: Option<StoryOptions>,
+}
+
+/// The story files KaStor writes (`-format json` writes both)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StoryFormat {
+    Dot,
+    Json,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "request", content = "args")]
 pub enum Request {
@@ -338,6 +460,15 @@ pub enum Request {
     Dins,
     Din { name: String },
     ExportDin { name: String, format: DinFormat },
+    /// Compute the stories of the simulation's trace (needs a simulation
+    /// started with `store_trace`) in the background, as the old UI's
+    /// KaStor worker (`Kastor_mpi` `CONFIG` then `RUN`); a computation
+    /// running is replaced
+    LaunchStories(StoryOptions),
+    /// The state of the story computation
+    Stories,
+    /// One of KaStor's story files ([`Story::file`])
+    ExportStory { file: String, format: StoryFormat },
 }
 
 /// The state of a simulation (`Api_types_t.simulation_progress`)
@@ -418,6 +549,7 @@ pub enum Response {
     Names(Vec<String>),
     Snapshot(SnapshotView),
     Din(DinView),
+    Stories(Stories),
 }
 
 /// A request that failed: the messages (with locations when the failure
@@ -472,6 +604,9 @@ mod tests {
         assert_eq!(p.outputs, OutputCounts::default());
         let r = Request::Polymers { accuracy_cm: Accuracy::High, accuracy_scc: Accuracy::High };
         assert_eq!(serde_json::to_string(&r)?, r#"{"request":"Polymers","args":{"accuracy_cm":"High","accuracy_scc":"High"}}"#);
+        let r = Request::LaunchStories(StoryOptions::default());
+        assert_eq!(serde_json::to_string(&r)?, r#"{"request":"LaunchStories","args":{"causal":false,"weak":true,"strong":false}}"#);
+        assert_eq!(serde_json::from_str::<Request>(&serde_json::to_string(&r)?)?, r);
         Ok(())
     }
 }

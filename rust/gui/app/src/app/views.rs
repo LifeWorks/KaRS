@@ -34,6 +34,9 @@ pub struct Views {
     pub influence_map: Option<InfluenceMap>,
     pub im_key: Option<ImKey>,
     pub im_layout: Vec<egui::Pos2>,
+    /// the map as filtered and its layout (`None`: to compute, or no
+    /// filter)
+    pub im_shown: Option<(InfluenceMap, Vec<egui::Pos2>)>,
     pub im_view: View,
     /// the nodes of the whole map (for the navigation)
     pub im_nodes: Vec<ImNode>,
@@ -59,11 +62,130 @@ pub struct Views {
     pub dins: Vec<String>,
     pub din_selected: Option<String>,
     pub din: Option<DinView>,
+    /// the flux map as a chord diagram (else a table)
+    pub din_chord: bool,
+    /// the rules drawn in the chord diagram (the old UI's checkboxes: all
+    /// but the first at first)
+    pub din_rules: Vec<bool>,
+    /// draw the flux of a rule on itself
+    pub din_self: bool,
+    pub din_correction: Correction,
+    pub din_view: View,
+
+    /// the influence map's filter (the kinds of nodes and influences shown)
+    pub im_show_rules: bool,
+    pub im_show_vars: bool,
+    pub im_show_act: bool,
+    pub im_show_inh: bool,
+
+    /// the stories tab (step 15d)
+    pub stories: super::StoriesView,
+}
+
+/// What the chord diagram's widths are (the old UI's `flux.js`
+/// "correction"): the flux, the flux per hit of the rule, the flux per
+/// time unit (absolute flux maps)
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Correction {
+    #[default]
+    None,
+    Hits,
+    Time,
+}
+
+/// The chord diagram's matrix of a flux map: `|flux|` of the rules kept,
+/// corrected, without the flux of a rule on itself unless `self_flux`
+pub fn chord_matrix(d: &DinView, keep: &[bool], self_flux: bool, c: Correction) -> (Vec<usize>, Vec<Vec<f64>>) {
+    let rules: Vec<usize> = (0..d.rules.len()).filter(|&i| keep.get(i).copied().unwrap_or(true)).collect();
+    let span = d.end - d.start;
+    let m = rules
+        .iter()
+        .map(|&i| {
+            rules
+                .iter()
+                .map(|&j| {
+                    let e = d.fluxs.get(i).and_then(|l| l.get(j)).copied().unwrap_or(0.0);
+                    if i == j && !self_flux {
+                        return 0.0;
+                    }
+                    match c {
+                        Correction::None => e.abs(),
+                        Correction::Hits => match d.hits.get(i) {
+                            Some(&h) if h != 0 => e.abs() / h as f64,
+                            _ => 0.0,
+                        },
+                        Correction::Time if span > 0.0 => e.abs() / span,
+                        Correction::Time => 0.0,
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    (rules, m)
 }
 
 impl Views {
     pub fn new() -> Views {
-        Views { im_total: 1, ..Views::default() }
+        Views::with(&super::Preferences::default())
+    }
+
+    /// The views of a new project, with the preferences' accuracies and
+    /// story options
+    pub fn with(p: &super::Preferences) -> Views {
+        let mut v = Views {
+            im_total: 1,
+            cm_accuracy: p.cm_accuracy,
+            im_accuracy: p.im_accuracy,
+            din_chord: true,
+            im_show_rules: true,
+            im_show_vars: true,
+            im_show_act: true,
+            im_show_inh: true,
+            ..Views::default()
+        };
+        v.stories.options = p.stories;
+        v
+    }
+
+    /// The influence map as filtered (the kinds of nodes and influences
+    /// shown; `None`: all of it)
+    pub fn im_filtered(&self) -> Option<InfluenceMap> {
+        let m = self.influence_map.as_ref()?;
+        if self.im_show_rules && self.im_show_vars && self.im_show_act && self.im_show_inh {
+            return None;
+        }
+        let keep: Vec<bool> = m
+            .nodes
+            .iter()
+            .map(|n| match n.kind {
+                kappa_gui_api::ImNodeKind::Rule => self.im_show_rules,
+                kappa_gui_api::ImNodeKind::Var => self.im_show_vars,
+            })
+            .collect();
+        let mut index = vec![usize::MAX; m.nodes.len()];
+        let mut nodes = Vec::new();
+        for (i, n) in m.nodes.iter().enumerate() {
+            if keep[i] {
+                index[i] = nodes.len();
+                nodes.push(n.clone());
+            }
+        }
+        let edges = m
+            .edges
+            .iter()
+            .filter(|e| keep[e.from] && keep[e.to] && if e.positive { self.im_show_act } else { self.im_show_inh })
+            .map(|e| kappa_gui_api::ImEdge { from: index[e.from], to: index[e.to], ..e.clone() })
+            .collect();
+        let origin = m.origin.and_then(|o| (index[o] != usize::MAX).then_some(index[o]));
+        Some(InfluenceMap { nodes, edges, origin, ..m.clone() })
+    }
+
+    /// The influence map shown (filtered or not) and its layout
+    pub fn shown_map(&self) -> Option<(&InfluenceMap, &[egui::Pos2])> {
+        match &self.im_shown {
+            Some((m, l)) => Some((m, l.as_slice())),
+            None => self.influence_map.as_ref().map(|m| (m, self.im_layout.as_slice())),
+        }
     }
 
     /// The local map asked for, if any (`None` for a bad radius)
@@ -168,6 +290,7 @@ impl KappaApp {
                         Ok(Response::InfluenceMap(m)) => {
                             self.views.im_layout = graph::influence_layout(m);
                             self.views.influence_map = Some(m.clone());
+                            self.views.im_shown = None;
                             self.views.kasa_error = None;
                         }
                         Err(e) => fail(&mut self.views, e),
@@ -241,7 +364,7 @@ impl KappaApp {
         }
     }
 
-    fn zoom_buttons(ui: &mut egui::Ui, v: &mut View) {
+    pub(super) fn zoom_buttons(ui: &mut egui::Ui, v: &mut View) {
         if ui.button("Zoom in").clicked() {
             v.zoom_by(1.25);
         }
@@ -253,8 +376,8 @@ impl KappaApp {
         }
     }
 
-    fn accuracy_choice(ui: &mut egui::Ui, id: &str, a: &mut Accuracy, levels: &[Accuracy]) {
-        egui::ComboBox::new(id, "Accuracy").selected_text(a.name()).show_ui(ui, |ui| {
+    pub(super) fn accuracy_choice(ui: &mut egui::Ui, id: &str, label: &str, a: &mut Accuracy, levels: &[Accuracy]) {
+        egui::ComboBox::new(id, label).selected_text(a.name()).show_ui(ui, |ui| {
             for l in levels {
                 ui.selectable_value(a, *l, l.name());
             }
@@ -264,7 +387,7 @@ impl KappaApp {
     pub(super) fn contact_map_ui(&mut self, ui: &mut egui::Ui) {
         let mut export = None;
         ui.horizontal_wrapped(|ui| {
-            Self::accuracy_choice(ui, "cm-accuracy", &mut self.views.cm_accuracy, &[Accuracy::Low, Accuracy::High]);
+            Self::accuracy_choice(ui, "cm-accuracy", "Accuracy", &mut self.views.cm_accuracy, &[Accuracy::Low, Accuracy::High]);
             let has = self.views.contact_map.is_some();
             if ui.add_enabled(has, egui::Button::new("Export DOT…")).clicked() {
                 export = Some("dot");
@@ -298,8 +421,18 @@ impl KappaApp {
     pub(super) fn influences_ui(&mut self, ui: &mut egui::Ui) {
         let mut export = None;
         ui.horizontal_wrapped(|ui| {
-            Self::accuracy_choice(ui, "im-accuracy", &mut self.views.im_accuracy, &[Accuracy::Low, Accuracy::Medium, Accuracy::High]);
+            Self::accuracy_choice(ui, "im-accuracy", "Accuracy", &mut self.views.im_accuracy, &[Accuracy::Low, Accuracy::Medium, Accuracy::High]);
             ui.checkbox(&mut self.views.im_local, "Around a node");
+            ui.separator();
+            let before = (self.views.im_show_rules, self.views.im_show_vars, self.views.im_show_act, self.views.im_show_inh);
+            ui.checkbox(&mut self.views.im_show_rules, "Rules");
+            ui.checkbox(&mut self.views.im_show_vars, "Variables");
+            ui.checkbox(&mut self.views.im_show_act, "Activations");
+            ui.checkbox(&mut self.views.im_show_inh, "Inhibitions");
+            if before != (self.views.im_show_rules, self.views.im_show_vars, self.views.im_show_act, self.views.im_show_inh) {
+                self.views.im_shown = None;
+            }
+            ui.separator();
             let has = self.views.influence_map.is_some();
             if ui.add_enabled(has, egui::Button::new("Export DOT…")).clicked() {
                 export = Some("dot");
@@ -308,7 +441,13 @@ impl KappaApp {
                 export = Some("svg");
             }
             Self::zoom_buttons(ui, &mut self.views.im_view);
-            if let Some(m) = &self.views.influence_map {
+            if self.views.im_shown.is_none() {
+                self.views.im_shown = self.views.im_filtered().map(|m| {
+                    let l = graph::influence_layout(&m);
+                    (m, l)
+                });
+            }
+            if let Some((m, _)) = self.views.shown_map() {
                 let act = m.edges.iter().filter(|e| e.positive).count();
                 ui.weak(format!("{} nodes, {act} activations, {} inhibitions", m.nodes.len(), m.edges.len() - act));
             }
@@ -344,8 +483,9 @@ impl KappaApp {
                 ui.add(egui::TextEdit::singleline(&mut self.views.im_bwd).desired_width(40.0).hint_text("any")).labelled_by(l.id);
             });
         }
-        if let (Some(ext), Some(m)) = (export, &self.views.influence_map) {
-            let body = if ext == "dot" { m.dot.clone() } else { graph::influence_map_svg(m, &self.views.im_layout) };
+        if let (Some(ext), Some((m, l))) = (export, self.views.shown_map()) {
+            // the DOT text is KaSa's (the whole map); the SVG the map shown
+            let body = if ext == "dot" { m.dot.clone() } else { graph::influence_map_svg(m, l) };
             if let Some(p) = (self.save_dialog)(&format!("influence_map.{ext}")) {
                 self.write_file(&p, body.as_bytes());
             }
@@ -353,15 +493,16 @@ impl KappaApp {
         if !self.kasa_state(ui) {
             return;
         }
-        let Some(m) = &self.views.influence_map else {
+        let mut view = self.views.im_view;
+        let Some((m, l)) = self.views.shown_map() else {
             ui.weak("computing the influence map…");
             return;
         };
         // the origin of the local map, or the node last clicked
         let selected = m.nodes.iter().position(|x| x.flat == self.views.im_origin).filter(|_| self.views.im_local || self.views.im_clicked);
-        let clicked = graph::influence_map_ui(ui, m, &self.views.im_layout, &mut self.views.im_view, selected);
-        if let Some(i) = clicked {
-            let node = m.nodes[i].clone();
+        let clicked = graph::influence_map_ui(ui, m, l, &mut view, selected).map(|i| m.nodes[i].clone());
+        self.views.im_view = view;
+        if let Some(node) = clicked {
             self.views.im_origin = node.flat;
             self.views.im_clicked = true;
             if let Some(r) = &node.range {
@@ -498,6 +639,7 @@ impl KappaApp {
         if let Some(n) = select {
             self.views.din_selected = Some(n.clone());
             self.views.din = None;
+            self.views.din_view = View::default();
             self.send(Tag::Din(n.clone()), Request::Din { name: n });
         }
         let Some(name) = self.views.din_selected.clone() else { return };
@@ -508,8 +650,12 @@ impl KappaApp {
                     export = Some(f);
                 }
             }
+            ui.separator();
+            ui.selectable_value(&mut self.views.din_chord, true, "Chord");
+            ui.selectable_value(&mut self.views.din_chord, false, "Table");
             if let Some(d) = &self.views.din {
-                ui.weak(format!("{} flux map, T = {} to {}", d.kind, d.start, d.end));
+                let hits: i64 = d.hits.iter().sum();
+                ui.weak(format!("{} flux map, T = {} to {}, {hits} events", d.kind, d.start, d.end));
             }
         });
         if let Some(f) = export {
@@ -527,6 +673,10 @@ impl KappaApp {
             ui.weak("loading…");
             return;
         };
+        if self.views.din_chord {
+            let d = d.clone();
+            return self.din_chord_ui(ui, &d);
+        }
         // the flux of each rule (row) on each rule (column), and its hits
         egui::ScrollArea::both().id_salt("din-scroll").auto_shrink([false, false]).show(ui, |ui| {
             egui::Grid::new("din-grid").striped(true).show(ui, |ui| {
@@ -555,6 +705,55 @@ impl KappaApp {
                 }
             });
         });
+    }
+}
+
+impl KappaApp {
+    /// The flux map as a chord diagram (the old UI's `flux.js`): a
+    /// checkbox per rule (with its hits), the flux of rules on themselves,
+    /// the correction, "Toggle rules"
+    fn din_chord_ui(&mut self, ui: &mut egui::Ui, d: &DinView) {
+        let v = &mut self.views;
+        if v.din_rules.len() != d.rules.len() {
+            v.din_rules = (0..d.rules.len()).map(|i| i != 0).collect();
+        }
+        egui::Panel::left("din-rules").resizable(true).default_size(240.0).show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(&mut v.din_self, "Self influence");
+                let absolute = d.kind.eq_ignore_ascii_case("absolute");
+                if !absolute && v.din_correction == Correction::Time {
+                    v.din_correction = Correction::None;
+                }
+                egui::ComboBox::new("din-correction", "Correction").selected_text(format!("{:?}", v.din_correction).to_lowercase()).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut v.din_correction, Correction::None, "none");
+                    ui.selectable_value(&mut v.din_correction, Correction::Hits, "hits");
+                    if absolute {
+                        ui.selectable_value(&mut v.din_correction, Correction::Time, "time");
+                    }
+                });
+                if ui.button("Toggle rules").clicked() {
+                    for b in &mut v.din_rules {
+                        *b = !*b;
+                    }
+                }
+            });
+            ui.separator();
+            egui::ScrollArea::vertical().id_salt("din-rules-scroll").auto_shrink([false, false]).show(ui, |ui| {
+                for (i, r) in d.rules.iter().enumerate() {
+                    let hits = d.hits.get(i).copied().unwrap_or(0);
+                    ui.checkbox(&mut v.din_rules[i], format!("{r} ({hits} occurences)"));
+                }
+            });
+        });
+        let (rules, m) = chord_matrix(d, &v.din_rules, v.din_self, v.din_correction);
+        if m.iter().flatten().all(|x| *x == 0.0) {
+            ui.weak("no flux between the rules shown");
+            return;
+        }
+        let labels: Vec<String> = rules.iter().map(|&i| d.rules[i].clone()).collect();
+        let layout = graph::chord_layout(&m);
+        let positive = |i: usize, j: usize| d.fluxs.get(rules[i]).and_then(|l| l.get(rules[j])).is_none_or(|x| *x >= 0.0);
+        graph::chord_ui(ui, &labels, &layout, &positive, &mut v.din_view);
     }
 }
 

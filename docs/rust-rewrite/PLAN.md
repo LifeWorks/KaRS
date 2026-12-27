@@ -2054,9 +2054,19 @@ canvas with pan/zoom and DOT/SVG exports, the influence map's
 navigation, constraints and polymers panels, snapshots with species
 graphs, flux maps), each checked against the KaSa/KaSim CLI or the KaSa
 agent (`core/tests/views.rs`) and driven headless (`app/tests/views.rs`);
-GUI.md §10. Next steps: GUI.md §5 (15d: stories, projects, preferences;
-15e: engine in wasm, blocked on `ocaml-compat::sys` libc time/strerror
-and `mimalloc`; 15f: remote engines, packaging).
+GUI.md §10.
+**Step 15d-egui done (15d-egui, uncommitted)**: stories (KaStor in
+process on a simulation's stored trace, causal/weak/strong, list with
+counts, layered graph, log, .dot/.json exports equal to the KaStor CLI's
+files on the same trace, `core/tests/stories.rs`), several projects
+(own files, parameters, results and engine each; create, switch,
+rename, close), the workspace and preferences saved in the platform's
+config dir and reopened at start, a layered layout for contact and
+influence maps beyond 15 nodes, the influence map's filter, the flux map
+as the old UI's chord diagram; kittest scenarios for each; GUI.md §11.
+Next steps: GUI.md §8 (15e: engine in wasm, blocked on
+`ocaml-compat::sys` libc time/strerror and `mimalloc`; 15f: remote
+engines, packaging).
 
 ### Phase 16: remove OCaml (ask first)
 When phases 11–15 are done and the user agrees: remove the OCaml sources,

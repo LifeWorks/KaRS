@@ -5,8 +5,11 @@
 //! without rendering. `UPDATE_SNAPSHOTS=true` rewrites the images.
 //!
 //! Step 15c changed the UI (file tabs, the new result tabs): its images
-//! have new names (`*_15c`); the images of 15a-egui (`editor_error.png`,
-//! `plot_seed1.png`) are no longer used and were removed.
+//! had new names (`*_15c`); the images of 15a-egui (`editor_error.png`,
+//! `plot_seed1.png`) are no longer used and were removed. Step 15d
+//! changed it again (the projects bar, the Stories tab): its images are
+//! `*_15d`, plus the stories tab (`stories_15d`); the `*_15c` images are
+//! no longer used.
 
 use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
@@ -50,7 +53,7 @@ fn snapshots() -> R<()> {
     // the editor with a located syntax error and its message
     h.get_by_label("Model").set_text_value_accesskit("%agent: A(x{u p)\n%init: 10 A()\n// a comment\n%obs: 'A' |A()|\n");
     wait(&mut h, "the error", |a| a.project_ok == Some(false) && !a.is_busy())?;
-    h.snapshot("editor_error_15c");
+    h.snapshot("editor_error_15d");
     // abc.ka simulated to T = 100 with seed 1: the plot
     h.get_by_label("Model").set_text_value_accesskit(kappa_gui_app::app::DEFAULT_MODEL);
     wait(&mut h, "abc.ka", |a| a.project_ok == Some(true) && !a.is_busy())?;
@@ -58,14 +61,37 @@ fn snapshots() -> R<()> {
     let _ = h.run_ok();
     h.get_by_label("Start").click();
     wait(&mut h, "the pause", |a| a.sim == Sim::Paused && !a.is_busy())?;
-    h.snapshot("plot_seed1_15c");
+    h.snapshot("plot_seed1_15d");
     // the contact map and the influence map of abc.ka (step 15c)
     h.get_by_label("Contact map").click();
     wait(&mut h, "the contact map", |a| a.views.contact_map.is_some() && !a.is_busy())?;
-    h.snapshot("contact_map_15c");
+    h.snapshot("contact_map_15d");
     h.get_by_label("Influences").click();
     wait(&mut h, "the influence map", |a| a.views.influence_map.is_some() && !a.is_busy())?;
-    h.snapshot("influence_map_15c");
+    h.snapshot("influence_map_15d");
+    // the stories of abc.ka tracking Cpu and Cpp (step 15d)
+    let model = kappa_gui_app::app::DEFAULT_MODEL
+        .replace("%var: 'on_rate' 1.0E-4", "%var: 'on_rate' 1.0E-3")
+        .replace("%init: 1000 A(),B()", "%init: 100 A(),B()")
+        .replace("%init: 10000 C()", "%init: 1000 C()")
+        + "%mod: [true] do $TRACK 'Cpu' [true];\n%mod: [true] do $TRACK 'Cpp' [true];\n";
+    h.get_by_label("Stop").click();
+    wait(&mut h, "stopped", |a| a.sim == Sim::None && !a.is_busy())?;
+    h.get_by_label("Model").set_text_value_accesskit(&model);
+    wait(&mut h, "the model", |a| a.project_ok == Some(true) && !a.is_busy())?;
+    h.get_by_label("Pause condition").set_text_value_accesskit("[E] > 3000");
+    h.get_by_label("Store trace").click();
+    let _ = h.run_ok();
+    h.get_by_label("Start").click();
+    wait(&mut h, "the pause", |a| a.sim == Sim::Paused && !a.is_busy())?;
+    h.get_by_label("Stories").click();
+    let _ = h.run_ok();
+    h.get_by_label("Launch").click();
+    wait(&mut h, "the stories", |a| {
+        let v = &a.views.stories;
+        !v.launched && !v.state.running && !v.state.stories.is_empty() && !a.is_busy()
+    })?;
+    h.snapshot("stories_15d");
     Ok(())
 }
 

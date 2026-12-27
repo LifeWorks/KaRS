@@ -11,8 +11,12 @@
 use crate::editor::{self, severity_color};
 use crate::plot;
 
+mod stories;
 mod views;
-pub use views::Views;
+mod workspace;
+pub use stories::StoriesView;
+pub use views::{chord_matrix, Correction, Views};
+pub use workspace::{default_workspace_file, EngineFactory, Preferences, Theme, Workspace};
 use egui::{Color32, RichText};
 use kappa_gui_api::{
     ApiResult, Diagnostic, Plot, PlotFormat, Progress, ProjectFile, Request, Response, Severity, SimulationParameter,
@@ -53,6 +57,7 @@ pub enum Tab {
     Influences,
     Constraints,
     Polymers,
+    Stories,
 }
 
 /// What an answer is the answer to
@@ -85,6 +90,8 @@ enum Tag {
     Din(String),
     /// a text answer to save there
     SaveText(PathBuf),
+    LaunchStories,
+    Stories,
 }
 
 /// A file of the project (the project is its files, parsed in order)
@@ -227,8 +234,28 @@ pub struct KappaApp {
     /// a PNG export waiting for its screenshot: the file, the plot's
     /// rectangle, pixels per point, the screenshot
     png: Option<(PathBuf, egui::Rect, f32, mpsc::Receiver<Arc<egui::ColorImage>>)>,
-    /// the tabs of step 15c
+    /// the tabs of steps 15c and 15d
     pub views: Views,
+
+    // the workspace (step 15d)
+    /// the names of the projects
+    pub projects: Vec<String>,
+    /// the project shown
+    pub active: usize,
+    /// the other projects (`None` at `active`)
+    parked: Vec<Option<Box<workspace::Parked>>>,
+    pub prefs: Preferences,
+    /// where the workspace is kept (`None`: not kept)
+    pub workspace_file: Option<PathBuf>,
+    engine_factory: EngineFactory,
+    /// the workspace file's text as last written
+    persisted: String,
+    last_persist: Option<Instant>,
+    /// the zoom and theme applied
+    applied_look: Option<(f32, Theme)>,
+    pub show_prefs: bool,
+    pub show_rename: bool,
+    pub rename_to: String,
 }
 
 fn native_save_dialog() -> SaveDialog {
@@ -266,64 +293,130 @@ pub fn base64_decode(s: &str) -> Result<Vec<u8>, String> {
 }
 
 impl KappaApp {
-    /// The app on `engine`, with the model of `path` (or abc.ka)
+    /// The app on `engine`, with the model of `path` (or abc.ka); new
+    /// projects get engines of their own (`EngineHandle::spawn`)
     pub fn new(engine: EngineHandle, path: Option<PathBuf>) -> KappaApp {
+        Self::with_factory(engine, Arc::new(EngineHandle::spawn), path)
+    }
+
+    /// [`KappaApp::new`] with the maker of the engines of new projects
+    pub fn with_factory(engine: EngineHandle, engine_factory: EngineFactory, path: Option<PathBuf>) -> KappaApp {
+        let prefs = Preferences::default();
+        let mut p = workspace::Parked::fresh(engine, &prefs);
+        p.files = vec![ModelFile::new(DEFAULT_FILE, DEFAULT_MODEL)];
+        let workspace::Parked {
+            engine,
+            pending,
+            files,
+            current,
+            edited_at,
+            load_gen,
+            project_ok,
+            diagnostics,
+            observables,
+            jump,
+            jump_next,
+            selection,
+            pause_condition,
+            plot_period,
+            seed,
+            store_trace,
+            sim,
+            sim_seed,
+            progress,
+            last_poll,
+            intervention,
+            intervention_output,
+            tab,
+            plot,
+            log_x,
+            log_y,
+            x_col,
+            hidden,
+            points,
+            offset,
+            log,
+            outputs,
+            file_selected,
+            file_lines,
+            messages,
+            fetching,
+            plot_rect,
+            png,
+            views,
+        } = p;
         let mut app = KappaApp {
             engine,
-            pending: Vec::new(),
-            files: vec![ModelFile::new(DEFAULT_FILE, DEFAULT_MODEL)],
-            current: 0,
-            // load at the first frame
-            edited_at: Instant::now().checked_sub(RELOAD_DELAY),
-            load_gen: 0,
-            project_ok: None,
-            diagnostics: Vec::new(),
-            observables: Vec::new(),
-            jump: None,
-            jump_next: None,
-            selection: None,
-            pause_condition: "[T] > 100".into(),
-            plot_period: "1".into(),
-            seed: String::new(),
-            store_trace: false,
-            sim: Sim::None,
-            sim_seed: None,
-            progress: None,
-            last_poll: None,
-            intervention: String::new(),
-            intervention_output: String::new(),
-            tab: Tab::Plot,
-            plot: Plot::default(),
-            log_x: false,
-            log_y: false,
-            x_col: 0,
-            hidden: BTreeSet::new(),
-            points: 1000,
-            offset: None,
-            log: String::new(),
-            outputs: Vec::new(),
-            file_selected: None,
-            file_lines: Vec::new(),
-            messages: Vec::new(),
+            pending,
+            files,
+            current,
+            edited_at,
+            load_gen,
+            project_ok,
+            diagnostics,
+            observables,
+            jump,
+            jump_next,
+            selection,
+            pause_condition,
+            plot_period,
+            seed,
+            store_trace,
+            sim,
+            sim_seed,
+            progress,
+            last_poll,
+            intervention,
+            intervention_output,
+            tab,
+            plot,
+            log_x,
+            log_y,
+            x_col,
+            hidden,
+            points,
+            offset,
+            log,
+            outputs,
+            file_selected,
+            file_lines,
+            messages,
             version: String::new(),
             show_about: false,
             save_dialog: native_save_dialog(),
             open_dialog: native_open_dialog(),
             show_url: false,
             url: String::new(),
-            fetching: None,
-            plot_rect: None,
-            png: None,
-            views: Views::new(),
+            fetching,
+            plot_rect,
+            png,
+            views,
+            projects: vec![workspace::FIRST_PROJECT.to_string()],
+            active: 0,
+            parked: vec![None],
+            prefs,
+            workspace_file: None,
+            engine_factory,
+            persisted: String::new(),
+            last_persist: None,
+            applied_look: None,
+            show_prefs: false,
+            show_rename: false,
+            rename_to: String::new(),
         };
         if let Some(p) = path {
-            match p.to_str() {
-                Some(u) if u.starts_with("http://") || u.starts_with("https://") => app.open_url(u.to_string()),
-                _ => app.open(p),
-            }
+            app.open_path(p);
         }
         app.send(Tag::Version, Request::Version);
         app
+    }
+
+    /// Open a model file or an http(s) URL as the project
+    pub fn open_path(&mut self, p: PathBuf) {
+        match p.to_str() {
+            Some(u) if u.starts_with("http://") || u.starts_with("https://") => self.open_url(u.to_string()),
+            _ => self.open(p),
+        }
     }
 
     fn send(&mut self, tag: Tag, r: Request) {
@@ -538,6 +631,7 @@ impl KappaApp {
         v.dins.clear();
         v.din_selected = None;
         v.din = None;
+        v.stories.clear();
     }
 
     pub fn pause(&mut self) {
@@ -672,7 +766,8 @@ impl KappaApp {
                 match a {
                     Ok(Response::Project(p)) => {
                         self.project_ok = Some(p.ok);
-                        self.diagnostics = p.diagnostics;
+                        let prefs = &self.prefs;
+                        self.diagnostics = p.diagnostics.into_iter().filter(|d| prefs.shows(d)).collect();
                         self.observables = p.observables;
                     }
                     Ok(r) => self.error(format!("unexpected answer {r:?}")),
@@ -749,6 +844,13 @@ impl KappaApp {
                 Err(e) => self.error(e),
             },
             (Tag::Version, Ok(Response::Version(v))) => self.version = v,
+            (Tag::LaunchStories, Ok(_)) => self.on_launched(true),
+            (Tag::LaunchStories, Err(e)) => {
+                self.on_launched(false);
+                self.errors(e);
+            }
+            (Tag::Stories, Ok(Response::Stories(st))) => self.on_stories(st),
+            (Tag::Stories, Err(_)) => {}
             // the answers to the polling of a simulation that is gone
             (Tag::Plot | Tag::Log | Tag::Files | Tag::FileLines(_), Err(_)) => {}
             (_, Err(e)) => self.errors(e),
@@ -813,6 +915,11 @@ impl KappaApp {
             }
         }
         self.request_views();
+        self.request_stories();
+        if self.workspace_file.is_some() && self.last_persist.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
+            self.last_persist = Some(Instant::now());
+            self.persist();
+        }
         if self.sim == Sim::Running && self.last_poll.is_none_or(|t| t.elapsed() >= POLL) {
             self.last_poll = Some(Instant::now());
             if !self.waiting(|t| *t == Tag::Progress) {
@@ -820,7 +927,8 @@ impl KappaApp {
             }
             self.refresh();
         }
-        if self.is_busy() || self.sim == Sim::Running || self.sim == Sim::Starting {
+        let stories = self.views.stories.state.running || self.views.stories.launched;
+        if self.is_busy() || self.sim == Sim::Running || self.sim == Sim::Starting || (stories && self.tab == Tab::Stories) {
             ctx.request_repaint_after(Duration::from_millis(50));
         }
     }
@@ -828,10 +936,12 @@ impl KappaApp {
     /// The whole UI (eframe's `App::ui`, and the tests' harness)
     pub fn show(&mut self, ui: &mut egui::Ui) {
         self.tick(ui.ctx());
+        self.apply_look(ui.ctx());
         if let Some(j) = self.jump_next.take() {
             self.jump = Some(j);
         }
         egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
+        egui::Panel::top("projects").show(ui, |ui| self.projects_bar(ui));
         egui::Panel::bottom("controls").show(ui, |ui| self.controls(ui));
         egui::Panel::left("editor").resizable(true).default_size(560.0).min_size(240.0).show(ui, |ui| {
             egui::Panel::bottom("diagnostics").resizable(true).default_size(130.0).show(ui, |ui| self.diagnostics_ui(ui));
@@ -865,6 +975,7 @@ impl KappaApp {
             }
             self.show_url = open && self.show_url;
         }
+        self.workspace_windows(ui.ctx());
         if self.show_about {
             let mut open = true;
             egui::Window::new("About").open(&mut open).collapsible(false).show(ui.ctx(), |ui| {
@@ -928,6 +1039,26 @@ impl KappaApp {
                 ui.separator();
                 if ui.button("Quit").clicked() {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            });
+            ui.menu_button("Project", |ui| {
+                if ui.button("New project").clicked() {
+                    self.new_project();
+                    ui.close();
+                }
+                if ui.button("Rename project…").clicked() {
+                    self.rename_to = self.projects.get(self.active).cloned().unwrap_or_default();
+                    self.show_rename = true;
+                    ui.close();
+                }
+                if ui.add_enabled(self.projects.len() > 1, egui::Button::new("Close project")).clicked() {
+                    self.close_project(self.active);
+                    ui.close();
+                }
+                ui.separator();
+                if ui.button("Preferences…").clicked() {
+                    self.show_prefs = true;
+                    ui.close();
                 }
             });
             ui.menu_button("Help", |ui| {
@@ -1119,6 +1250,7 @@ impl KappaApp {
             ui.selectable_value(&mut self.tab, Tab::Outputs, "Outputs");
             ui.selectable_value(&mut self.tab, Tab::Snapshots, "Snapshots");
             ui.selectable_value(&mut self.tab, Tab::Din, "DIN");
+            ui.selectable_value(&mut self.tab, Tab::Stories, "Stories");
             ui.separator();
             ui.selectable_value(&mut self.tab, Tab::ContactMap, "Contact map");
             ui.selectable_value(&mut self.tab, Tab::Influences, "Influences");
@@ -1147,6 +1279,7 @@ impl KappaApp {
             Tab::Influences => self.influences_ui(ui),
             Tab::Constraints => self.constraints_ui(ui),
             Tab::Polymers => self.polymers_ui(ui),
+            Tab::Stories => self.stories_ui(ui),
         }
     }
 
@@ -1281,6 +1414,13 @@ impl KappaApp {
                 ui.add(egui::Label::new(RichText::new(self.file_lines.join("\n")).monospace()).selectable(true).extend());
             }
         });
+    }
+}
+
+impl Drop for KappaApp {
+    /// The workspace as the app closes
+    fn drop(&mut self) {
+        self.persist();
     }
 }
 

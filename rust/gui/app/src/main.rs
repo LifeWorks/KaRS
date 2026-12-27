@@ -1,4 +1,6 @@
-//! `kappa-gui [MODEL.ka | URL]`: the Kappa GUI (egui/eframe, wgpu renderer)
+//! `kappa-gui [MODEL.ka | URL]`: the Kappa GUI (egui/eframe, wgpu renderer).
+//! The workspace (projects, preferences) is kept in the platform's
+//! configuration directory (`kappa_gui_app::app::default_workspace_file`).
 
 use std::sync::Arc;
 
@@ -18,8 +20,25 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             let ctx = cc.egui_ctx.clone();
-            let engine = kappa_gui_core::EngineHandle::spawn_with_waker(Some(Arc::new(move || ctx.request_repaint())))?;
-            Ok(Box::new(kappa_gui_app::KappaApp::new(engine, path)))
+            // every project's engine wakes the UI
+            let factory: kappa_gui_app::app::EngineFactory = Arc::new(move || {
+                let c = ctx.clone();
+                kappa_gui_core::EngineHandle::spawn_with_waker(Some(Arc::new(move || c.request_repaint())))
+            });
+            let engine = factory()?;
+            let mut app = kappa_gui_app::KappaApp::with_factory(engine, factory, None);
+            // the workspace of the last run (projects, preferences), then
+            // the model given, in a project of its own
+            if let Some(file) = kappa_gui_app::app::default_workspace_file() {
+                app.open_workspace(file);
+            }
+            if let Some(p) = path {
+                if app.workspace_file.as_ref().is_some_and(|f| f.exists()) {
+                    app.new_project();
+                }
+                app.open_path(p);
+            }
+            Ok(Box::new(app))
         }),
     )
 }

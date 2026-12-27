@@ -20,6 +20,9 @@ rfd = "0.18"
 png = "0.18"
 # opening a model from a URL (the old UI's `?model=URL`)
 ureq = "3"
+# the workspace file (projects, preferences)
+serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 # headless UI tests through the accessibility tree; `wgpu` + `snapshot`
@@ -29,7 +32,6 @@ egui_kittest = { version = "0.38", features = ["wgpu", "snapshot"] }
 # kappa-gui-core)
 kasim = { path = "../../crates/kasim" }
 kappa-ds = { path = "../../crates/kappa-ds" }
-serde_json.workspace = true
 # a local HTTP server for the "Open URL" test (already in the tree through
 # kappa-gui-server)
 tiny_http = "0.12"
