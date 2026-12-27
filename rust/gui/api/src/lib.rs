@@ -3,8 +3,9 @@
 //! One request type, one response type. The egui app (kappa-gui-app)
 //! sends them in process to the engine thread (`EngineHandle::submit`);
 //! the HTTP backend (`POST /api`, kappa-gui-server) takes and answers
-//! them as JSON (`EngineHandle::call_json`), and, later, an in-browser
-//! engine compiled to wasm.
+//! them as JSON (`EngineHandle::call_json`), the engine in a Web Worker
+//! takes them as JSON (step 15e), and so do the app's remote engines
+//! (step 15f, [`EngineSpec`]).
 //! The engine side is kappa-gui-core (`Engine::handle`).
 //!
 //! This crate only depends on serde (it also builds for wasm32).
@@ -469,6 +470,11 @@ pub enum Request {
     Stories,
     /// One of KaStor's story files ([`Story::file`])
     ExportStory { file: String, format: StoryFormat },
+    /// The editor's warnings "Rule ... may induce non weakly reversible
+    /// events ..." of the loaded project (the KaSa agent's
+    /// `NON_WEAKLY_REVERSIBLE_TRANSITIONS`; the old UI's preference "Show
+    /// non weakly reversible transitions", off by default) (15f-egui)
+    NonWeaklyReversible,
 }
 
 /// The state of a simulation (`Api_types_t.simulation_progress`)
@@ -550,6 +556,37 @@ pub enum Response {
     Snapshot(SnapshotView),
     Din(DinView),
     Stories(Stories),
+    /// `NonWeaklyReversible`: warnings located in the model
+    Diagnostics(Vec<Diagnostic>),
+}
+
+/// Where a project's engine runs (15f-egui; the old UI's runtimes: its
+/// web worker, a spawned `KappaSwitchman` over stdio, a REST server)
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EngineSpec {
+    /// In the app's process (a thread; in a browser, a Web Worker)
+    #[default]
+    InProcess,
+    /// A `kappa-gui-server` (`POST <url>/api`, these requests as JSON):
+    /// `url` is the server's address, e.g. `http://127.0.0.1:8080`
+    Http { url: String },
+    /// A `KappaSwitchman` process started by the app, spoken to over its
+    /// stdin/stdout in the agents' protocol (the old Electron app's
+    /// runtime); `command` is its path (empty: `KappaSwitchman` next to
+    /// the app's executable, else on `PATH`)
+    Agent { command: String },
+}
+
+impl EngineSpec {
+    /// A short description, e.g. `remote server http://host:8080`
+    pub fn label(&self) -> String {
+        match self {
+            EngineSpec::InProcess => "in process".into(),
+            EngineSpec::Http { url } => format!("remote server {url}"),
+            EngineSpec::Agent { command } if command.is_empty() => "KappaSwitchman agent".into(),
+            EngineSpec::Agent { command } => format!("KappaSwitchman agent {command}"),
+        }
+    }
 }
 
 /// A request that failed: the messages (with locations when the failure
@@ -607,6 +644,10 @@ mod tests {
         let r = Request::LaunchStories(StoryOptions::default());
         assert_eq!(serde_json::to_string(&r)?, r#"{"request":"LaunchStories","args":{"causal":false,"weak":true,"strong":false}}"#);
         assert_eq!(serde_json::from_str::<Request>(&serde_json::to_string(&r)?)?, r);
+        assert_eq!(serde_json::to_string(&Request::NonWeaklyReversible)?, r#"{"request":"NonWeaklyReversible"}"#);
+        let e = EngineSpec::Http { url: "http://h:1".into() };
+        assert_eq!(serde_json::to_string(&e)?, r#"{"Http":{"url":"http://h:1"}}"#);
+        assert_eq!(serde_json::to_string(&EngineSpec::InProcess)?, r#""InProcess""#);
         Ok(())
     }
 }

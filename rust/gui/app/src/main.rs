@@ -2,6 +2,9 @@
 //! The workspace (projects, preferences) is kept in the platform's
 //! configuration directory (`kappa_gui_app::app::default_workspace_file`).
 
+// no console window next to the app's on Windows (release builds)
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
 
@@ -17,21 +20,24 @@ fn main() -> eframe::Result {
         eprintln!("usage: kappa-gui [MODEL.ka | URL]");
         std::process::exit(2);
     }
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("Kappa").with_inner_size([1280.0, 820.0]),
-        ..Default::default()
-    };
+    // the app id is the name of the .desktop file (Wayland, packaging/)
+    let mut viewport = egui::ViewportBuilder::default().with_title("Kappa").with_app_id("kappa-gui").with_inner_size([1280.0, 820.0]);
+    match kappa_gui_app::window_icon() {
+        Ok(icon) => viewport = viewport.with_icon(Arc::new(icon)),
+        Err(e) => eprintln!("kappa-gui: {e}"),
+    }
+    let options = eframe::NativeOptions { viewport, ..Default::default() };
     eframe::run_native(
         "Kappa",
         options,
         Box::new(move |cc| {
             let ctx = cc.egui_ctx.clone();
             // every project's engine wakes the UI
-            let factory: kappa_gui_app::app::EngineFactory = Arc::new(move || {
+            let factory: kappa_gui_app::app::EngineFactory = Arc::new(move |spec: &kappa_gui_api::EngineSpec| {
                 let c = ctx.clone();
-                kappa_gui_core::EngineHandle::spawn_with_waker(Some(Arc::new(move || c.request_repaint())))
+                kappa_gui_core::EngineHandle::spawn_spec(spec, Some(Arc::new(move || c.request_repaint())))
             });
-            let engine = factory()?;
+            let engine = factory(&kappa_gui_api::EngineSpec::InProcess)?;
             let mut app = kappa_gui_app::KappaApp::with_factory(engine, factory, None);
             // the workspace of the last run (projects, preferences), then
             // the model given, in a project of its own

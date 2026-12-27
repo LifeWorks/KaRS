@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The Kappa GUI's icon (step 15f): a site graph drawn as a K. Made for
+     this project; packaging/make-icons.sh renders the PNGs. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect x="16" y="16" width="480" height="480" rx="96" fill="#1f4e79"/>
+  <g stroke="#ffffff" stroke-width="28" stroke-linecap="round" fill="none">
+    <line x1="176" y1="120" x2="176" y2="392"/>
+    <line x1="176" y1="256" x2="346" y2="132"/>
+    <line x1="176" y1="256" x2="346" y2="380"/>
+  </g>
+  <g fill="#f2b632" stroke="#ffffff" stroke-width="10">
+    <circle cx="176" cy="120" r="34"/>
+    <circle cx="176" cy="392" r="34"/>
+    <circle cx="176" cy="256" r="42"/>
+    <circle cx="346" cy="132" r="34"/>
+    <circle cx="346" cy="380" r="34"/>
+  </g>
+</svg>

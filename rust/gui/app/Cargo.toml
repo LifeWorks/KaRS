@@ -49,6 +49,8 @@ kappa-ds = { path = "../../crates/kappa-ds" }
 # kappa-gui-server)
 tiny_http = "0.12"
 png = "0.18"
+# a remote engine for the engine choice test (tests/engines.rs)
+kappa-gui-server = { path = "../server" }
 
 [lints]
 workspace = true

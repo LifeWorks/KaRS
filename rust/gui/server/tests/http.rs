@@ -12,6 +12,10 @@ fn post(addr: &std::net::SocketAddr, body: &str) -> Result<String, String> {
     if !head.starts_with("HTTP/1.1 200") {
         return Err(head.to_string());
     }
+    // the browser build may use the server from another origin
+    if !head.contains("Access-Control-Allow-Origin: *") {
+        return Err(format!("no CORS header: {head}"));
+    }
     Ok(body.to_string())
 }
 
@@ -33,5 +37,29 @@ fn api_over_http() -> Result<(), String> {
     assert_eq!(v["Ok"]["value"]["series"].as_array().map(Vec::len), Some(5), "{r}");
     let r = post(&addr, "{\"request\":\"Nope\"}")?;
     assert!(r.starts_with(r#"{"Err":"#), "{r}");
+    Ok(())
+}
+
+/// The CORS preflight of a browser (`fetch` with `Content-Type:
+/// application/json` from another origin)
+#[test]
+fn cors_preflight() -> Result<(), String> {
+    let server = tiny_http::Server::http("127.0.0.1:0").map_err(|e| e.to_string())?;
+    let addr = server.server_addr().to_ip().ok_or("no ip address")?;
+    let engine = kappa_gui_core::EngineHandle::spawn().map_err(|e| e.to_string())?;
+    std::thread::spawn(move || kappa_gui_server::serve(&server, &engine));
+    let mut s = std::net::TcpStream::connect(addr).map_err(|e| e.to_string())?;
+    write!(
+        s,
+        "OPTIONS /api HTTP/1.1\r\nHost: x\r\nOrigin: http://elsewhere\r\nAccess-Control-Request-Method: POST\r\n\
+         Access-Control-Request-Headers: content-type\r\nConnection: close\r\n\r\n"
+    )
+    .map_err(|e| e.to_string())?;
+    let mut out = String::new();
+    s.read_to_string(&mut out).map_err(|e| e.to_string())?;
+    assert!(out.starts_with("HTTP/1.1 204"), "{out}");
+    for h in ["Access-Control-Allow-Origin: *", "Access-Control-Allow-Methods: POST, OPTIONS", "Access-Control-Allow-Headers: Content-Type"] {
+        assert!(out.contains(h), "{h} missing: {out}");
+    }
     Ok(())
 }

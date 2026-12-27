@@ -14,11 +14,12 @@
 //! when it changed, at most once a second, and when it closes.
 
 use super::*;
-use kappa_gui_api::{Accuracy, StoryOptions};
+use kappa_gui_api::{Accuracy, EngineSpec, StoryOptions};
 use serde::{Deserialize, Serialize};
 
-/// Makes the engine of a new project
-pub type EngineFactory = Arc<dyn Fn() -> std::io::Result<EngineHandle> + Send + Sync>;
+/// Makes the engine of a project, where the spec says (step 15f: in
+/// process, a `kappa-gui-server`, a `KappaSwitchman`)
+pub type EngineFactory = Arc<dyn Fn(&EngineSpec) -> std::io::Result<EngineHandle> + Send + Sync>;
 
 /// The name of the first project
 pub const FIRST_PROJECT: &str = "default";
@@ -48,6 +49,10 @@ pub struct Preferences {
     pub store_trace: bool,
     pub show_dead_rules: bool,
     pub show_dead_agents: bool,
+    /// the old UI's "Show non weakly reversible transitions" (off by
+    /// default): KaSa's warnings "Rule ... may induce non weakly
+    /// reversible events ..." in the editor (15f-egui)
+    pub show_non_weakly_reversible: bool,
     pub cm_accuracy: Accuracy,
     pub im_accuracy: Accuracy,
     pub stories: StoryOptions,
@@ -64,6 +69,7 @@ impl Default for Preferences {
             store_trace: false,
             show_dead_rules: true,
             show_dead_agents: true,
+            show_non_weakly_reversible: false,
             cm_accuracy: Accuracy::Low,
             im_accuracy: Accuracy::Low,
             stories: StoryOptions::default(),
@@ -84,6 +90,9 @@ impl Preferences {
         }
         if d.text.starts_with("Dead agent") {
             return self.show_dead_agents;
+        }
+        if d.text.contains("may induce non weakly reversible events") {
+            return self.show_non_weakly_reversible;
         }
         true
     }
@@ -107,6 +116,8 @@ pub struct SavedProject {
     pub plot_period: String,
     pub seed: String,
     pub store_trace: bool,
+    /// where its engine runs (step 15f; absent in older files: in process)
+    pub engine: EngineSpec,
 }
 
 /// The workspace file
@@ -173,10 +184,19 @@ fn write_workspace(file: &std::path::Path, s: &str) -> std::io::Result<()> {
     }
 }
 
+/// The choices of the "Project engine" window (step 15f)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EngineKind {
+    InProcess,
+    Http,
+    Agent,
+}
+
 /// The state of a project that is not shown (the fields of [`KappaApp`]
 /// of the project shown)
 pub(super) struct Parked {
     pub(super) engine: EngineHandle,
+    pub(super) engine_spec: EngineSpec,
     pub(super) pending: Vec<(Tag, Pending)>,
     pub(super) files: Vec<ModelFile>,
     pub(super) current: usize,
@@ -223,6 +243,7 @@ impl Parked {
     pub(super) fn fresh(engine: EngineHandle, prefs: &Preferences) -> Parked {
         Parked {
             engine,
+            engine_spec: EngineSpec::InProcess,
             pending: Vec::new(),
             files: vec![ModelFile::new(DEFAULT_FILE, "")],
             current: 0,
@@ -275,7 +296,7 @@ macro_rules! swap_fields {
 
 /// Exchange the project shown with `p`
 fn swap_project(app: &mut KappaApp, p: &mut Parked) {
-    swap_fields!(app, p; engine, pending, files, current, edited_at, load_gen, project_ok, diagnostics, observables,
+    swap_fields!(app, p; engine, engine_spec, pending, files, current, edited_at, load_gen, project_ok, diagnostics, observables,
         jump, jump_next, selection, pause_condition, plot_period, seed, store_trace, sim, sim_seed, progress,
         last_poll, intervention, intervention_output, tab, plot, log_x, log_y, x_col, hidden, points, offset, log,
         outputs, file_selected, file_lines, messages, fetching, plot_rect, png, views);
@@ -296,7 +317,7 @@ impl KappaApp {
     /// A new project (one empty file, the preferences' parameters), shown;
     /// its name is `project-N`
     pub fn new_project(&mut self) -> bool {
-        let engine = match (self.engine_factory)() {
+        let engine = match (self.engine_factory)(&EngineSpec::InProcess) {
             Ok(e) => e,
             Err(e) => {
                 self.error(format!("new project: {e}"));
@@ -342,8 +363,19 @@ impl KappaApp {
         true
     }
 
-    fn saved_project(name: &str, files: &[ModelFile], current: usize, pause: &str, period: &str, seed: &str, trace: bool) -> SavedProject {
+    #[allow(clippy::too_many_arguments)]
+    fn saved_project(
+        name: &str,
+        files: &[ModelFile],
+        current: usize,
+        pause: &str,
+        period: &str,
+        seed: &str,
+        trace: bool,
+        engine: &EngineSpec,
+    ) -> SavedProject {
         SavedProject {
+            engine: engine.clone(),
             name: name.to_string(),
             files: files.iter().map(|f| SavedFile { name: f.name.clone(), text: f.text.clone(), path: f.path.clone() }).collect(),
             current,
@@ -360,8 +392,26 @@ impl KappaApp {
             .map(|i| {
                 let name = &self.projects[i];
                 match self.parked.get(i).and_then(Option::as_ref) {
-                    Some(p) => Self::saved_project(name, &p.files, p.current, &p.pause_condition, &p.plot_period, &p.seed, p.store_trace),
-                    None => Self::saved_project(name, &self.files, self.current, &self.pause_condition, &self.plot_period, &self.seed, self.store_trace),
+                    Some(p) => Self::saved_project(
+                        name,
+                        &p.files,
+                        p.current,
+                        &p.pause_condition,
+                        &p.plot_period,
+                        &p.seed,
+                        p.store_trace,
+                        &p.engine_spec,
+                    ),
+                    None => Self::saved_project(
+                        name,
+                        &self.files,
+                        self.current,
+                        &self.pause_condition,
+                        &self.plot_period,
+                        &self.seed,
+                        self.store_trace,
+                        &self.engine_spec,
+                    ),
                 }
             })
             .collect();
@@ -391,6 +441,10 @@ impl KappaApp {
             self.plot_period = sp.plot_period;
             self.seed = sp.seed;
             self.store_trace = sp.store_trace;
+            if sp.engine != EngineSpec::InProcess {
+                // an engine that does not start: the project stays in process
+                self.set_engine(sp.engine);
+            }
             names.push(sp.name);
         }
         // the names as saved (unique, not empty)
@@ -476,6 +530,10 @@ impl KappaApp {
                 }
             }
             new = ui.small_button("New project").clicked();
+            if self.engine_spec != EngineSpec::InProcess {
+                ui.separator();
+                ui.weak(format!("engine: {}", self.engine_spec.label()));
+            }
         });
         if let Some(i) = select {
             self.switch_project(i);
@@ -485,8 +543,117 @@ impl KappaApp {
         }
     }
 
-    /// The "Rename project" and "Preferences" windows
+    /// Run the project shown on the engine of `spec` (step 15f): a new
+    /// engine, so the simulation and results of the old one are dropped;
+    /// the project (files, parameters) is loaded on it at once. `false`
+    /// (and an error message) if the engine does not start
+    pub fn set_engine(&mut self, spec: EngineSpec) -> bool {
+        let engine = match (self.engine_factory)(&spec) {
+            Ok(e) => e,
+            Err(e) => {
+                self.error(format!("engine ({}): {e}", spec.label()));
+                return false;
+            }
+        };
+        self.engine = engine;
+        self.engine_spec = spec;
+        self.pending.clear();
+        self.sim = Sim::None;
+        self.sim_seed = None;
+        self.progress = None;
+        self.last_poll = None;
+        self.plot = Plot::default();
+        self.offset = None;
+        self.log.clear();
+        self.outputs.clear();
+        self.file_selected = None;
+        self.file_lines.clear();
+        self.intervention_output.clear();
+        self.project_ok = None;
+        self.diagnostics.clear();
+        self.observables.clear();
+        let (cm, im, stories) = (self.views.cm_accuracy, self.views.im_accuracy, self.views.stories.options);
+        self.views = Views::with(&self.prefs);
+        (self.views.cm_accuracy, self.views.im_accuracy, self.views.stories.options) = (cm, im, stories);
+        self.load_gen += 1;
+        self.edited_at = Instant::now().checked_sub(RELOAD_DELAY).or_else(|| Some(Instant::now()));
+        self.send(Tag::Version, Request::Version);
+        true
+    }
+
+    /// Open the "Project engine" window on the engine of the project shown
+    pub fn open_engine_window(&mut self) {
+        match &self.engine_spec {
+            EngineSpec::InProcess => self.engine_kind = EngineKind::InProcess,
+            EngineSpec::Http { url } => {
+                self.engine_kind = EngineKind::Http;
+                self.engine_url = url.clone();
+            }
+            EngineSpec::Agent { command } => {
+                self.engine_kind = EngineKind::Agent;
+                self.engine_command = command.clone();
+            }
+        }
+        self.show_engine = true;
+    }
+
+    /// The spec of the "Project engine" window's choice
+    pub fn engine_choice(&self) -> EngineSpec {
+        match self.engine_kind {
+            EngineKind::InProcess => EngineSpec::InProcess,
+            EngineKind::Http => EngineSpec::Http { url: self.engine_url.trim().to_string() },
+            EngineKind::Agent => EngineSpec::Agent { command: self.engine_command.trim().to_string() },
+        }
+    }
+
+    fn engine_window(&mut self, ctx: &egui::Context) {
+        let mut open = true;
+        let mut go = false;
+        let project = self.projects.get(self.active).cloned().unwrap_or_default();
+        egui::Window::new("Project engine").open(&mut open).collapsible(false).show(ctx, |ui| {
+            ui.label(format!("Project {project}: {}", self.engine_spec.label()));
+            ui.separator();
+            ui.radio_value(&mut self.engine_kind, EngineKind::InProcess, "In process");
+            ui.radio_value(&mut self.engine_kind, EngineKind::Http, "Remote server (kappa-gui-server)");
+            ui.horizontal(|ui| {
+                let l = ui.label("Server URL");
+                ui.add_enabled(
+                    self.engine_kind == EngineKind::Http,
+                    egui::TextEdit::singleline(&mut self.engine_url).desired_width(300.0).hint_text("http://127.0.0.1:8080"),
+                )
+                .labelled_by(l.id);
+            });
+            if cfg!(not(target_arch = "wasm32")) {
+                ui.radio_value(&mut self.engine_kind, EngineKind::Agent, "KappaSwitchman agent (a local process)");
+                ui.horizontal(|ui| {
+                    let l = ui.label("KappaSwitchman command");
+                    ui.add_enabled(
+                        self.engine_kind == EngineKind::Agent,
+                        egui::TextEdit::singleline(&mut self.engine_command)
+                            .desired_width(300.0)
+                            .hint_text("next to kappa-gui, or on PATH"),
+                    )
+                    .labelled_by(l.id);
+                });
+            }
+            ui.weak("Another engine starts afresh: the project is loaded on it, its simulation is dropped.");
+            let can = self.engine_kind != EngineKind::Http || !self.engine_url.trim().is_empty();
+            go = ui.add_enabled(can, egui::Button::new("Use this engine")).clicked();
+        });
+        if go {
+            let spec = self.engine_choice();
+            if self.set_engine(spec) {
+                open = false;
+            }
+        }
+        self.show_engine = open && self.show_engine;
+    }
+
+    /// The "Rename project", "Preferences" and "Project engine" windows
     pub(super) fn workspace_windows(&mut self, ctx: &egui::Context) {
+        if self.show_engine {
+            self.engine_window(ctx);
+        }
         if self.show_rename {
             let mut open = true;
             let mut go = false;
@@ -510,7 +677,10 @@ impl KappaApp {
             let mut open = true;
             let before = self.prefs.clone();
             egui::Window::new("Preferences").open(&mut open).collapsible(false).show(ctx, |ui| self.preferences_ui(ui));
-            if before.show_dead_rules != self.prefs.show_dead_rules || before.show_dead_agents != self.prefs.show_dead_agents {
+            if before.show_dead_rules != self.prefs.show_dead_rules
+                || before.show_dead_agents != self.prefs.show_dead_agents
+                || before.show_non_weakly_reversible != self.prefs.show_non_weakly_reversible
+            {
                 self.edited();
             }
             self.show_prefs = open;
@@ -553,6 +723,7 @@ impl KappaApp {
         ui.strong("Static analyses");
         ui.checkbox(&mut p.show_dead_rules, "Show dead rules");
         ui.checkbox(&mut p.show_dead_agents, "Show dead agents");
+        ui.checkbox(&mut p.show_non_weakly_reversible, "Show non weakly reversible transitions");
         Self::accuracy_choice(ui, "pref-cm-accuracy", "Contact map accuracy", &mut p.cm_accuracy, &[Accuracy::Low, Accuracy::High]);
         Self::accuracy_choice(
             ui,

@@ -16,6 +16,14 @@
 # installed wheel); the pure wheel (Python only) is built once. The wheels
 # (version = the tag without its v) are attached to the GitHub release and
 # are not uploaded to PyPI.
+#
+# The GUI (Phase 15, step 15f; docs/rust-rewrite/GUI.md): job gui builds
+# kappa-gui and kappa-gui-server (rust/gui, release profile) per platform
+# and packs them with rust/gui/packaging/package.sh: Linux tar.gz (with a
+# .desktop file, the icon and an install script) and AppImage, macOS
+# Kappa.app zipped (not signed or notarised), Windows zip; job gui-web
+# packs the browser build (web/build.sh) as a static site zip. They are
+# attached to the same release.
 name: rust-release
 
 on:
@@ -161,8 +169,129 @@ jobs:
           path: dist/*.whl
           if-no-files-found: error
 
+  gui:
+    name: gui ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04
+            arch: x86_64
+            pkg: linux
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-22.04-arm
+            arch: aarch64
+            pkg: linux
+          - target: aarch64-apple-darwin
+            os: macos-15
+            arch: aarch64
+            pkg: macos
+          - target: x86_64-apple-darwin
+            os: macos-15
+            arch: x86_64
+            pkg: macos
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            arch: x86_64
+            pkg: windows
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust/gui
+    env:
+      TARGET: ${{ matrix.target }}
+      ARCH: ${{ matrix.arch }}
+      KAPPA_VERSION: ${{ github.ref_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Linux system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxkbcommon-dev libxkbcommon-x11-0 \
+            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libwayland-dev
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target "$TARGET"
+          rustup default "$RUST_TOOLCHAIN"
+
+      - name: Build
+        run: cargo build --release --locked --target "$TARGET" -p kappa-gui-app -p kappa-gui-server
+
+      - name: appimagetool
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" \
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$ARCH.AppImage"
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          echo "APPIMAGETOOL=$RUNNER_TEMP/appimagetool" >> "$GITHUB_ENV"
+
+      - name: Package
+        run: |
+          extra=; [ "${{ matrix.pkg }}" = linux ] && extra=--appimage
+          packaging/package.sh "${{ matrix.pkg }}" "target/$TARGET/release" "$GITHUB_WORKSPACE/dist" ${extra:+"$extra"}
+          ls -l "$GITHUB_WORKSPACE/dist"
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: kappa-gui-${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.AppImage
+            dist/*.sha256
+          if-no-files-found: error
+
+  gui-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust/gui
+    env:
+      KAPPA_VERSION: ${{ github.ref_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+          rustup default "$RUST_TOOLCHAIN"
+
+      # the CLI must be the version of the wasm-bindgen crate of Cargo.lock
+      - name: wasm-bindgen-cli
+        run: |
+          v=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/version = |"/, ""); print; exit }' Cargo.lock)
+          cargo install wasm-bindgen-cli --version "$v" --locked
+
+      # build.sh's default profile: wasm-release (fat LTO, -O3)
+      - name: Build the site
+        run: web/build.sh
+
+      - name: Package
+        run: packaging/package.sh web web/dist "$GITHUB_WORKSPACE/dist"
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: kappa-gui-web
+          path: |
+            dist/*.zip
+            dist/*.sha256
+          if-no-files-found: error
+
   release:
-    needs: [build, pure-wheel]
+    needs: [build, pure-wheel, gui, gui-web]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -177,7 +306,7 @@ jobs:
         working-directory: dist
         run: |
           ls -l
-          sha256sum -- *.tar.gz *.zip *.whl > SHA256SUMS
+          sha256sum -- *.tar.gz *.zip *.whl *.AppImage > SHA256SUMS
           cat SHA256SUMS
 
       - name: Release
@@ -187,4 +316,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Kappa tools (Rust) $GITHUB_REF_NAME" --generate-notes \
-            ./*.tar.gz ./*.zip ./*.sha256 ./*.whl SHA256SUMS
+            ./*.tar.gz ./*.zip ./*.sha256 ./*.whl ./*.AppImage SHA256SUMS

@@ -8,9 +8,14 @@
 //! running simulation): it returns a [`Pending`] answer that the UI polls
 //! each frame, and the engine calls the handle's waker (the app's
 //! `request_repaint`) once the answer is there.
+//!
+//! The thread answers with a [`Backend`]: the [`Engine`] itself (in
+//! process, the default), or a remote one of `remote.rs` (step 15f: a
+//! `kappa-gui-server` over HTTP, a spawned `KappaSwitchman`), chosen with
+//! [`EngineHandle::spawn_spec`]; the app sees the same handle.
 
 use super::{Engine, ENGINE_STACK};
-use kappa_gui_api::{ApiError, ApiResult, Request};
+use kappa_gui_api::{ApiError, ApiResult, EngineSpec, Request};
 use std::panic::AssertUnwindSafe;
 use std::sync::{mpsc, Arc};
 
@@ -23,6 +28,37 @@ pub type Waker = Arc<dyn Fn() + Send + Sync>;
 #[derive(Clone)]
 pub struct EngineHandle {
     tx: mpsc::Sender<Job>,
+}
+
+/// What the engine thread answers with
+pub trait Backend {
+    fn handle(&mut self, r: Request) -> ApiResult;
+    /// Whether a simulation runs here and [`Backend::step`] has work to
+    /// do (a remote engine runs its simulation itself: `false`)
+    fn is_running(&self) -> bool {
+        false
+    }
+    /// Run the simulation for one slice; `false` once it paused or ended
+    fn step(&mut self) -> bool {
+        false
+    }
+    /// After a panic escaped `handle` or `step`: start afresh
+    fn reset(&mut self) {}
+}
+
+impl Backend for Engine {
+    fn handle(&mut self, r: Request) -> ApiResult {
+        Engine::handle(self, r)
+    }
+    fn is_running(&self) -> bool {
+        Engine::is_running(self)
+    }
+    fn step(&mut self) -> bool {
+        Engine::step(self)
+    }
+    fn reset(&mut self) {
+        *self = Engine::new();
+    }
 }
 
 /// The answer to a [`EngineHandle::submit`]ted request, once it is there
@@ -54,11 +90,44 @@ impl EngineHandle {
 
     /// [`EngineHandle::spawn`] with a waker (see [`Waker`])
     pub fn spawn_with_waker(waker: Option<Waker>) -> std::io::Result<EngineHandle> {
+        Self::spawn_backend(|| Ok(Box::new(Engine::new()) as Box<dyn Backend>), waker)
+    }
+
+    /// An engine where `spec` says (see [`EngineSpec`]): in process, a
+    /// `kappa-gui-server`, a `KappaSwitchman` started now (an error if it
+    /// does not start)
+    pub fn spawn_spec(spec: &EngineSpec, waker: Option<Waker>) -> std::io::Result<EngineHandle> {
+        match spec {
+            EngineSpec::InProcess => Self::spawn_with_waker(waker),
+            EngineSpec::Http { url } => {
+                let b = super::remote::Http::new(url)?;
+                Self::spawn_backend(move || Ok(Box::new(b) as Box<dyn Backend>), waker)
+            }
+            EngineSpec::Agent { command } => {
+                let command = command.clone();
+                Self::spawn_backend(move || Ok(Box::new(super::remote::Agent::spawn(&command)?) as Box<dyn Backend>), waker)
+            }
+        }
+    }
+
+    /// The engine thread on the backend `make` makes there (its error is
+    /// returned)
+    fn spawn_backend(
+        make: impl FnOnce() -> std::io::Result<Box<dyn Backend>> + Send + 'static,
+        waker: Option<Waker>,
+    ) -> std::io::Result<EngineHandle> {
         let (tx, rx) = mpsc::channel::<Job>();
-        std::thread::Builder::new()
-            .name("kappa-engine".into())
-            .stack_size(ENGINE_STACK)
-            .spawn(move || run(rx, waker))?;
+        let (started, ready) = mpsc::channel::<std::io::Result<()>>();
+        std::thread::Builder::new().name("kappa-engine".into()).stack_size(ENGINE_STACK).spawn(move || match make() {
+            Ok(b) => {
+                let _ = started.send(Ok(()));
+                run(b, rx, waker)
+            }
+            Err(e) => {
+                let _ = started.send(Err(e));
+            }
+        })?;
+        ready.recv().map_err(|_| std::io::Error::other("the engine thread is gone"))??;
         Ok(EngineHandle { tx })
     }
 
@@ -97,13 +166,12 @@ impl EngineHandle {
 
 /// The engine loop: answer the requests; while a simulation runs, run it
 /// slice by slice when no request waits (the agent's `Lwt` loop)
-fn run(rx: mpsc::Receiver<Job>, waker: Option<Waker>) {
+fn run(mut engine: Box<dyn Backend>, rx: mpsc::Receiver<Job>, waker: Option<Waker>) {
     let wake = || {
         if let Some(w) = &waker {
             w();
         }
     };
-    let mut engine = Engine::new();
     loop {
         let job = if engine.is_running() {
             match rx.try_recv() {
@@ -124,7 +192,7 @@ fn run(rx: mpsc::Receiver<Job>, waker: Option<Waker>) {
                 Ok(false) => wake(),
                 Err(_) => {
                     // an uncaught panic in the engine: start afresh
-                    engine = Engine::new();
+                    engine.reset();
                     wake();
                 }
             },
@@ -132,7 +200,7 @@ fn run(rx: mpsc::Receiver<Job>, waker: Option<Waker>) {
                 let a = match std::panic::catch_unwind(AssertUnwindSafe(|| engine.handle(r))) {
                     Ok(a) => a,
                     Err(p) => {
-                        engine = Engine::new();
+                        engine.reset();
                         let what = p
                             .downcast_ref::<String>()
                             .cloned()

@@ -40,14 +40,53 @@ mod start {
         Ok(())
     }
 
+    /// What `web/tests/browser.mjs` checks a remote engine with (step
+    /// 15f): a project engine on the `kappa-gui-server` at `url` (the
+    /// app's `EngineHandle`: `fetch`, from the page's origin, so through
+    /// the server's CORS headers): `model` loaded, simulated with seed 1
+    /// to T > 100, its plot as JSON
+    #[wasm_bindgen]
+    pub async fn kappa_remote_probe(url: String, model: String) -> Result<String, JsValue> {
+        use kappa_gui_api::{EngineSpec, PlotLimit, ProjectFile, Request, Response, SimulationParameter};
+        let err = |e: String| JsValue::from_str(&e);
+        let h = kappa_gui_core::EngineHandle::spawn_spec(&EngineSpec::Http { url }, None).map_err(|e| err(e.to_string()))?;
+        let files = vec![ProjectFile { name: "abc.ka".into(), content: model }];
+        match ask(&h, Request::LoadProject { files }).await {
+            Ok(Response::Project(p)) if p.ok => {}
+            r => return Err(err(format!("LoadProject: {r:?}"))),
+        }
+        let p = SimulationParameter { plot_period: 1.0, pause_condition: "[T] > 100".into(), seed: Some(1), store_trace: false };
+        ask(&h, Request::Stop).await.map_err(|e| err(e.to_string()))?;
+        ask(&h, Request::RunToPause(p)).await.map_err(|e| err(e.to_string()))?;
+        match ask(&h, Request::Plot(PlotLimit::default())).await {
+            Ok(Response::Plot(p)) => serde_json::to_string(&p).map_err(|e| err(e.to_string())),
+            r => Err(err(format!("Plot: {r:?}"))),
+        }
+    }
+
+    async fn ask(h: &kappa_gui_core::EngineHandle, r: kappa_gui_api::Request) -> kappa_gui_api::ApiResult {
+        let p = h.submit(r);
+        loop {
+            if let Some(a) = p.poll() {
+                return a;
+            }
+            let wait = js_sys::Promise::new(&mut |ok, _| {
+                if let Some(w) = web_sys::window() {
+                    let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(&ok, 20);
+                }
+            });
+            let _ = wasm_bindgen_futures::JsFuture::from(wait).await;
+        }
+    }
+
     fn create(cc: &eframe::CreationContext<'_>) -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>> {
         let ctx = cc.egui_ctx.clone();
         // every project's engine (a Web Worker) wakes the UI
-        let factory: kappa_gui_app::app::EngineFactory = Arc::new(move || {
+        let factory: kappa_gui_app::app::EngineFactory = Arc::new(move |spec: &kappa_gui_api::EngineSpec| {
             let c = ctx.clone();
-            kappa_gui_core::EngineHandle::spawn_with_waker(Some(Arc::new(move || c.request_repaint())))
+            kappa_gui_core::EngineHandle::spawn_spec(spec, Some(Arc::new(move || c.request_repaint())))
         });
-        let engine = factory()?;
+        let engine = factory(&kappa_gui_api::EngineSpec::InProcess)?;
         let mut app = kappa_gui_app::KappaApp::with_factory(engine, factory, None);
         // the workspace of the last visit (localStorage), then the model of
         // `?model=URL` in a project of its own

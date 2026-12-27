@@ -29,6 +29,15 @@ Worker per project; `web/build.sh` makes a static site. The engine
 crates of the main workspace compile for wasm32 without any change on
 native targets (§4, §12).
 
+Step **15f-egui (15f-egui, uncommitted)**, the last GUI step: remote
+engines (a project's engine in process, in a `kappa-gui-server` over
+HTTP, or in a spawned `KappaSwitchman` over stdio, as the old Electron
+app), the old UI's "non weakly reversible transitions" preference, and
+the packages (Linux tar.gz and AppImage, macOS `.app`, Windows zip, the
+static site) built by the release workflow (§13, §14, §15). With it the
+parity checklist (§5) is complete: every item is done or out of scope
+with its reason.
+
 This page is the design of the replacement for the OCaml/js_of_ocaml UI
 (`gui/`, the "Kappapp" web app and its Electron shell). The plan entry is
 PLAN.md §12, Phase 15. No Electron, no web view: the app is native Rust
@@ -44,7 +53,9 @@ the ported crates.
 | plot | egui_plot 0.39 | zoom/pan/hover for free; log axes are drawn as log10 of the values with `10^x` tick labels (egui_plot has no log scale); the SVG export is drawn by the app's own SVG writer (`app/src/plot.rs`, the 15a geometry) |
 | file dialogs | rfd 0.18 (default features: the XDG desktop portal on Linux, no GTK) | native dialogs on the three systems; on Linux they need `xdg-desktop-portal` at run time (most desktops have it; without it the dialog does nothing) |
 | engine access | in process, over channels | `EngineHandle::submit` returns a `Pending` answer that the UI polls each frame; the engine thread wakes the UI (`request_repaint`) when an answer is there; the UI thread never waits for the engine (§3) |
-| HTTP backend | `kappa-gui-server` kept, reduced to `POST /api` | the egui app does not need it; it stays as the engine API for scripts and other programs (JSON, the same requests as the app) and as the base of the remote engines of 15f; it no longer serves files; 40 lines and one test (the browser build does not use it: its engine runs in the browser, 15e) |
+| HTTP backend | `kappa-gui-server` kept, reduced to `POST /api` | the engine API for scripts and other programs (JSON, the same requests as the app) and the app's "remote server" engine (15f, §13); it serves no files; CORS headers so that the browser build can use it from another origin (15f) |
+| remote engines (15f) | a `Backend` behind the same `EngineHandle`: in process (default), `kappa-gui-server` (HTTP), spawned `KappaSwitchman` (stdio, the agents' protocol) | the old UI's runtimes (`state_runtime.ml`: web worker, `KappaSwitchman` spawned by Electron, a REST server it no longer supported); the app code does not change with the engine (§13) |
+| packaging (15f) | `packaging/package.sh` (shell), AppImage with `appimagetool` | `cargo-packager` and `cargo-bundle` are not installed here and would be built from source for one tar.gz, one `.app` and one zip, which a short script makes as well and testably; the release workflow runs it on each platform (§14) |
 | browser build (15e) | eframe's web runner + the engine in Web Workers; `wasm-bindgen-cli` (`web/build.sh`), not trunk | one app for desktop and browser; Web Workers because `wasm32-unknown-unknown` has no threads (§4); two wasm modules (app, engine) so that the page's module has no engine code and each worker none of egui/wgpu; `wasm-bindgen-cli` builds both modules with one `cargo build` and needs no extra tool (trunk 0.22 needs glibc 2.35+, which the cluster hosts lack, and its worker support builds one crate per worker anyway) |
 
 ## 2. Feasibility on the PBS cluster
@@ -60,6 +71,7 @@ engine crates on wasm32) and 375673 (15a-egui):
 | image snapshots | wgpu on Mesa's lavapipe (`/usr/share/vulkan/icd.d/lvp_icd.x86_64.json`, Mesa 26.1.1) renders on every node: `egui_kittest` snapshots work (375683) |
 | the real binary | `xvfb-run` is installed: `kappa-gui abc.ka` opens its window on Xvfb (wgpu through X11), loads and compiles the model, and runs until killed (375683, 375686; screenshot taken with ImageMagick `import`) |
 | the engine crates on wasm32 | 15a: every crate depended on `ocaml-compat`, whose `src/sys.rs` did not compile for wasm32 (libc `time`, `tm`, `strerror`), and `mimalloc`'s C build failed for wasm32; fixed in 15e-egui (15e-egui, 2508b2533) (§4): `cargo clippy --target wasm32-unknown-unknown --lib` of the 14 engine crates the GUI uses is clean |
+| packaging (15f) | no `cargo-packager`/`cargo-bundle` installed; `appimagetool` (continuous build, downloaded from GitHub by the job) runs on the nodes with `APPIMAGE_EXTRACT_AND_RUN=1` (no FUSE), and the AppImage it makes starts on Xvfb; ImageMagick renders the icon (no `rsvg-convert` on the nodes); `desktop-file-validate` is installed |
 | headless Chromium (15e) | Playwright 1.66.1's Chromium (runs/11/p15/pw-browsers) in the 15a apptainer image (the hosts lack Chromium's libraries); no WebGPU adapter there, so eframe falls back to WebGL 2 (SwiftShader) |
 
 ## 3. Crate layout and the engine
@@ -78,6 +90,7 @@ rust/gui/
   web/              kappa-gui-web: the app in a browser (wasm32 only; cdylib), index.html,
                     worker.js, build.sh (the static site), tests/browser.mjs (headless Chromium)
   worker/           kappa-gui-worker: the engine in a Web Worker (wasm32 only; cdylib)
+  packaging/        icon, .desktop file, Info.plist, package.sh (15f, §14)
   .cargo/config.toml  a 32 MiB stack for wasm32 modules
 ```
 
@@ -121,6 +134,10 @@ them in process, the HTTP backend as JSON.
 Errors are `ApiError { messages: [Diagnostic] }`; a `Diagnostic` has a
 severity, a text and an optional `Range` (`Loc.t`: file, lines from 1,
 characters from 0).
+
+15f adds `NonWeaklyReversible` → `Diagnostics([Diagnostic])` (the KaSa
+agent's `NON_WEAKLY_REVERSIBLE_TRANSITIONS`, worded as the old editor)
+and `EngineSpec` (where a project's engine runs, §13).
 
 `kappa-gui-core::Engine` implements them on the ported agents' code, not
 on new code: the project is `kamoha::kfiles::Catalog` (all syntax errors of
@@ -323,13 +340,15 @@ Playwright tests (`tests/playwright/procedure.spec.ts`).
 | constraints, polymers | subtabs | 15c | done (15c-egui, 21180c4f4): text panels with the old UI's texts; polymers == KaSa's "Potential polymerization" |
 | stories (KaStor: causal, weak, strong; list, graph) | tab_stories | 15d | done (15d-egui, 999c13108): KaStor in process on the stored trace, levels, progress, list with counts, hits, log, layered graph; .dot/.json == the KaStor CLI's files, SVG |
 | projects (several, switch) | panel_projects | 15d | done (15d-egui, 999c13108): create, switch, rename, close; own files, parameters, results and engine each; the workspace saved and reopened across restarts |
-| preferences (pattern sharing, ...) | panel_preferences | 15d | done (15d-egui, 999c13108): zoom, theme, defaults of new projects (pause, plot period, seed, store trace, accuracies, story levels), dead rules/agents shown; saved with the workspace. Not done: the old "non weakly reversible" KaSa option and pattern sharing (no setting in the ported KaSim agent) |
+| preferences | panel_preferences | 15d | done (15d-egui, 999c13108): zoom, theme, defaults of new projects (pause, plot period, seed, store trace, accuracies, story levels), dead rules/agents shown; saved with the workspace; the non weakly reversible transitions (15f-egui, uncommitted), see below |
 | layered layout of big contact/influence maps | (Cytoscape/d3 in the old UI) | 15d | done (15d-egui, 999c13108): beyond 15 nodes, a deterministic layered layout (cycle breaking, longest-path layers, barycentre sweeps) |
 | influence map filter | subtab_influences | 15d | done (15d-egui, 999c13108): Rules, Variables, Activations, Inhibitions shown (the map drawn and its SVG; the DOT export stays KaSa's whole map) |
 | flux map as a chord diagram | flux.js | 15d | done (15d-egui, 999c13108): the old d3 chord (rules checked, all but the first; self influence; correction none/hits/time; Toggle rules); the table stays (Table) |
 | in-browser engine (wasm) | web workers | 15e | done (15e-egui, 2508b2533): the app in eframe's web runner (WebGPU/WebGL), each project's engine (KaSim, KaSa, KaStor) in a Web Worker; downloads, file chooser, fetch, `?model=URL`, workspace in `localStorage` (§4, §12) |
-| remote engines (KaMoHa/switchman protocol) | runtime_processes | 15f | |
-| desktop packaging (deb/AppImage/dmg/msi), CI release | Electron | 15f | |
+| remote engines (KaMoHa/switchman protocol) | runtime_processes | 15f | done (15f-egui, uncommitted): Project > Engine…: in process, a `kappa-gui-server` (`POST /api`; also from the browser build, with `fetch`), a spawned `KappaSwitchman` over stdio (native, Unix: the switchman is Unix only); the plot through each == the in-process engine's for the same seed (§13) |
+| desktop packaging (deb/AppImage/dmg/msi), CI release | Electron | 15f | done (15f-egui, uncommitted): Linux tar.gz (binaries, `.desktop`, icon, `install.sh`) and AppImage, macOS `Kappa.app` zipped (unsigned), Windows zip, the static site zip; release workflow for tags `v*`, Linux dry run in `gui.yml` (§14). Not done: `.deb`, `.dmg`, `.msi` (a zip/tar.gz/AppImage per platform covers the old Electron packages; signing needs certificates the project does not have) |
+| non weakly reversible transitions (preference) | panel_preferences, tab_editor | 15f | done (15f-egui, uncommitted): Preferences > "Show non weakly reversible transitions" (off by default, as in the old UI): KaSa's separating transitions as the old editor's warnings, at the rule (`Request::NonWeaklyReversible`, `kasa::export_api::get_separating_transitions`; through `KappaSwitchman` its `NON_WEAKLY_REVERSIBLE_TRANSITIONS`) |
+| pattern sharing (preference) | (none) | 15f | not applicable: the old UI had no such setting; it always compiled with `Compatible_patterns` (`state_project.ml`), as the app does |
 
 ## 6. Tests
 
@@ -465,8 +484,14 @@ cd rust/gui
 cargo run --release -p kappa-gui-app -- path/to/model.ka   # the app
 cargo test --release                                        # engine, app (headless), HTTP
 KAPPA_GUI_SNAPSHOTS=1 cargo test --release -p kappa-gui-app --test snapshot
-cargo run --release -p kappa-gui-server -- --port 8080      # POST http://127.0.0.1:8080/api
+cargo run --release -p kappa-gui-server -- --port 8080      # POST http://127.0.0.1:8080/api (--bind ADDRESS)
+packaging/package.sh linux target/release dist [--appimage] # packages (§14)
 ```
+
+The remote engine tests (§13) need the agents of the main workspace:
+`cargo build --release --bin KappaSwitchman --bin KaMoHa --bin
+KaSimAgent --bin KaSaAgent` in `rust/` (or `KAPPA_AGENTS_DIR`;
+`KAPPA_GUI_NO_AGENTS=1` skips the switchman test).
 
 The browser build needs the wasm32 target and `wasm-bindgen-cli` of the
 `wasm-bindgen` version of `Cargo.lock`:
@@ -509,10 +534,8 @@ from the old `procedure.spec.ts`.
   Left: the browser's own limits (no CPU time: slices are wall-clock;
   memory and nested-call limits of the browser's wasm engine); KaSa's
   OCaml exceptions reset the worker instead of answering an error.
-- **15f, desktop and remote**: bundles (deb/AppImage, dmg, msi, e.g.
-  `cargo-packager`) in the release workflow; remote engines over the
-  KaMoHa/switchman protocol (or `kappa-gui-server`). Then the old UI can
-  go with Phase 16.
+- **15f, desktop and remote**: done (15f-egui, uncommitted) (§13, §14,
+  §15). Phase 15 is complete; the old UI (`gui/`) can go with Phase 16.
 
 ## 9. Results of 15a-egui
 
@@ -625,3 +648,193 @@ not exist; fixed), 375780 (main gate + web), final passes 375781
   Chromium (Playwright 1.66.1; no WebGPU adapter, WebGL 2 through
   SwiftShader): all checks pass, including Start clicked in the app and
   the simulation's plot drawn (screenshots `runs/11/p15e/b8/`).
+
+## 13. Remote engines (15f-egui, uncommitted)
+
+The old UI had three runtimes (`gui/state/state_runtime.ml`): the
+simulator in a web worker (the default), `KappaSwitchman` spawned by the
+Electron shell and spoken to over its stdin/stdout
+(`runtime_processes.ml`, with a separate `KaStor` process for the
+stories), and a REST server it no longer supported ("REST server is not
+supported anymore"). The app keeps the first as the default and offers
+the two others, per project.
+
+- **Choosing.** Project > Engine… (window "Project engine"): "In
+  process", "Remote server (kappa-gui-server)" with its URL (e.g.
+  `http://127.0.0.1:8080`; `/api` is added), "KappaSwitchman agent (a
+  local process)" with its command (empty: `KappaSwitchman` next to
+  `kappa-gui`, else on `PATH`). "Use this engine" starts the new engine
+  (a command that does not start or a URL that is not http(s) is refused
+  with a message, and the project keeps its engine), drops the old one
+  with its simulation and results, and loads the project on the new one.
+  The projects bar shows a project's engine when it is not in process.
+  The choice is saved with the project in the workspace file
+  (`SavedProject.engine`, `kappa_gui_api::EngineSpec`; older files: in
+  process) and restored at start.
+- **Design.** `EngineHandle::spawn_spec(spec, waker)`: the engine thread
+  (`handle.rs`) runs a `Backend` (`handle`, and for the in-process
+  `Engine` also `is_running`/`step`/`reset`); the app keeps its
+  `submit`/`poll` code. A remote engine runs its simulation itself: the
+  app follows it with its usual polling (`Progress` every 250 ms).
+- **Remote server** (`core/src/remote.rs`, `Http`): each request is its
+  JSON `POST`ed to the server (`ureq`, 10 s connect timeout, no read
+  limit: outputs zips and traces can be big), the answer is the server's
+  `ApiResult`: everything works as in process (the server is a full
+  `Engine`). An unreachable server makes the request fail with the
+  reason (the project shows it). `kappa-gui-server` answers with CORS
+  headers (`Access-Control-Allow-Origin: *`, preflight `OPTIONS /api`
+  answered 204), listens on 127.0.0.1 unless `--bind ADDRESS` (no
+  authentication: a warning is printed), and prints its real address
+  (`--port 0` picks a free port). In the **browser build** the same
+  choice uses `fetch` from the page (`core/src/web.rs`: no worker for
+  that project); a `KappaSwitchman` cannot be started in a browser (the
+  option is not shown).
+- **KappaSwitchman** (`Agent`): the process is started with piped
+  stdin/stdout/stderr; requests are `[id,["Name",args...]]` and answers
+  `[id,["Ok",value,200]]` or `[id,["Error",messages,400]]`, each ended
+  by `\x1e` (`core/api/switchman_client.ml`); a reader thread splits its
+  stdout; its stderr is kept (the last 8 kB) for the error shown when it
+  ends. `LoadProject` = `FileDelete` of the previous files, `FileCreate`
+  of each file (KaMoHa), `ProjectParse` (with `compatible_patterns`, as
+  the old UI; it loads the model into the KaSim agent and KaSa), then
+  `DEAD_RULES` and `DEAD_AGENTS` (KaSa agent) for the editor's warnings.
+  The simulation requests are the KaSim agent's (`SimulationStart`,
+  `…Info`, `…DetailPlot` with its series reversed to oldest first,
+  `…Continue`, `…Pause`, `…Delete`, `…DetailLogMessage`,
+  `…Intervention`, `…CatalogFileLine`, `…DetailFileLine`,
+  `…OutputsZip`, `…Trace`, `…CatalogSnapshot`, `…CatalogDIN`);
+  `RunToPause` = start, then `SimulationInfo` until it pauses.
+  What the protocol does not carry is computed in the app's process on
+  the same model, as the old app did for KaStor with a process of its
+  own: the observables before a simulation (the model compiled with
+  `Facade::parse`), the static-analysis views (they need KaSa's DOT
+  files: a KaSa session on the parsed project, made at the first view),
+  the stories (KaStor in process on the switchman's trace) and the plot
+  exports (from its plot). Not available through the switchman (an error
+  says so): the snapshot and flux map views and their Kappa/DOT/HTML
+  exports (the agent sends them as JSON that the port has no reader for;
+  their JSON export is passed on). The switchman is Unix only (Phase 13):
+  on Windows this engine fails with the switchman's own message (the
+  Windows package's README says so). Dropping the engine
+  closes the switchman's stdin (it ends and kills its agents), then
+  kills it after 1 s.
+- **Tests.** `core/tests/remote.rs`: `server_transport` (a
+  `kappa-gui-server` on a free port) and `agent_transport` (the
+  `KappaSwitchman`, `KaMoHa`, `KaSimAgent`, `KaSaAgent` of the main
+  workspace: `KAPPA_AGENTS_DIR`, else `rust/target/release` or
+  `debug`; the test fails without them unless `KAPPA_GUI_NO_AGENTS=1`)
+  run the same checks against an in-process `Engine`: abc.ka's
+  observables and KaSa warnings equal; seed 1 to T = 100: 101 lines,
+  **the plot equal to the in-process engine's, and not to seed 42's**;
+  the CSV/TSV/JSON exports, a plot window, the log and the `$PRINT`
+  files equal; continue to T = 150, the plot still equal; Stop; a
+  syntax error with the same located diagnostics; the non weakly
+  reversible warnings equal; the contact map equal; the stored trace
+  equal and the weak stories of it (files and hits) equal; plus: a
+  server that is not there answers an error, a bad URL and a command
+  that does not exist are refused, the switchman's missing views say so.
+  `server/tests/http.rs`: the CORS header on answers and the preflight.
+  `app/tests/engines.rs` (kittest): `choose_engine` (Project > Engine…
+  to the server: the app's plot of seed 1 == the in-process engine's;
+  "nonsense" refused; an absent server: the load fails with the reason;
+  the KappaSwitchman (when built): the same plot; a command that does
+  not exist refused; the choice in the workspace file and restored after
+  a restart; back to in process). `web/tests/browser.mjs` part 3 (with
+  `KAPPA_GUI_SERVER`): a `kappa-gui-server` on another origin than the
+  page, a project run on it through the app module's `EngineHandle`
+  (`fetch`, so CORS): the plot of seed 1 is the KaSim CLI's.
+
+## 14. Packaging and installing (15f-egui, uncommitted)
+
+`rust/gui/packaging/`: `icon.svg` (a site graph drawn as a K, made for
+the project; `make-icons.sh` renders `icon-256.png` and `icon-512.png`,
+which are kept in the repository), `kappa-gui.desktop`, `Info.plist.in`,
+and `package.sh`, which packs binaries already built (`cargo build
+--release -p kappa-gui-app -p kappa-gui-server`):
+
+| platform | output (`KAPPA_VERSION`, default the crates' version) | contents |
+|---|---|---|
+| Linux | `kappa-gui-VERSION-linux-ARCH.tar.gz` | `kappa-gui`, `kappa-gui-server`, `kappa-gui.desktop`, `kappa-gui.png`, `install.sh` (to `~/.local/bin` and the XDG menu and icon directories; `--uninstall`), README, licence |
+| Linux | `Kappa-VERSION-ARCH.AppImage` (`--appimage`, needs `appimagetool`) | the same binaries in an AppDir (`AppRun` starts `kappa-gui`); system libraries (X11/Wayland, Vulkan/GL) are the host's, as for the tar.gz |
+| macOS | `kappa-gui-VERSION-macos-ARCH.zip` | `Kappa.app` (`Info.plist`, the binary, an `.icns` made with `sips`/`iconutil`), `kappa-gui-server`, README, licence; **not signed or notarised**: first start with right click > Open, or `xattr -dr com.apple.quarantine Kappa.app` |
+| Windows | `kappa-gui-VERSION-windows-ARCH.zip` | `kappa-gui.exe` (no console window in release builds), `kappa-gui-server.exe`, README, licence; not signed (SmartScreen asks) |
+| browser | `kappa-gui-web-VERSION.zip` | the static site of `web/build.sh` (serve it over HTTP) |
+
+Each archive has a `.sha256`. The window has the icon (embedded,
+`kappa_gui_app::window_icon`) and the app id `kappa-gui` (the `.desktop`
+file's name, for Wayland). Not made: `.deb`, `.dmg`, `.msi` (the
+archives above install the app on each system; `cargo-packager` and
+`cargo-bundle` are not installed here and would have to be built from
+source for them; signing needs certificates the project does not have).
+
+- **Release** (`.github/workflows/rust-release.yml`, tags `v*` only):
+  job `gui` builds the app and server (release profile, fat LTO) for
+  Linux x86_64 and aarch64 (Ubuntu 22.04 runners: glibc 2.35 or newer
+  needed), macOS aarch64 and x86_64, Windows x86_64, and runs
+  `package.sh` (AppImage on Linux); job `gui-web` builds the site
+  (`wasm-release`) and zips it; the release job attaches them with the
+  tools' archives and the wheels (`SHA256SUMS` covers all).
+- **Dry run** (`.github/workflows/gui.yml`, job `package`, on pushes):
+  the Linux tar.gz and AppImage built on Ubuntu 22.04, the tar.gz
+  installed in a scratch home, the installed app and the AppImage
+  started on Xvfb with abc.ka (still running after 15 s), uploaded as
+  the artifact `kappa-gui-linux-package` (7 days).
+
+Installing:
+
+```sh
+# Linux: unpack, then install for the current user (or run ./kappa-gui in place)
+tar -xzf kappa-gui-VERSION-linux-x86_64.tar.gz && kappa-gui-VERSION-linux-x86_64/install.sh
+# or the AppImage
+chmod +x Kappa-VERSION-x86_64.AppImage && ./Kappa-VERSION-x86_64.AppImage model.ka
+# macOS: unzip, move Kappa.app to /Applications, first start with right click > Open
+# Windows: unzip, run kappa-gui.exe
+# from source (any platform; Linux needs the gui.yml packages)
+cd rust/gui && cargo install --path app --locked     # kappa-gui in ~/.cargo/bin
+```
+
+The KappaSwitchman engine needs the Kappa tools (the `kappa-tools`
+release archive, or `cargo build --release` in `rust/`) on `PATH`, next
+to `kappa-gui`, or its path given in Project > Engine…; the remote
+server engine needs `kappa-gui-server` running where its URL points.
+
+## 15. Results of 15f-egui
+
+Step (15f-egui, uncommitted): PBS jobs on n023 (n066 for the lint):
+375793–375795 (the agents of the main workspace built in a target
+directory of the job, `runs/11/p15f/agents-target`; the icons; clippy),
+375796 (the tests: all pass at the first run, including both
+transports), 375797 (wasm clippy, the wasm test, the site, the browser
+test with the remote engine check), 375799/375801 (the Linux package:
+the first AppDir had mode 0700 from the node's umask and `appimagetool`
+refused it: `package.sh` sets `umask 022`; binaries stripped), final
+passes 375802 (native), 375803 (lint), 375804 (wasm, `--locked`).
+The main workspace (`rust/`) is unchanged.
+
+- Native (375802): `cargo build --release --locked`; `cargo clippy
+  --all-targets --locked -- -D warnings` clean; `cargo test --release
+  --locked` with and without `KAPPA_GUI_SNAPSHOTS=1`: 82 passed, 0
+  failed (api 1, app 23 unit + 2 engines + 10 UI + 5 views + 1 stories +
+  2 workspace + 2 snapshot tests, core 4 unit + engine 7 + features 10 +
+  remote 2 + stories 3 + views 6 + web_refs 2, server 2), with
+  `KAPPA_AGENTS_DIR` pointing at the agents (so `agent_transport` and the
+  KappaSwitchman part of `choose_engine` ran); snapshots unchanged (the
+  engine label is shown only for a remote engine); `kappa-gui abc.ka` on
+  Xvfb still running after 15 s.
+- Lint (375803): actionlint 1.7.7 + shellcheck 0.10.0 of `gui.yml`,
+  `rust.yml`, `rust-release.yml`, `kappy.yml` clean; shellcheck of
+  `package.sh`, `make-icons.sh`, `web/build.sh` clean.
+- wasm (375804, `--locked`): clippy of api, core, app, web, worker for
+  wasm32 `-D warnings` clean; `core/tests/wasm.rs` 3 passed; the site;
+  `browser.mjs`: all checks pass, including a project run on a
+  `kappa-gui-server` on another origin through the app module's
+  `EngineHandle` (`fetch`, CORS): the plot of seed 1 is the KaSim CLI's.
+- Package (375801): `kappa-gui-0.0.0-dev-linux-x86_64.tar.gz` (21 MB),
+  `Kappa-0.0.0-dev-x86_64.AppImage` (20 MB), `kappa-gui-web-0.0.0-dev.zip`
+  (6 MB; release profile without LTO) with their `.sha256`;
+  `desktop-file-validate` clean; `install.sh` into a scratch home (binaries,
+  menu entry with the absolute `Exec`, icon), the installed app and the
+  AppImage started on Xvfb (still running after 15 and 25 s, screenshots
+  `runs/11/p15f/p2/`), `install.sh --uninstall`. The macOS and Windows
+  packages are made by the release workflow only (no such runners here):
+  not run yet.

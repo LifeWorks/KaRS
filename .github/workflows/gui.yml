@@ -7,12 +7,20 @@
 # - kappa-gui-app: the egui/eframe app, headless (egui_kittest, driven
 #   through its accessibility tree); on Linux also its image snapshots
 #   (wgpu on Mesa's lavapipe) and the binary started under Xvfb;
-# - kappa-gui-server: the engine API over HTTP.
+# - kappa-gui-server: the engine API over HTTP;
+# - the remote engines (step 15f): a simulation through kappa-gui-server
+#   and, on Linux and macOS, through a spawned KappaSwitchman (the agents of
+#   the main workspace are built for it) gives the in-process plot.
+# The Linux package (job package, step 15f): packaging/package.sh's
+# tar.gz and AppImage from a release build, installed and started under
+# Xvfb, uploaded as an artifact (the release workflow, rust-release.yml,
+# makes the packages of every platform for tags v*).
 # And the browser build (job web, step 15e): clippy for wasm32, the engine
 # compiled to wasm under Node.js (wasm-bindgen-test: the plot of seed 1 is
 # the KaSim CLI's, KaStor's stories and KaSa's maps the native engine's),
 # the static site (web/build.sh), and headless Chromium on it (the engine's
-# Web Worker driven with the app's protocol, the app started).
+# Web Worker driven with the app's protocol, the app started, a project on
+# a kappa-gui-server through the app's engine handle: fetch and CORS).
 name: gui
 
 on:
@@ -102,6 +110,7 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             rust/gui/target
+            rust/target
           key: gui-${{ matrix.name }}-${{ hashFiles('rust/gui/Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
             gui-${{ matrix.name }}-${{ hashFiles('rust/gui/Cargo.lock') }}-
@@ -109,6 +118,14 @@ jobs:
 
       - name: Build
         run: cargo build --release --locked
+
+      # KappaSwitchman and its agents (main workspace) for the remote
+      # engine tests (core/tests/remote.rs, app/tests/engines.rs; found in
+      # rust/target/release); KappaSwitchman is Unix only
+      - name: Agents (main workspace)
+        if: runner.os != 'Windows'
+        working-directory: rust
+        run: cargo build --release --locked --bin KappaSwitchman --bin KaMoHa --bin KaSimAgent --bin KaSaAgent
 
       - name: Clippy
         run: cargo clippy --all-targets --locked -- -D warnings
@@ -140,6 +157,87 @@ jobs:
           st=$?
           echo "kappa-gui exit $st"
           [ "$st" -eq 124 ]
+
+  package:
+    name: package (linux dry run)
+    # the release's Linux runner (glibc 2.35: the binaries run on newer
+    # distributions)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust/gui
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Linux system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxkbcommon-dev libxkbcommon-x11-0 \
+            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libwayland-dev \
+            mesa-vulkan-drivers libvulkan1 libegl1 xvfb x11-apps desktop-file-utils
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+
+      - name: Cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/gui/target
+          key: gui-package-${{ hashFiles('rust/gui/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            gui-package-${{ hashFiles('rust/gui/Cargo.lock') }}-
+            gui-package-
+
+      - name: Build
+        run: cargo build --release --locked -p kappa-gui-app -p kappa-gui-server
+
+      - name: appimagetool
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x "$RUNNER_TEMP/appimagetool"
+
+      - name: Package
+        run: |
+          desktop-file-validate packaging/kappa-gui.desktop
+          KAPPA_VERSION="0.0.0-${GITHUB_SHA::8}" APPIMAGETOOL="$RUNNER_TEMP/appimagetool" \
+            packaging/package.sh linux target/release dist --appimage
+          ls -l dist
+
+      # the tar.gz installed for a user (scratch HOME), the app started from
+      # it and from the AppImage under Xvfb: still running after 15 s
+      - name: Install and start
+        run: |
+          set +e
+          tar -xzf dist/kappa-gui-*-linux-x86_64.tar.gz -C "$RUNNER_TEMP"
+          pkg=$(echo "$RUNNER_TEMP"/kappa-gui-*-linux-x86_64)
+          export HOME="$RUNNER_TEMP/home" KAPPA_GUI_CONFIG_DIR="$RUNNER_TEMP/config"
+          "$pkg/install.sh" || exit 1
+          test -x "$HOME/.local/bin/kappa-gui" && test -f "$HOME/.local/share/applications/kappa-gui.desktop" || exit 1
+          xvfb-run -a -s "-screen 0 1400x900x24" timeout 15 "$HOME/.local/bin/kappa-gui" core/tests/models/abc.ka
+          st=$?; echo "kappa-gui (installed) exit $st"; [ "$st" -eq 124 ] || exit 1
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a -s "-screen 0 1400x900x24" timeout 15 dist/Kappa-*.AppImage core/tests/models/abc.ka
+          st=$?; echo "AppImage exit $st"; [ "$st" -eq 124 ]
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: kappa-gui-linux-package
+          path: |
+            rust/gui/dist/*.tar.gz
+            rust/gui/dist/*.AppImage
+            rust/gui/dist/*.sha256
+          if-no-files-found: error
+          retention-days: 7
 
   web:
     name: web (wasm32)
@@ -202,8 +300,15 @@ jobs:
       - name: Build the site
         run: PROFILE=release web/build.sh
 
+      # the browser test's remote engine (a project on a kappa-gui-server
+      # from the page's origin: fetch and CORS)
+      - name: kappa-gui-server (native)
+        run: cargo build --release --locked -p kappa-gui-server
+
       - name: Browser test (headless Chromium)
         working-directory: rust/gui/web/tests
+        env:
+          KAPPA_GUI_SERVER: ${{ github.workspace }}/rust/gui/target/release/kappa-gui-server
         run: |
           npm install --no-audit --no-fund
           npx playwright install --with-deps chromium

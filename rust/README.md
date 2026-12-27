@@ -249,7 +249,10 @@ Status (13, a2cbf9958).
   README and `LGPL-LICENSE` into `kappa-tools-<tag>-<target>.tar.gz`
   (`.zip` on Windows) with a `.sha256` file; and creates a GitHub release
   named after the tag with the archives, their checksums and
-  `SHA256SUMS`.
+  `SHA256SUMS`. It also packs the GUI for the same five targets
+  (`rust/gui/packaging/package.sh`: Linux tar.gz and AppImage, macOS
+  zipped `Kappa.app`, Windows zip) and its static web site, and attaches
+  them to the same release ((15f-egui, uncommitted); see "GUI").
 - `.github/workflows/kappy.yml` (14, 61f08fd19) runs on pushes and pull
   requests that touch kappy (`kappy/`, `tests/kappy/`, `pyproject.toml`,
   `hatch_build.py`, `dev/kappy/`, the workflow): it builds a platform
@@ -569,6 +572,19 @@ static site (`web/dist`; GUI.md §7). For it, the engine crates
 `cfg(target_arch = "wasm32")` (the browser's clock and calendar, an
 in-memory file system for KaStor's files, no `mimalloc`), so native
 builds are unchanged; `rust.yml` checks them with clippy for wasm32.
+
+Remote engines and packages (15f-egui, uncommitted): a project's engine
+can also be a `kappa-gui-server` (`--bind`, `--port`; CORS headers, so
+the browser build can use it too) or a `KappaSwitchman` started by the
+app (Project > Engine…; the switchman, Unix only, with `KaMoHa`,
+`KaSimAgent` and `KaSaAgent` next to it). The release workflow attaches
+GUI packages to each `v*` release: Linux `kappa-gui-VERSION-linux-ARCH.tar.gz`
+(unpack and run `install.sh`, or `./kappa-gui` in place) and
+`Kappa-VERSION-ARCH.AppImage`, macOS `kappa-gui-VERSION-macos-ARCH.zip`
+(`Kappa.app`, not signed: first start with right click > Open), Windows
+`kappa-gui-VERSION-windows-x86_64.zip`, and the static site
+`kappa-gui-web-VERSION.zip`. From source: `cargo install --path
+rust/gui/app --locked`. Details: GUI.md §13, §14.
 
 ## Performance and memory
 

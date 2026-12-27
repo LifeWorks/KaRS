@@ -13,6 +13,12 @@
 // 2. The app (index.html): eframe starts on the canvas (WebGPU, or WebGL
 //    through SwiftShader here), the first project's engine worker is
 //    loaded, no error on the page; a screenshot goes to OUT_DIR.
+// 3. A remote engine (step 15f), when KAPPA_GUI_SERVER is the path of a
+//    kappa-gui-server binary: the server started on another port (another
+//    origin), the app module's kappa_remote_probe runs a project on it
+//    through the app's EngineHandle (fetch, so the server's CORS headers):
+//    the plot of seed 1 is the KaSim CLI's.
+import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { extname, join, resolve, dirname } from "node:path";
@@ -213,6 +219,41 @@ try {
   check(traffic.some((t) => t.includes('"response":"Started"')), "Start in the UI starts a simulation in the worker");
   check(plotted(), "and its plot comes back to the app");
   await page.screenshot({ path: join(out, "app_plot.png") });
+
+  // 3. a project engine on a kappa-gui-server, from the page's origin
+  if (process.env.KAPPA_GUI_SERVER) {
+    const srv = spawn(process.env.KAPPA_GUI_SERVER, ["--port", "0"], { stdio: ["ignore", "pipe", "inherit"] });
+    try {
+      const url = await new Promise((ok, ko) => {
+        let text = "";
+        srv.stdout.on("data", (d) => {
+          text += d;
+          const m = text.match(/(http:\/\/[0-9.:]+)\/api/);
+          if (m) ok(m[1]);
+        });
+        srv.on("exit", (c) => ko(new Error(`kappa-gui-server exited (${c})`)));
+        setTimeout(() => ko(new Error("kappa-gui-server: no address in 30 s")), 30000);
+      });
+      check(new URL(url).origin !== new URL(base).origin, `the server (${url}) is another origin than the page (${base})`);
+      const probe = await page.evaluate(
+        async ([url, model]) => {
+          try {
+            const m = await import("./kappa_gui_web.js");
+            return { plot: JSON.parse(await m.kappa_remote_probe(url, model)) };
+          } catch (e) {
+            return { error: String(e) };
+          }
+        },
+        [url, model],
+      );
+      const n = probe.plot ? compare(cliPlot, probe.plot, 100.5) : probe.error;
+      check(n === 101, `a project on the kappa-gui-server through the app's engine handle (fetch, CORS): the plot of seed 1 is the KaSim CLI's: ${n}`);
+    } finally {
+      srv.kill();
+    }
+  } else {
+    console.log("skipped: the remote engine check (KAPPA_GUI_SERVER not set)");
+  }
   check(errors.length === 0, `no error on the page (${errors.join(" | ")})`);
 } finally {
   await browser.close();

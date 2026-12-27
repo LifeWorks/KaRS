@@ -16,10 +16,10 @@ mod views;
 mod workspace;
 pub use stories::StoriesView;
 pub use views::{chord_matrix, Correction, Views};
-pub use workspace::{default_workspace_file, EngineFactory, Preferences, Theme, Workspace};
+pub use workspace::{default_workspace_file, EngineFactory, EngineKind, Preferences, Theme, Workspace};
 use egui::{Color32, RichText};
 use kappa_gui_api::{
-    ApiResult, Diagnostic, Plot, PlotFormat, Progress, ProjectFile, Request, Response, Severity, SimulationParameter,
+    ApiResult, Diagnostic, EngineSpec, Plot, PlotFormat, Progress, ProjectFile, Request, Response, Severity, SimulationParameter,
 };
 use kappa_gui_core::{EngineHandle, Pending};
 use std::collections::BTreeSet;
@@ -94,6 +94,9 @@ enum Tag {
     SaveText(PathBuf),
     LaunchStories,
     Stories,
+    /// the non weakly reversible transitions of a `LoadProject` of this
+    /// generation
+    Transitions(u64),
 }
 
 /// A file of the project (the project is its files, parsed in order)
@@ -169,6 +172,8 @@ pub type OpenDialog = Box<dyn FnMut() -> Option<PathBuf>>;
 
 pub struct KappaApp {
     engine: EngineHandle,
+    /// where the engine of the project shown runs (step 15f)
+    pub engine_spec: EngineSpec,
     pending: Vec<(Tag, Pending)>,
 
     // the project
@@ -263,6 +268,11 @@ pub struct KappaApp {
     pub show_prefs: bool,
     pub show_rename: bool,
     pub rename_to: String,
+    /// the "Project engine" window (step 15f): shown, its fields
+    pub show_engine: bool,
+    pub engine_kind: EngineKind,
+    pub engine_url: String,
+    pub engine_command: String,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -326,7 +336,7 @@ impl KappaApp {
     /// The app on `engine`, with the model of `path` (or abc.ka); new
     /// projects get engines of their own (`EngineHandle::spawn`)
     pub fn new(engine: EngineHandle, path: Option<PathBuf>) -> KappaApp {
-        Self::with_factory(engine, Arc::new(EngineHandle::spawn), path)
+        Self::with_factory(engine, Arc::new(|s: &EngineSpec| EngineHandle::spawn_spec(s, None)), path)
     }
 
     /// [`KappaApp::new`] with the maker of the engines of new projects
@@ -336,6 +346,7 @@ impl KappaApp {
         p.files = vec![ModelFile::new(DEFAULT_FILE, DEFAULT_MODEL)];
         let workspace::Parked {
             engine,
+            engine_spec,
             pending,
             files,
             current,
@@ -377,6 +388,7 @@ impl KappaApp {
         } = p;
         let mut app = KappaApp {
             engine,
+            engine_spec,
             pending,
             files,
             current,
@@ -435,6 +447,10 @@ impl KappaApp {
             show_prefs: false,
             show_rename: false,
             rename_to: String::new(),
+            show_engine: false,
+            engine_kind: EngineKind::InProcess,
+            engine_url: String::new(),
+            engine_command: String::new(),
         };
         if let Some(p) = path {
             app.open_path(p);
@@ -818,6 +834,9 @@ impl KappaApp {
                         let prefs = &self.prefs;
                         self.diagnostics = p.diagnostics.into_iter().filter(|d| prefs.shows(d)).collect();
                         self.observables = p.observables;
+                        if p.ok && self.prefs.show_non_weakly_reversible {
+                            self.send(Tag::Transitions(g), Request::NonWeaklyReversible);
+                        }
                     }
                     Ok(r) => self.error(format!("unexpected answer {r:?}")),
                     Err(e) => {
@@ -899,6 +918,16 @@ impl KappaApp {
                 self.errors(e);
             }
             (Tag::Stories, Ok(Response::Stories(st))) => self.on_stories(st),
+            (Tag::Transitions(g), a) => {
+                if g != self.load_gen || !self.prefs.show_non_weakly_reversible {
+                    return;
+                }
+                match a {
+                    Ok(Response::Diagnostics(d)) => self.diagnostics.extend(d),
+                    Ok(r) => self.error(format!("unexpected answer {r:?}")),
+                    Err(e) => self.errors(e),
+                }
+            }
             (Tag::Stories, Err(_)) => {}
             // the answers to the polling of a simulation that is gone
             (Tag::Plot | Tag::Log | Tag::Files | Tag::FileLines(_), Err(_)) => {}
@@ -1133,6 +1162,10 @@ impl KappaApp {
                 }
                 if ui.add_enabled(self.projects.len() > 1, egui::Button::new("Close project")).clicked() {
                     self.close_project(self.active);
+                    ui.close();
+                }
+                if ui.button("Engine…").clicked() {
+                    self.open_engine_window();
                     ui.close();
                 }
                 ui.separator();

@@ -2082,7 +2082,26 @@ KaSim CLI's, weak stories and KaSa maps == the native engine's), headless
 Chromium on the site (the worker driven with the app's protocol, the
 app started, Start clicked, its plot back); `gui.yml` job `web`; GUI.md
 §4, §12.
-Next steps: GUI.md §8 (15f: remote engines, packaging).
+**Step 15f-egui done (15f-egui, uncommitted)**, the last GUI step: remote
+engines (Project > Engine…: a project's engine in process, in a
+`kappa-gui-server` over HTTP (also from the browser build, with `fetch`;
+the server sends CORS headers) or in a spawned `KappaSwitchman` over
+stdio in the agents' protocol, as the old Electron app; one `Backend`
+per kind behind the same `EngineHandle`; the plot through each equals
+the in-process engine's for the same seed, `core/tests/remote.rs`,
+`app/tests/engines.rs`, the browser test); the old "non weakly
+reversible transitions" preference (KaSa's separating transitions as
+editor warnings); packages: Linux tar.gz (with `.desktop`, icon,
+`install.sh`) and AppImage, macOS `Kappa.app` zipped (unsigned), Windows
+zip, the static site zip (`rust/gui/packaging/package.sh`; job `gui`
+and `gui-web` of `rust-release.yml` for tags `v*`, a Linux dry run in
+`gui.yml`). GUI.md §13–§15.
+**Phase 15 is done**: every item of the parity checklist (GUI.md §5) is
+done or out of scope with its reason (`.deb`/`.dmg`/`.msi` and signing
+not made: archives cover the platforms, no certificates; the
+switchman's snapshot and flux map views: not carried by the agents'
+protocol, available with the other engines; pattern sharing: the old UI
+had no such setting). The old UI (`gui/`) can go with Phase 16.
 
 ### Phase 16: remove OCaml (ask first)
 When phases 11–15 are done and the user agrees: remove the OCaml sources,

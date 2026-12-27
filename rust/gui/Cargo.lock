@@ -1958,6 +1958,7 @@ dependencies = [
  "kappa-ds",
  "kappa-gui-api",
  "kappa-gui-core",
+ "kappa-gui-server",
  "kasim",
  "png",
  "rfd",
@@ -1981,6 +1982,7 @@ dependencies = [
  "kappa-ds",
  "kappa-grammar",
  "kappa-gui-api",
+ "kappa-gui-server",
  "kappa-kasa",
  "kappa-logging",
  "kappa-params",
@@ -1994,7 +1996,10 @@ dependencies = [
  "ocaml-compat",
  "serde",
  "serde_json",
+ "tiny_http",
+ "ureq",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "wasm-bindgen-test",
  "web-sys",
 ]
@@ -2014,8 +2019,11 @@ name = "kappa-gui-web"
 version = "0.1.0"
 dependencies = [
  "eframe",
+ "js-sys",
+ "kappa-gui-api",
  "kappa-gui-app",
  "kappa-gui-core",
+ "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

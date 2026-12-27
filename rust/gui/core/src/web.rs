@@ -20,9 +20,15 @@
 //! natively), kills the worker's wasm instance. The handle then answers
 //! the requests waiting with an error and starts a fresh worker: the
 //! project is reset, as the native engine thread resets it after a panic.
+//!
+//! A project whose engine is a `kappa-gui-server` (step 15f,
+//! [`EngineSpec::Http`]) has no worker: each request is a `fetch` of the
+//! server's `POST /api` (the server answers with CORS headers), the same
+//! JSON as the native `remote::Http`. A spawned `KappaSwitchman` is not
+//! possible in a browser.
 
 use crate::Engine;
-use kappa_gui_api::{ApiError, ApiResult, Request};
+use kappa_gui_api::{ApiError, ApiResult, EngineSpec, Request};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -91,6 +97,8 @@ impl Pending {
 
 struct Inner {
     script: String,
+    /// the `POST` URL of a `kappa-gui-server` (then there is no worker)
+    http: Option<String>,
     waker: Option<Waker>,
     state: RefCell<State>,
 }
@@ -133,8 +141,35 @@ impl EngineHandle {
     /// [`EngineHandle::spawn_with_waker`] with the worker of `script` (a
     /// URL relative to the page)
     pub fn spawn_script(script: &str, waker: Option<Waker>) -> std::io::Result<EngineHandle> {
+        Self::spawn_inner(script, None, waker)
+    }
+
+    /// An engine where `spec` says: a worker, or a `kappa-gui-server`
+    /// (`fetch`); a `KappaSwitchman` is an error (no processes in a
+    /// browser)
+    pub fn spawn_spec(spec: &EngineSpec, waker: Option<Waker>) -> std::io::Result<EngineHandle> {
+        match spec {
+            EngineSpec::InProcess => Self::spawn_with_waker(waker),
+            EngineSpec::Http { url } => {
+                let url = url.trim().trim_end_matches('/');
+                if !(url.starts_with("http://") || url.starts_with("https://")) {
+                    return Err(std::io::Error::other(format!("not an http(s) URL: {url:?}")));
+                }
+                let url = if url.ends_with("/api") { url.to_string() } else { format!("{url}/api") };
+                Self::spawn_inner(WORKER_SCRIPT, Some(url), waker)
+            }
+            EngineSpec::Agent { .. } => Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "a KappaSwitchman agent cannot be started in a browser",
+            )),
+        }
+    }
+
+    fn spawn_inner(script: &str, http: Option<String>, waker: Option<Waker>) -> std::io::Result<EngineHandle> {
+        let has_worker = http.is_none();
         let inner = Rc::new(Inner {
             script: script.to_string(),
+            http,
             waker,
             state: RefCell::new(State {
                 worker: None,
@@ -146,13 +181,24 @@ impl EngineHandle {
                 failed: None,
             }),
         });
-        start_worker(&inner)?;
+        if has_worker {
+            start_worker(&inner)?;
+        }
         Ok(EngineHandle { inner })
     }
 
     /// Send a request without waiting for its answer
     pub fn submit(&self, r: Request) -> Pending {
         let (reply, rx) = mpsc::channel();
+        if let Some(url) = &self.inner.http {
+            match serde_json::to_string(&r) {
+                Ok(body) => post_http(url.clone(), body, reply, self.inner.waker.clone()),
+                Err(e) => {
+                    let _ = reply.send(Err(ApiError::msg(format!("bad request: {e}"))));
+                }
+            }
+            return Pending { rx };
+        }
         let mut st = self.inner.state.borrow_mut();
         let id = st.next;
         st.next += 1;
@@ -181,6 +227,45 @@ impl EngineHandle {
         }
         Pending { rx }
     }
+}
+
+fn js_text(e: JsValue) -> String {
+    e.as_string().unwrap_or_else(|| format!("{e:?}"))
+}
+
+/// `POST url` with `body` (JSON), its text
+async fn fetch_post(url: &str, body: &str) -> Result<String, String> {
+    let opts = web_sys::RequestInit::new();
+    opts.set_method("POST");
+    opts.set_body(&JsValue::from_str(body));
+    let headers = web_sys::Headers::new().map_err(js_text)?;
+    headers.set("Content-Type", "application/json").map_err(js_text)?;
+    opts.set_headers(&headers);
+    let req = web_sys::Request::new_with_str_and_init(url, &opts).map_err(js_text)?;
+    let window = web_sys::window().ok_or("no window")?;
+    let resp = wasm_bindgen_futures::JsFuture::from(window.fetch_with_request(&req)).await.map_err(js_text)?;
+    let resp: web_sys::Response = resp.dyn_into().map_err(|_| "not a response")?;
+    if !resp.ok() {
+        return Err(format!("HTTP {} {}", resp.status(), resp.status_text()));
+    }
+    let text = wasm_bindgen_futures::JsFuture::from(resp.text().map_err(js_text)?).await.map_err(js_text)?;
+    text.as_string().ok_or_else(|| "not text".to_string())
+}
+
+/// A request to a `kappa-gui-server`: its answer to `reply`, then the
+/// waker
+fn post_http(url: String, body: String, reply: mpsc::Sender<ApiResult>, waker: Option<Waker>) {
+    wasm_bindgen_futures::spawn_local(async move {
+        let a = match fetch_post(&url, &body).await {
+            Ok(t) => serde_json::from_str::<ApiResult>(&t)
+                .unwrap_or_else(|e| Err(ApiError::msg(format!("{url}: bad answer: {e}")))),
+            Err(e) => Err(ApiError::msg(format!("{url}: {e}"))),
+        };
+        let _ = reply.send(a);
+        if let Some(w) = waker {
+            w();
+        }
+    });
 }
 
 fn start_worker(inner: &Rc<Inner>) -> std::io::Result<()> {

@@ -37,13 +37,15 @@ use std::rc::Rc;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod handle;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod remote;
 pub mod outputs;
 pub mod stories;
 pub mod views;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 #[cfg(not(target_arch = "wasm32"))]
-pub use handle::{EngineHandle, Pending, Waker};
+pub use handle::{Backend, EngineHandle, Pending, Waker};
 #[cfg(target_arch = "wasm32")]
 pub use web::{EngineHandle, Pending, Waker};
 
@@ -114,19 +116,52 @@ fn warnings_of(k: &mut views::Kasa) -> Vec<Diagnostic> {
         let (state, agents) = kasa::export_api::get_dead_agents(state)?;
         Ok((state, (rules, agents)))
     });
-    let mut out = Vec::new();
     match r {
-        Ok((rules, agents)) => {
-            for r in rules.iter().filter(|r| !r.rule_hidden) {
-                out.push(warning(format!("Dead rule {}", string_of_rule(r)), range_of_loc(&r.rule_position)));
-            }
-            for a in &agents {
-                for p in &a.agent_position {
-                    out.push(warning(format!("Dead agent {}", string_of_agent(a)), range_of_loc(p)));
-                }
-            }
+        Ok((rules, agents)) => dead_warnings(&rules, &agents),
+        Err(e) => e.messages.into_iter().map(|m| warning(m.text, None)).collect(),
+    }
+}
+
+/// The editor's warnings of KaSa's dead rules ("Dead rule ...", at each
+/// rule that is not hidden) and dead agents ("Dead agent ...", at each
+/// position of the agent)
+pub fn dead_warnings(
+    rules: &kappa_kasa::public_data::DeadRules,
+    agents: &kappa_kasa::public_data::DeadAgents,
+) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    for r in rules.iter().filter(|r| !r.rule_hidden) {
+        out.push(warning(format!("Dead rule {}", string_of_rule(r)), range_of_loc(&r.rule_position)));
+    }
+    for a in agents {
+        for p in &a.agent_position {
+            out.push(warning(format!("Dead agent {}", string_of_agent(a)), range_of_loc(p)));
         }
-        Err(e) => out.extend(e.messages.into_iter().map(|m| warning(m.text, None))),
+    }
+    out
+}
+
+/// The old UI's warnings of the non weakly reversible transitions
+/// (`tab_editor.ml`, `init_non_weakly_reversible_transitions`): one per
+/// rule that is not hidden, at the rule, "Rule ... may induce non weakly
+/// reversible events in the following context(s): a -> b ..."
+pub fn non_weakly_reversible_warnings(l: &kappa_kasa::public_data::SeparatingTransitions) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    for (rule, contexts) in l.iter().filter(|(r, _)| !r.rule_hidden) {
+        let (plural, skip, tab) = if contexts.len() <= 1 { ("", "", " ") } else { ("s", "\n", "\t") };
+        let name = if !rule.rule_label.is_empty() {
+            format!(" '{}'", rule.rule_label)
+        } else if !rule.rule_ast.is_empty() {
+            rule.rule_ast.clone()
+        } else {
+            rule.rule_id.to_string()
+        };
+        let list: Vec<String> = contexts.iter().map(|(a, b)| format!("{tab}{a} -> {b} ")).collect();
+        let text = format!(
+            "Rule {name} may induce non weakly reversible events in the following context{plural}:{skip}{}",
+            list.join(skip)
+        );
+        out.push(warning(text, range_of_loc(&rule.rule_position)));
     }
     out
 }
@@ -371,6 +406,10 @@ impl Engine {
                 Some(t) => Ok(Response::Text(t)),
                 None => Err(ApiError::msg(format!("story {file} not found"))),
             },
+            Request::NonWeaklyReversible => self
+                .kasa()?
+                .run(kasa::export_api::get_separating_transitions)
+                .map(|l| Response::Diagnostics(non_weakly_reversible_warnings(&l))),
             Request::Version => Ok(Response::Version(format!(
                 "kappa-gui-core {} (Kappa Simulator: {})",
                 env!("CARGO_PKG_VERSION"),

@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 kappa-gui-api.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 kappa-ds = { path = "../../crates/kappa-ds" }
 kappa-terms = { path = "../../crates/kappa-terms" }
@@ -25,18 +26,27 @@ kappa-trace = { path = "../../crates/kappa-trace" }
 
 # the browser build (step 15e, GUI.md §4): the engine in a Web Worker
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-serde.workspace = true
 wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
-web-sys = { version = "0.3", features = ["Worker", "WorkerOptions", "WorkerType", "MessageEvent", "ErrorEvent", "Event", "MessageChannel", "MessagePort", "DedicatedWorkerGlobalScope", "console"] }
+# (Window ... Response: a project whose engine is a kappa-gui-server, step 15f)
+web-sys = { version = "0.3", features = ["Worker", "WorkerOptions", "WorkerType", "MessageEvent", "ErrorEvent", "Event", "MessageChannel", "MessagePort", "DedicatedWorkerGlobalScope", "console", "Window", "Request", "RequestInit", "Headers", "Response"] }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 # tests/wasm.rs (the engine in wasm, under Node.js)
 wasm-bindgen-test = "0.3"
 
-# the KaStor CLI, for the stories test (tests/stories.rs)
+# the remote engines (step 15f, src/remote.rs): a kappa-gui-server over
+# HTTP (already in the tree through kappa-gui-app)
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ureq = "3"
+
+# the KaStor CLI, for the stories test (tests/stories.rs); the server, for
+# the remote engine test (tests/remote.rs)
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 kastor = { path = "../../crates/kastor" }
+kappa-gui-server = { path = "../server" }
+tiny_http = "0.12"
 
 [lints]
 workspace = true
