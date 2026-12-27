@@ -20,7 +20,7 @@ fn api_over_http() -> Result<(), String> {
     let server = tiny_http::Server::http("127.0.0.1:0").map_err(|e| e.to_string())?;
     let addr = server.server_addr().to_ip().ok_or("no ip address")?;
     let engine = kappa_gui_core::EngineHandle::spawn().map_err(|e| e.to_string())?;
-    std::thread::spawn(move || kappa_gui_server::serve(&server, &engine, None));
+    std::thread::spawn(move || kappa_gui_server::serve(&server, &engine));
     let load = serde_json::json!({"request": "LoadProject", "args": {"files": [
         {"name": "m.ka", "content": "%agent: A(x{u p})\n%init: 100 A()\n%obs: 'Ap' |A(x{p})|\n'p' A(x{u}) -> A(x{p}) @ 1\n"}]}});
     let r = post(&addr, &load.to_string())?;

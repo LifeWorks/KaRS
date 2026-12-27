@@ -11,6 +11,11 @@ serde_json.workspace = true
 kappa-ds = { path = "../../crates/kappa-ds" }
 kappa-terms = { path = "../../crates/kappa-terms" }
 kasim = { path = "../../crates/kasim" }
+kasa = { path = "../../crates/kasa" }
+kappa-kasa = { path = "../../crates/kappa-kasa" }
+kappa-params = { path = "../../crates/kappa-params" }
+kappa-sim = { path = "../../crates/kappa-sim" }
+kappa-grammar = { path = "../../crates/kappa-grammar" }
 kamoha = { path = "../../crates/kamoha" }
 ocaml-compat = { path = "../../crates/ocaml-compat" }
 

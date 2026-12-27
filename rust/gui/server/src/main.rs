@@ -1,12 +1,8 @@
-//! `kappa-gui-server [--port N] [--dist DIR]`: the GUI in a browser at
-//! http://127.0.0.1:N/ (default 8080; DIR: the front end built by trunk,
-//! default `frontend/dist` of the GUI workspace)
-
-use std::path::PathBuf;
+//! `kappa-gui-server [--port N]`: the GUI's engine API (`POST /api`, JSON
+//! requests of kappa-gui-api) at http://127.0.0.1:N/api (default 8080)
 
 fn main() {
     let mut port = 8080u16;
-    let mut dist = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../frontend/dist"));
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match (a.as_str(), args.next()) {
@@ -14,8 +10,7 @@ fn main() {
                 Ok(p) => port = p,
                 Err(e) => return eprintln!("kappa-gui-server: --port {p}: {e}"),
             },
-            ("--dist", Some(d)) => dist = PathBuf::from(d),
-            _ => return eprintln!("usage: kappa-gui-server [--port N] [--dist DIR]"),
+            _ => return eprintln!("usage: kappa-gui-server [--port N]"),
         }
     }
     let engine = match kappa_gui_core::EngineHandle::spawn() {
@@ -26,6 +21,6 @@ fn main() {
         Ok(s) => s,
         Err(e) => return eprintln!("kappa-gui-server: 127.0.0.1:{port}: {e}"),
     };
-    println!("kappa-gui-server: http://127.0.0.1:{port}/ (front end: {})", dist.display());
-    kappa_gui_server::serve(&server, &engine, Some(&dist));
+    println!("kappa-gui-server: http://127.0.0.1:{port}/api");
+    kappa_gui_server::serve(&server, &engine);
 }

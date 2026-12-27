@@ -3,15 +3,18 @@
 # dependencies, its lock file and its CI unchanged. The members reach the
 # engine crates of the main workspace by path.
 #
-# `cargo build` / `cargo test` here build the default members only: the
-# engine API (kappa-gui-api, kappa-gui-core) and the headless HTTP backend
-# (kappa-gui-server). The Leptos front end is built for wasm32 by trunk
-# (frontend/Trunk.toml); the Tauri shell needs the webkit2gtk-4.1 system
-# libraries (`cargo build -p kappa-gui-tauri`, after the front end).
+# - api:    kappa-gui-api, the requests and answers (serde only)
+# - core:   kappa-gui-core, the engine (KaMoHa catalog, KaSim agent facade,
+#           KaSa warnings) and its thread
+# - app:    kappa-gui-app, the egui/eframe desktop app (binary `kappa-gui`)
+# - server: kappa-gui-server, the engine API as JSON over HTTP
+#
+# On Linux the app opens its window through X11 or Wayland and renders
+# with wgpu (Vulkan, or GL; Mesa's lavapipe/llvmpipe without a GPU); the
+# development packages a Linux build needs are those of gui.yml.
 [workspace]
 resolver = "2"
-members = ["api", "core", "server", "frontend", "tauri"]
-default-members = ["api", "core", "server"]
+members = ["api", "core", "server", "app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -30,11 +33,11 @@ kappa-gui-api = { path = "api" }
 kappa-gui-core = { path = "core" }
 
 [profile.release]
-# the engine runs in the backend: as fast as the CLI (rust/Cargo.toml)
+# the engine runs in the app's process: as fast as the CLI (rust/Cargo.toml)
 lto = "fat"
 codegen-units = 1
 
-# the wasm front end: small
+# a future browser build of the app (GUI.md, step 15e): small
 [profile.wasm-release]
 inherits = "release"
 opt-level = "z"

@@ -1,0 +1,31 @@
+[package]
+name = "kappa-gui-app"
+description = "The Kappa GUI: an egui/eframe desktop app over kappa-gui-core (editor, simulation, plot, outputs)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "kappa-gui"
+path = "src/main.rs"
+
+[dependencies]
+kappa-gui-api.workspace = true
+kappa-gui-core.workspace = true
+eframe = "0.38"
+egui = "0.38"
+egui_plot = "0.39"
+rfd = "0.18"
+
+[dev-dependencies]
+# headless UI tests through the accessibility tree; `wgpu` + `snapshot`
+# render image snapshots (tests/snapshot.rs, KAPPA_GUI_SNAPSHOTS=1)
+egui_kittest = { version = "0.38", features = ["wgpu", "snapshot"] }
+# the KaSim CLI, for the plot test (already in the tree through
+# kappa-gui-core)
+kasim = { path = "../../crates/kasim" }
+kappa-ds = { path = "../../crates/kappa-ds" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

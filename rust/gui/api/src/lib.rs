@@ -1,13 +1,13 @@
-//! The messages between the GUI front end and the Kappa engine.
+//! The messages between the GUI and the Kappa engine.
 //!
-//! One request type, one response type, serialised as JSON. The same
-//! messages go through every transport: Tauri's `invoke` (the `kappa`
-//! command of kappa-gui-tauri), the HTTP backend (`POST /api`,
-//! kappa-gui-server), and, later, an in-browser engine compiled to wasm.
+//! One request type, one response type. The egui app (kappa-gui-app)
+//! sends them in process to the engine thread (`EngineHandle::submit`);
+//! the HTTP backend (`POST /api`, kappa-gui-server) takes and answers
+//! them as JSON (`EngineHandle::call_json`), and, later, an in-browser
+//! engine compiled to wasm.
 //! The engine side is kappa-gui-core (`Engine::handle`).
 //!
-//! This crate only depends on serde, so the Leptos front end (wasm32)
-//! uses the same types as the engine.
+//! This crate only depends on serde (it also builds for wasm32).
 
 use serde::{Deserialize, Serialize};
 
@@ -71,11 +71,28 @@ pub struct PlotLimit {
     pub points: Option<i64>,
 }
 
+/// The plot exports done by the engine (svg is drawn by the app from
+/// the plot it shows)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PlotFormat {
+    /// `Data.export_plot ~is_tsv:false`: the old UI's csv export, the
+    /// outputs zip's `data.csv`
+    Csv,
+    /// `Data.export_plot ~is_tsv:true`
+    Tsv,
+    /// `Data.string_of_plot` (`write_plot`: the series newest first), the
+    /// old UI's json export
+    Json,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "request", content = "args")]
 pub enum Request {
-    /// Replace the project with these files and parse + compile it. The
-    /// simulation of the previous project, if any, is deleted.
+    /// Replace the project with these files, parse and compile it, and run
+    /// KaSa's dead rule / dead agent analysis on it. A simulation, if any,
+    /// is kept and goes on with the model it was started with (the KaSim
+    /// agent's `SimulationLoad` replaces the parse state only); the new
+    /// model is simulated from the next `Start`.
     LoadProject { files: Vec<ProjectFile> },
     /// Start a simulation of the loaded project (it runs in the
     /// background until the pause condition holds, or the model ends)
@@ -91,6 +108,23 @@ pub enum Request {
     Plot(PlotLimit),
     /// The simulation log (`Simulation_detail_log_message`)
     Log,
+    /// Apply these effects to the paused simulation (the old UI's
+    /// "Simulation Perturbation" box, the agent's `SimulationIntervention`,
+    /// `Kappa_facade.perturbation`), e.g. `$ADD 10 A()` or
+    /// `$PRINT 'AB' > "ab.txt"`; answers what the effects printed
+    Intervention { text: String },
+    /// The whole plot as a file (`Simulation_detail_plot` then the old
+    /// UI's export)
+    ExportPlot { format: PlotFormat },
+    /// The names of the `$PRINT` files (`SimulationCatalogFileLine`)
+    FileCatalog,
+    /// The lines of one (`SimulationDetailFileLine`)
+    FileLines { name: String },
+    /// The outputs zip (`SimulationOutputsZip`, the old UI's "All outputs")
+    OutputsZip,
+    /// The stored trace (`SimulationTrace`, the old UI's "get trace"):
+    /// needs a simulation started with `store_trace`
+    Trace,
     Version,
 }
 
@@ -103,6 +137,20 @@ pub struct Progress {
     pub event_percentage: Option<i64>,
     pub tracked_events: Option<i64>,
     pub is_running: bool,
+    /// what the simulation produced so far (`simulation_info_output`)
+    #[serde(default)]
+    pub outputs: OutputCounts,
+}
+
+/// `Api_types_t.simulation_output`: how many plot lines, flux maps,
+/// `$PRINT` files, snapshots, bytes of log
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutputCounts {
+    pub plot: i64,
+    pub dins: i64,
+    pub files: i64,
+    pub snapshots: i64,
+    pub log: i64,
 }
 
 /// The plot: `legend[0]` is the time (`[T]`); each line of `series` has
@@ -119,8 +167,9 @@ pub struct Plot {
 pub struct ProjectStatus {
     /// parsed and compiled: a simulation can start
     pub ok: bool,
-    /// the syntax errors (all of them), or the compilation error;
-    /// then the compiler's warnings
+    /// the syntax errors (all of them), or the compilation error; for a
+    /// model that compiles, KaSa's warnings (`Dead rule ...`, `Dead agent
+    /// ...`, as the old UI's editor shows them)
     pub diagnostics: Vec<Diagnostic>,
     /// the observables (the plot legend without `[T]`)
     pub observables: Vec<String>,
@@ -138,6 +187,16 @@ pub enum Response {
     Progress(Progress),
     Plot(Plot),
     Log(String),
+    /// `Intervention`: what the effects printed
+    Intervention(String),
+    /// a text file: `ExportPlot`, `Trace`
+    Text(String),
+    /// `FileCatalog`
+    Files(Vec<String>),
+    /// `FileLines`
+    Lines(Vec<String>),
+    /// `OutputsZip`: the zip file (`simulation_outputs.zip`), base64
+    Zip { base64: String },
     Version(String),
 }
 
@@ -182,6 +241,15 @@ mod tests {
         assert_eq!(serde_json::to_string(&Request::Pause)?, r#"{"request":"Pause"}"#);
         let ok: ApiResult = Ok(Response::Started { seed: 3 });
         assert_eq!(serde_json::to_string(&ok)?, r#"{"Ok":{"response":"Started","value":{"seed":3}}}"#);
+        let r = Request::ExportPlot { format: PlotFormat::Tsv };
+        assert_eq!(serde_json::to_string(&r)?, r#"{"request":"ExportPlot","args":{"format":"Tsv"}}"#);
+        let r = Request::Intervention { text: "$ADD 1 A()".into() };
+        assert_eq!(serde_json::from_str::<Request>(&serde_json::to_string(&r)?)?, r);
+        // a progress without outputs (15a) still decodes
+        let p: Progress = serde_json::from_str(
+            r#"{"time":1.0,"time_percentage":null,"event":3,"event_percentage":null,"tracked_events":null,"is_running":false}"#,
+        )?;
+        assert_eq!(p.outputs, OutputCounts::default());
         Ok(())
     }
 }

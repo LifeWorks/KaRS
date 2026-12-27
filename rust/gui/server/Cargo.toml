@@ -1,6 +1,6 @@
 [package]
 name = "kappa-gui-server"
-description = "Headless backend of the GUI: the front end's files and the engine (POST /api) over HTTP, for browsers and the Playwright tests"
+description = "Headless backend of the GUI: the engine API (POST /api, JSON) over HTTP, for scripts and remote use"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

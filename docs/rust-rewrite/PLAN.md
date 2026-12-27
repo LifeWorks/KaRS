@@ -2003,47 +2003,54 @@ pass on PBS, job 374740; cross-target clippy `-D warnings` clean, job
 374788). Live gate green with the Phase 13 counts (374732, 374736-374739).
 TESTING.md §9; rust/README.md, "kappy".
 
-### Phase 15: GUI in Rust (Tauri 2 + Leptos)
+### Phase 15: GUI in Rust (egui)
 
-**Paused (user, 2026-12-26):** the user has not yet decided that Tauri is
-the right framework. Step 15a (67f02b070) stays committed as a prototype;
-step 15b was stopped and its partial work kept out of the tree (git stash
-"p15b partial"). No further GUI work until the framework is chosen.
+**Decision (user, 2026-12-26):** the GUI is built with egui/eframe. The
+Tauri 2 + Leptos prototype of step 15a (67f02b070) was replaced by an
+egui app in step 15a-egui; its UI-independent crates (`kappa-gui-api`,
+`kappa-gui-core`) and the HTTP backend were kept.
 The OCaml/js_of_ocaml web UI (`gui/`, `js/`, the JS workers) was out of
 scope for the rewrite. Replace it, without Electron:
-- Tauri 2 desktop app with a Leptos (WASM) front end; the simulation
-  runs in the Rust core (native in Tauri; optionally the same crates
-  compiled to WASM for a browser build).
-- Feature parity with the current UI, in steps: editor with syntax
+- an egui/eframe desktop app (wgpu renderer); the simulation runs in the
+  Rust core in the same process, on its own thread; later the same app
+  compiled to wasm for a browser (eframe's web runner, step 15e);
+- feature parity with the current UI, in steps: editor with syntax
   highlighting and errors, simulation with plots, contact and influence
   maps (KaSa), stories (KaStor), snapshots, the multi-project
-  workspace; then the KaMoHa/switchman protocol for remote engines.
-- Tests: Playwright (already used by the current UI) against both the
-  old and the new UI for the shared scenarios.
+  workspace; then the KaMoHa/switchman protocol for remote engines;
+- tests: headless UI tests (`egui_kittest`, driven through the
+  accessibility tree) for the old UI's Playwright scenarios, image
+  snapshots where the software renderer allows, and each engine request
+  checked against the CLI or agent output.
 
-Status: **step 15a done (15a, 67f02b070)**: design in
-[GUI.md](GUI.md). Feasibility on the cluster: crates.io and npm are
-reachable from the compute nodes, the wasm32 target installs, Tauri's
-Linux libraries (webkit2gtk-4.1, libsoup3) are missing on the hosts and
-come from an apptainer image (`--fakeroot`, Ubuntu 24.04, the apt list of
-CI); the engine crates do not compile for wasm32 yet (`ocaml-compat::sys`
-uses `libc` time/strerror, `mimalloc`), so the browser build uses a
-native HTTP backend until step 15e. `rust/gui/` is a separate cargo
-workspace (own lock file; the main build, CI and its 1.100.0 pin are
-unchanged): `kappa-gui-api` (serde messages), `kappa-gui-core` (engine
-over the KaMoHa catalog and the KaSim agent's facade, engine thread,
-JSON command layer), `kappa-gui-server` (HTTP), `kappa-gui-frontend`
-(Leptos 0.8, trunk), `kappa-gui-tauri` (Tauri 2.13). Slice: editor with
-highlighting, located syntax and compile errors, simulation
-start/pause/continue/stop with pause condition, plot period and seed,
-SVG plot with log axes; the plot equals the KaSim CLI's for the same seed
-(`rust/gui/core/tests/engine.rs`); Playwright (headless Chromium against
-the HTTP backend) passes the old UI's "editor" and "Simulation, plot"
-scenarios in their new form; the Tauri shell builds in the image; CI
-workflow `.github/workflows/gui.yml` (not run yet: nothing pushed). Next steps: GUI.md §5 (15b: plot
-options and exports, log, interventions, outputs, files, URL loading,
-KaSa warnings; 15c: KaSa maps, snapshots, DIN; 15d: stories, projects,
-preferences; 15e: engine in wasm; 15f: remote engines, packaging).
+Status: **step 15a-egui done (15a-egui, uncommitted)**: design in
+[GUI.md](GUI.md). `rust/gui/` is a separate cargo workspace (own lock
+file; the main build, CI and its 1.100.0 pin are unchanged):
+`kappa-gui-api` (messages), `kappa-gui-core` (engine over the KaMoHa
+catalog, the KaSim agent's facade and the KaSa agent's dead rules/agents;
+engine thread with a non-blocking `submit` for the app),
+`kappa-gui-app` (egui 0.38, egui_plot 0.39, wgpu; binary `kappa-gui`),
+`kappa-gui-server` (the same requests as JSON over HTTP, for scripts and
+remote use; it no longer serves a web front end). The Leptos front end,
+the Tauri shell, the npm/Playwright files and the apptainer image they
+needed are gone. Done: the 15a slice (editor with highlighting, located
+and underlined syntax and compile errors, click to jump; simulation
+start/pause/continue/stop, pause condition, plot period, seed; live plot
+with log axes and observables on/off, equal to the KaSim CLI's for the
+same seed) and most of 15b (KaSa warnings, simulation kept across edits,
+plot X axis and points/offset window, exports CSV/TSV/JSON == the old
+UI's and SVG, log tab, interventions while paused, `$PRINT` outputs,
+outputs zip == the KaSim agent's, trace, open/save of a model file).
+Tests: core 17 (engine 7, 15b features 10), app 12 unit + 8 headless UI
+tests (the old "editor", "Simulation, plot" and "outputs" scenarios and
+each new feature), 2 image snapshots (wgpu on Mesa lavapipe, compared on
+Linux), HTTP 1, the binary started under Xvfb; clippy `-D warnings`
+clean (final pass 375687). CI `.github/workflows/gui.yml`: Linux, macOS, Windows (not run
+yet: nothing pushed). Next steps: GUI.md §5 (15b rest: several files per
+project, PNG export, URLs; 15c: KaSa maps, snapshots, DIN; 15d: stories,
+projects, preferences; 15e: engine in wasm, blocked on
+`ocaml-compat::sys` libc time/strerror and `mimalloc`; 15f: remote
+engines, packaging).
 
 ### Phase 16: remove OCaml (ask first)
 When phases 11–15 are done and the user agrees: remove the OCaml sources,

@@ -228,7 +228,7 @@ Status (13, a2cbf9958).
 
 - `.github/workflows/rust.yml` runs on every push and pull request that
   touches `rust/` (or the workflow), except `rust/gui/` (its own workflow
-  `gui.yml`, see "GUI"; (15a, 67f02b070)): `cargo build --release --workspace`,
+  `gui.yml`, see "GUI"; (15a-egui, uncommitted)): `cargo build --release --workspace`,
   `cargo clippy --workspace --all-targets -- -D warnings` and
   `cargo test --release --workspace` with `KAPPA_ORACLE=none`, on Linux
   x86_64 (`ubuntu-latest`), Linux aarch64 (`ubuntu-24.04-arm`), macOS
@@ -541,20 +541,22 @@ also covers the interactive mode of `KaSim`.
 
 ## GUI
 
-Status (15a, 67f02b070): first slice. `rust/gui/` is a separate cargo
+Status (15a-egui, uncommitted): `rust/gui/` is a separate cargo
 workspace (not built by `cargo build` in `rust/`) with the replacement of
-the OCaml/js_of_ocaml UI: a Tauri 2 desktop app (`kappa-gui`) and a
-Leptos front end compiled to wasm32, on an engine API over the ported
-crates (`kappa-gui-core`: a KaMoHa project, the KaSim agent's
-simulation). The slice has the editor with highlighting and located
-errors, simulations with pause/continue, and the plot; the plot of a GUI
-simulation is the `KaSim` CLI's for the same seed (tested). A headless
-HTTP backend (`kappa-gui-server`) serves the same front end to a browser
-and to the Playwright tests. Design, feasibility, the parity checklist
-against the old UI and the build commands:
-[`docs/rust-rewrite/GUI.md`](../docs/rust-rewrite/GUI.md). CI:
-`.github/workflows/gui.yml` (Linux; the shell needs the webkit2gtk-4.1
-system libraries).
+the OCaml/js_of_ocaml UI: an egui/eframe desktop app (`kappa-gui
+[MODEL.ka]`, crate `kappa-gui-app`, wgpu renderer) on an engine API over
+the ported crates (`kappa-gui-core`: a KaMoHa project, the KaSim agent's
+simulation, the KaSa agent's dead rules and agents), run in the app's
+process on its own thread. It has the editor with highlighting and
+located errors and KaSa warnings, simulations with pause/continue and
+interventions, the plot (log axes, X axis, window, exports CSV/TSV/JSON/SVG),
+the log, the `$PRINT` outputs, the outputs zip and the trace; the plot of
+a GUI simulation is the `KaSim` CLI's for the same seed (tested, also
+through the UI). A headless HTTP backend (`kappa-gui-server`) answers the
+same requests as JSON (`POST /api`). Tests run the app headless
+(`egui_kittest`). Design, the parity checklist against the old UI and
+the build commands: [`docs/rust-rewrite/GUI.md`](../docs/rust-rewrite/GUI.md).
+CI: `.github/workflows/gui.yml` (Linux, macOS, Windows).
 
 ## Performance and memory
 

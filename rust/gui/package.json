@@ -1,7 +1,0 @@
-{
-  "private": true,
-  "description": "Playwright for the Rust GUI (playwright.config.ts, tests/playwright)",
-  "devDependencies": {
-    "@playwright/test": "1.66.1"
-  }
-}

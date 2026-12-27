@@ -1,12 +1,13 @@
 # The GUI (rust/gui, its own cargo workspace): Phase 15 of
 # docs/rust-rewrite/PLAN.md, design in docs/rust-rewrite/GUI.md.
 #
-# - backend: the engine API (kappa-gui-core: project errors, simulations,
-#   the plot checked against the KaSim CLI's for the same seed) and the
-#   HTTP backend (kappa-gui-server): build, clippy, tests;
-# - app: the Leptos front end (wasm32, trunk), the Tauri 2 shell (needs the
-#   webkit2gtk-4.1 system libraries), and the Playwright tests of the
-#   front end in headless Chromium against kappa-gui-server.
+# On Linux, Windows and macOS: build, clippy and the tests of
+# - kappa-gui-core: the engine (project errors, simulations, interventions,
+#   outputs; the plot checked against the KaSim CLI's for the same seed);
+# - kappa-gui-app: the egui/eframe app, headless (egui_kittest, driven
+#   through its accessibility tree); on Linux also its image snapshots
+#   (wgpu on Mesa's lavapipe) and the binary started under Xvfb;
+# - kappa-gui-server: the engine API over HTTP.
 name: gui
 
 on:
@@ -34,25 +35,55 @@ concurrency:
 env:
   # the gates' toolchain, as rust.yml
   RUST_TOOLCHAIN: "1.100.0"
-  TRUNK_VERSION: "0.22.3"
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   RUST_BACKTRACE: "1"
   # tests optimised, without the release profile's fat LTO (rust.yml)
   CARGO_PROFILE_RELEASE_LTO: "false"
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+  CARGO_PROFILE_RELEASE_DEBUG: "0"
 
 jobs:
-  backend:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
+  gui:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-24.04
+          - name: macos-aarch64
+            os: macos-15
+          - name: windows-x86_64
+            os: windows-latest
     defaults:
       run:
         shell: bash
         working-directory: rust/gui
     steps:
+      # the tests compare exports byte for byte with files of the
+      # repository: no CRLF conversion on Windows
+      - name: Keep LF line endings
+        working-directory: .
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.eol lf
+
       - name: Checkout
         uses: actions/checkout@v6
+
+      # eframe/winit (X11, Wayland, xkbcommon), the clipboard; lavapipe
+      # (software Vulkan) for the image snapshots; Xvfb for the smoke test
+      - name: Linux system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxkbcommon-dev libxkbcommon-x11-0 \
+            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libwayland-dev \
+            mesa-vulkan-drivers libvulkan1 libegl1 xvfb x11-apps
 
       - name: Rust toolchain
         run: |
@@ -66,98 +97,41 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             rust/gui/target
-          key: gui-backend-${{ hashFiles('rust/gui/Cargo.lock') }}-${{ github.sha }}
+          key: gui-${{ matrix.name }}-${{ hashFiles('rust/gui/Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
-            gui-backend-${{ hashFiles('rust/gui/Cargo.lock') }}-
-            gui-backend-
+            gui-${{ matrix.name }}-${{ hashFiles('rust/gui/Cargo.lock') }}-
+            gui-${{ matrix.name }}-
 
-      # the default members: kappa-gui-api, kappa-gui-core, kappa-gui-server
       - name: Build
         run: cargo build --release --locked
 
       - name: Clippy
         run: cargo clippy --all-targets --locked -- -D warnings
 
+      # the image snapshots are made with lavapipe: compared on Linux only
       - name: Tests
-        run: cargo test --release --locked
-
-  app:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
-        working-directory: rust/gui
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Tauri system libraries
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev libsoup-3.0-dev libgtk-3-dev librsvg2-dev \
-            libayatana-appindicator3-dev libxdo-dev libssl-dev
+          if [ "$RUNNER_OS" = Linux ]; then export KAPPA_GUI_SNAPSHOTS=1; fi
+          cargo test --release --locked
 
-      - name: Rust toolchain
-        run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component clippy --target wasm32-unknown-unknown
-          rustup default "$RUST_TOOLCHAIN"
-
-      - name: trunk
-        run: |
-          mkdir -p "$HOME/.local/bin"
-          curl -sSfL "https://github.com/trunk-rs/trunk/releases/download/v${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz" \
-            | tar -xzf - -C "$HOME/.local/bin" trunk
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - name: Cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cache/trunk
-            rust/gui/target
-          key: gui-app-${{ hashFiles('rust/gui/Cargo.lock') }}-${{ github.sha }}
-          restore-keys: |
-            gui-app-${{ hashFiles('rust/gui/Cargo.lock') }}-
-            gui-app-
-
-      - name: Front end unit tests (native)
-        run: cargo test --locked -p kappa-gui-frontend
-
-      - name: Front end (trunk, wasm32)
-        working-directory: rust/gui/frontend
-        run: trunk build --release --locked
-
-      - name: Front end clippy (wasm32)
-        run: cargo clippy --locked -p kappa-gui-frontend --target wasm32-unknown-unknown -- -D warnings
-
-      # embeds frontend/dist
-      - name: Tauri shell
-        run: |
-          cargo build --locked -p kappa-gui-tauri
-          cargo clippy --locked -p kappa-gui-tauri -- -D warnings
-
-      - name: HTTP backend
-        run: cargo build --release --locked -p kappa-gui-server
-
-      - name: Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: lts/*
-
-      - name: Playwright
-        run: |
-          npm install --no-audit --no-fund
-          npx playwright install --with-deps chromium
-          npx playwright test
-
-      - name: Playwright traces
-        if: failure()
+      - name: Snapshot differences
+        if: failure() && runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-test-results
-          path: rust/gui/test-results/
+          name: gui-snapshot-diffs
+          path: |
+            rust/gui/app/tests/snapshots/*.diff.png
+            rust/gui/app/tests/snapshots/*.new.png
+          if-no-files-found: ignore
           retention-days: 7
+
+      # the app itself: a window on Xvfb, abc.ka loaded, still running
+      # after 15 s (timeout's 124)
+      - name: Smoke test (Xvfb)
+        if: runner.os == 'Linux'
+        run: |
+          set +e
+          xvfb-run -a -s "-screen 0 1400x900x24" timeout 15 target/release/kappa-gui core/tests/models/abc.ka
+          st=$?
+          echo "kappa-gui exit $st"
+          [ "$st" -eq 124 ]

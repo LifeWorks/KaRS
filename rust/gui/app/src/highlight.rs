@@ -1,7 +1,7 @@
 //! Syntax highlighting of Kappa text: a small tokenizer (not the parser:
-//! it must never fail, and be cheap enough to run on every key stroke)
-//! that splits the text into classed spans. The classes are the CSS
-//! classes of style.css (`tok-*`).
+//! it must never fail, and be cheap enough to run on every frame of the
+//! editor) that splits the text into classed spans; `editor.rs` colours
+//! them (`Tok::color`).
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tok {
@@ -23,18 +23,22 @@ pub enum Tok {
 }
 
 impl Tok {
-    pub fn class(self) -> &'static str {
-        match self {
-            Tok::Text => "tok-text",
-            Tok::Comment => "tok-comment",
-            Tok::Directive => "tok-directive",
-            Tok::Str => "tok-string",
-            Tok::Number => "tok-number",
-            Tok::Primitive => "tok-primitive",
-            Tok::Agent => "tok-agent",
-            Tok::Operator => "tok-operator",
-            Tok::Keyword => "tok-keyword",
-        }
+    /// The colour of the class (`None`: the theme's text colour), for a
+    /// dark or a light background
+    pub fn color(self, dark: bool) -> Option<egui::Color32> {
+        use egui::Color32 as C;
+        let (d, l) = match self {
+            Tok::Text => return None,
+            Tok::Comment => (C::from_rgb(0x8a, 0x93, 0x9b), C::from_rgb(0x6a, 0x73, 0x7d)),
+            Tok::Directive => (C::from_rgb(0xc6, 0x78, 0xdd), C::from_rgb(0x8a, 0x2b, 0xb0)),
+            Tok::Str => (C::from_rgb(0x98, 0xc3, 0x79), C::from_rgb(0x2b, 0x7a, 0x0b)),
+            Tok::Number => (C::from_rgb(0xd1, 0x9a, 0x66), C::from_rgb(0xa0, 0x52, 0x00)),
+            Tok::Primitive => (C::from_rgb(0x56, 0xb6, 0xc2), C::from_rgb(0x00, 0x7a, 0x87)),
+            Tok::Agent => (C::from_rgb(0x61, 0xaf, 0xef), C::from_rgb(0x1a, 0x5f, 0xb4)),
+            Tok::Operator => (C::from_rgb(0xe0, 0x6c, 0x75), C::from_rgb(0xb3, 0x1d, 0x28)),
+            Tok::Keyword => (C::from_rgb(0xe5, 0xc0, 0x7b), C::from_rgb(0x8f, 0x5d, 0x00)),
+        };
+        Some(if dark { d } else { l })
     }
 }
 
@@ -188,7 +192,7 @@ mod tests {
     #[test]
     fn classes() {
         let t = tokenize("%agent: A(x{u p}) // sig\n'r' A(x[.]) -> A(x[1]) @ 1.0E-4\n%obs: 'T' [T] + 2");
-        let has = |tok: Tok, s: &str| t.iter().any(|x| *x == (tok, s));
+        let has = |tok: Tok, s: &str| t.contains(&(tok, s));
         assert!(has(Tok::Directive, "%agent:"));
         assert!(has(Tok::Agent, "A"));
         assert!(has(Tok::Comment, "// sig"));

@@ -4,28 +4,38 @@
 //! agents' code, as the old UI's agents did:
 //! - the project is a KaMoHa catalog (`kamoha::kfiles::Catalog`): its
 //!   parse gives every syntax error of every file, with its location;
-//! - the simulation is the KaSim agent's `Kappa_facade`
+//! - the model and its simulation are the KaSim agent's `Kappa_facade`
 //!   (`kasim::agent::facade::Facade`): compile, start with a seed and a
-//!   pause condition, run by CPU-time slices, pause, continue, plot.
+//!   pause condition, run by CPU-time slices, pause, continue,
+//!   interventions, plot, outputs; the project and the simulation are
+//!   held as the agent holds them (`parse_state` and `simulation`, two
+//!   references to facades), so an edit does not touch a running
+//!   simulation;
+//! - the editor's warnings are the KaSa agent's dead rules and dead agents
+//!   (`kasa::export_api`), worded as the old UI's editor words them.
 //!
 //! The engine is single-threaded (the port keeps OCaml's `Rc` sharing and
 //! thread-local state): [`EngineHandle`] runs one on its own thread and
-//! is what the Tauri shell and the HTTP backend share between requests.
+//! is what the egui app (in process, without waiting: `EngineHandle::submit`)
+//! and the HTTP backend share between requests.
 //! While a simulation runs, that thread runs it slice by slice between
 //! requests, as the agent's event loop does.
 
 use kamoha::kfiles::{Catalog, Parsed, ParserEnv};
 use kappa_gui_api::{
-    ApiError, ApiResult, Diagnostic, Plot, PlotLimit, Progress, ProjectFile, ProjectStatus, Range, Request, Response,
-    Severity, SimulationParameter,
+    ApiError, ApiResult, Diagnostic, OutputCounts, Plot, PlotFormat, PlotLimit, Progress, ProjectFile, ProjectStatus,
+    Range, Request, Response, Severity, SimulationParameter,
 };
 use kasim::agent::facade::{Facade, RunTask};
 use kasim::agent::proto::{Message, SimParam};
 use kasim::outputs::Colors;
 use kappa_terms::pattern::SharingLevel;
+use std::cell::RefCell;
+use std::rc::Rc;
 
 mod handle;
-pub use handle::EngineHandle;
+pub mod outputs;
+pub use handle::{EngineHandle, Pending, Waker};
 
 /// The stack of the engine thread: the CLI's (`KaSim` runs on a 1 GiB
 /// stack: OCaml recursion on big mixtures is deep)
@@ -44,6 +54,10 @@ fn error(text: String, range: Option<Range>) -> Diagnostic {
     Diagnostic { severity: Severity::Error, text, range }
 }
 
+fn warning(text: String, range: Option<Range>) -> Diagnostic {
+    Diagnostic { severity: Severity::Warning, text, range }
+}
+
 fn of_messages(l: Vec<Message>) -> Vec<Diagnostic> {
     l.into_iter().map(|m| error(m.text, m.range.as_ref().and_then(range_of_loc))).collect()
 }
@@ -52,17 +66,88 @@ fn api_error(l: Vec<Message>) -> ApiError {
     ApiError { messages: of_messages(l) }
 }
 
+/// The old UI's `Html_utility.string_of_rule`
+fn string_of_rule(r: &kappa_kasa::public_data::Rule) -> String {
+    if !r.rule_label.is_empty() {
+        format!(" '{}'", r.rule_label)
+    } else if !r.rule_ast.is_empty() {
+        r.rule_ast.clone()
+    } else {
+        r.rule_id.to_string()
+    }
+}
+
+/// The old UI's `Html_utility.string_of_agent`
+fn string_of_agent(a: &kappa_kasa::public_data::AgentKind) -> String {
+    if !a.agent_ast.is_empty() {
+        a.agent_ast.clone()
+    } else {
+        a.agent_id.to_string()
+    }
+}
+
+fn kasa_fatal(f: kasa::Fatal) -> String {
+    match f {
+        kasa::Fatal::Exn(e) => e.to_printexc(),
+        kasa::Fatal::Text(t) => t,
+        kasa::Fatal::Exit(n) => format!("Stdlib.Exit({n})"),
+        kasa::Fatal::Diverges => "Diverges".into(),
+    }
+}
+
+/// The KaSa warnings of the old UI's editor (`tab_editor.ml`,
+/// `init_dead_rules` and `init_dead_agents`, both on by default): the KaSa
+/// agent's `INIT` with the parsed project, then `DEAD_RULES` (a warning
+/// "Dead rule ..." per rule that is not hidden, at the rule) and
+/// `DEAD_AGENTS` (a warning "Dead agent ..." per position of the agent).
+/// An analysis that fails is one warning with its message.
+pub fn kasa_warnings(compil: kappa_grammar::ast::ParsingCompil) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    // an OCaml exception raised inside an analysis is a `Raised` panic
+    let analyse = move || {
+        let state = kasa::export_to::init_server(compil)?;
+        let (state, rules) = kasa::export_api::get_dead_rules(state)?;
+        let (state, agents) = kasa::export_api::get_dead_agents(state)?;
+        Ok::<_, kasa::Fatal>((state, rules, agents))
+    };
+    match kappa_params::exception::catch(analyse) {
+        Ok(Ok((state, rules, agents))) => {
+            if !kappa_params::exception_without_parameter::is_empty_exceptions_caught_and_uncaught(&state.errors) {
+                // the agent answers ERROR with its error log
+                let log = kappa_params::exception_without_parameter::to_json(&state.errors).to_compact_string();
+                out.push(warning(format!("KaSa: static analysis failed: {log}"), None));
+                return out;
+            }
+            for r in rules.iter().filter(|r| !r.rule_hidden) {
+                out.push(warning(format!("Dead rule {}", string_of_rule(r)), range_of_loc(&r.rule_position)));
+            }
+            for a in &agents {
+                for p in &a.agent_position {
+                    out.push(warning(format!("Dead agent {}", string_of_agent(a)), range_of_loc(p)));
+                }
+            }
+        }
+        Ok(Err(f)) => out.push(warning(format!("KaSa: static analysis failed: {}", kasa_fatal(f)), None)),
+        Err(e) => out.push(warning(format!("KaSa: static analysis failed: {}", e.to_printexc()), None)),
+    }
+    out
+}
+
+type Shared = Rc<RefCell<Facade>>;
+
 /// One project and its simulation
 pub struct Engine {
     catalog: Catalog,
     /// the parser's `Parsing.env`, kept from one parse to the next as in
     /// the KaMoHa process
     parser_env: ParserEnv,
-    /// the compiled model, or why there is none (`None`: no project)
-    model: Option<Result<Facade, Vec<Message>>>,
-    /// the parameters of the simulation, if one was started (with the seed
-    /// used)
-    simulation: Option<SimulationParameter>,
+    /// the compiled project, or why there is none (`None`: no project):
+    /// the agent's `parse_state`
+    model: Option<Result<Shared, Vec<Message>>>,
+    /// the simulation, if one was started (its parameters with the seed
+    /// used, and its facade: the project's when it was started, which an
+    /// edit does not change): the agent's `simulation`
+    simulation: Option<(SimulationParameter, Shared)>,
     /// the running simulation's thread, paused between two slices
     task: Option<RunTask>,
     /// the global `Random` state and colour store of the KaSim agent
@@ -99,11 +184,11 @@ impl Engine {
     /// Run the running simulation for one slice (0.1 s of CPU time, the
     /// agent's `min_run_duration`); `false` once it paused or ended
     pub fn step(&mut self) -> bool {
-        let (Some(task), Some(Ok(f))) = (&mut self.task, &mut self.model) else {
+        let (Some(task), Some((_, f))) = (&mut self.task, &self.simulation) else {
             self.task = None;
             return false;
         };
-        if f.resume(task) {
+        if f.borrow_mut().resume(task) {
             true
         } else {
             self.task = None;
@@ -130,7 +215,7 @@ impl Engine {
                 Ok(Response::Done)
             }
             Request::Pause => {
-                self.facade()?.pause();
+                self.simulated()?.borrow_mut().pause();
                 self.task = None;
                 Ok(Response::Done)
             }
@@ -141,8 +226,47 @@ impl Engine {
             Request::Progress => self.progress().map(Response::Progress),
             Request::Plot(l) => self.plot(l).map(Response::Plot),
             Request::Log => {
+                let f = self.detail()?;
+                let f = f.borrow();
+                Ok(Response::Log(ocaml_compat::ostr::of_bytes(&f.sink.log.bytes)))
+            }
+            Request::Intervention { text } => self.intervention(&text).map(Response::Intervention),
+            Request::ExportPlot { format } => {
+                let f = self.detail()?;
+                let f = f.borrow();
+                let (legend, series) = (&f.sink.legend, &f.sink.series);
+                Ok(Response::Text(match format {
+                    PlotFormat::Csv => ocaml_compat::ostr::of_bytes(&outputs::export_plot(legend, series, false)),
+                    PlotFormat::Tsv => ocaml_compat::ostr::of_bytes(&outputs::export_plot(legend, series, true)),
+                    PlotFormat::Json => outputs::write_plot(legend, series),
+                }))
+            }
+            Request::FileCatalog => {
+                let f = self.detail()?;
+                let f = f.borrow();
+                Ok(Response::Files(f.sink.files.keys().cloned().collect()))
+            }
+            Request::FileLines { name } => {
+                let f = self.detail()?;
+                let f = f.borrow();
+                match f.sink.files.get(&name) {
+                    Some(l) => Ok(Response::Lines(l.clone())),
+                    None => Err(ApiError::msg(format!("id {name} not found"))),
+                }
+            }
+            Request::OutputsZip => {
+                let f = self.detail()?;
+                let f = f.borrow();
+                let z = outputs::outputs_zip(&f, &mut self.colors).map_err(ApiError::msg)?;
+                Ok(Response::Zip { base64: kasim::agent::zip::base64(&z) })
+            }
+            Request::Trace => {
                 let f = self.simulated()?;
-                Ok(Response::Log(String::from_utf8_lossy(&f.sink.log.bytes).into_owned()))
+                let f = f.borrow();
+                match f.raw_trace() {
+                    Ok(s) => Ok(Response::Text(s)),
+                    Err(e) => Err(api_error(vec![kasim::agent::facade::catch_error(&e)])),
+                }
             }
             Request::Version => Ok(Response::Version(format!(
                 "kappa-gui-core {} (Kappa Simulator: {})",
@@ -154,9 +278,9 @@ impl Engine {
 
     /// `LoadProject`: KaMoHa's `project_parse`, then the agent's
     /// `simulation_load` (`Kappa_facade.parse`, with the old UI's
-    /// `Compatible_patterns` sharing and no variable overwrite)
+    /// `Compatible_patterns` sharing and no variable overwrite) and KaSa's
+    /// dead rules and agents. The simulation, if any, is kept.
     pub fn load(&mut self, files: Vec<ProjectFile>) -> ProjectStatus {
-        self.stop();
         self.model = None;
         self.catalog = Catalog::create();
         let mut diagnostics = Vec::new();
@@ -185,8 +309,8 @@ impl Engine {
         match Facade::parse(SharingLevel::CompatiblePatterns, (*ast).clone(), &[]) {
             Ok(f) => {
                 let observables = f.sink.legend.iter().skip(1).cloned().collect();
-                self.model = Some(Ok(f));
-                ProjectStatus { ok: true, diagnostics: Vec::new(), observables }
+                self.model = Some(Ok(Rc::new(RefCell::new(f))));
+                ProjectStatus { ok: true, diagnostics: kasa_warnings((*ast).clone()), observables }
             }
             Err(l) => {
                 let diagnostics = of_messages(l.clone());
@@ -196,21 +320,19 @@ impl Engine {
         }
     }
 
-    fn facade(&mut self) -> Result<&mut Facade, ApiError> {
-        match &mut self.model {
-            None => Err(ApiError::msg("No project loaded")),
-            Some(Err(l)) if l.is_empty() => Err(ApiError::msg("The project has errors")),
-            Some(Err(l)) => Err(api_error(l.clone())),
-            Some(Ok(f)) => Ok(f),
+    /// The facade of the started simulation (`bind` of the agent)
+    fn simulated(&self) -> Result<Shared, ApiError> {
+        match &self.simulation {
+            Some((_, f)) => Ok(f.clone()),
+            None => Err(ApiError::msg("No simulation available")),
         }
     }
 
-    /// The facade of the started simulation (`bind` of the agent)
-    fn simulated(&mut self) -> Result<&mut Facade, ApiError> {
-        if self.simulation.is_none() {
-            return Err(ApiError::msg("No simulation available"));
-        }
-        self.facade()
+    /// The agent's `detail_projection`: the simulation, if it has no error
+    fn detail(&self) -> Result<Shared, ApiError> {
+        let f = self.simulated()?;
+        f.borrow().outputs().map_err(api_error)?;
+        Ok(f)
     }
 
     /// `simulation_start`: the seed
@@ -224,17 +346,16 @@ impl Engine {
             seed: p.seed,
             store_trace: p.store_trace,
         };
-        let colors = &mut self.colors;
-        let f = match &mut self.model {
-            None => return Err(ApiError::msg("No project loaded")),
+        let f = match &self.model {
+            None => return Err(ApiError::msg("Cannot start simulation: Parse not done")),
             Some(Err(l)) if l.is_empty() => return Err(ApiError::msg("The project has errors")),
             Some(Err(l)) => return Err(api_error(l.clone())),
-            Some(Ok(f)) => f,
+            Some(Ok(f)) => f.clone(),
         };
-        let (r, task) = f.start(&sp, colors);
-        let seed = r.map_err(api_error)?;
+        let (r, task) = f.borrow_mut().start(&sp, &mut self.colors);
         self.task = task;
-        self.simulation = Some(SimulationParameter { seed: Some(seed), ..p });
+        let seed = r.map_err(api_error)?;
+        self.simulation = Some((SimulationParameter { seed: Some(seed), ..p }, f));
         Ok(seed)
     }
 
@@ -243,30 +364,39 @@ impl Engine {
             return Ok(());
         }
         let f = self.simulated()?;
-        let (r, task) = f.continue_(pause_condition);
+        let (r, task) = f.borrow_mut().continue_(pause_condition);
         r.map_err(api_error)?;
         self.task = task;
         Ok(())
     }
 
+    /// `simulation_intervention` (refused while the simulation runs, as
+    /// `Kappa_facade.perturbation` refuses it: "process not paused")
+    fn intervention(&mut self, text: &str) -> Result<String, ApiError> {
+        let f = self.simulated()?;
+        let r = f.borrow_mut().perturbation(text);
+        r.map_err(api_error)
+    }
+
     /// `simulation_delete`: the simulation is finalised and dropped
     fn stop(&mut self) {
         self.task = None;
-        if self.simulation.take().is_some() {
-            if let Some(Ok(f)) = &mut self.model {
-                f.pause();
-                let _ = f.stop();
-            }
+        if let Some((_, f)) = self.simulation.take() {
+            let mut f = f.borrow_mut();
+            f.pause();
+            let _ = f.stop();
         }
     }
 
-    fn progress(&mut self) -> Result<Progress, ApiError> {
+    fn progress(&self) -> Result<Progress, ApiError> {
         let running = self.task.is_some();
         let f = self.simulated()?;
+        let f = f.borrow();
         let json = f.progress().map_err(api_error)?;
         let v: serde_json::Value =
             serde_json::from_str(&json).map_err(|e| ApiError::msg(format!("bad progress {json}: {e}")))?;
         let int = |k: &str| v.get(k).and_then(serde_json::Value::as_i64);
+        let s = &f.sink;
         Ok(Progress {
             time: v.get("simulation_progress_time").and_then(serde_json::Value::as_f64).unwrap_or(f64::NAN),
             time_percentage: int("simulation_progress_time_percentage"),
@@ -274,13 +404,20 @@ impl Engine {
             event_percentage: int("simulation_progress_event_percentage"),
             tracked_events: int("simulation_progress_tracked_events"),
             is_running: running,
+            outputs: OutputCounts {
+                plot: s.series.len() as i64,
+                dins: s.dins.len() as i64,
+                files: s.files.len() as i64,
+                snapshots: s.snapshots.len() as i64,
+                log: s.log.bytes.len() as i64,
+            },
         })
     }
 
     /// `Simulation_detail_plot` with the agent's clamping of the limit
-    fn plot(&mut self, l: PlotLimit) -> Result<Plot, ApiError> {
-        let f = self.simulated()?;
-        f.outputs().map_err(api_error)?;
+    fn plot(&self, l: PlotLimit) -> Result<Plot, ApiError> {
+        let f = self.detail()?;
+        let f = f.borrow();
         let s = &f.sink.series;
         let size = s.len() as i64;
         let (start, len) = match (l.offset, l.points) {

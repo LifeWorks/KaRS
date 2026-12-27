@@ -1,8 +1,0 @@
-# `trunk build --release` (from rust/gui/frontend): dist/ is what the Tauri
-# shell embeds (tauri/tauri.conf.json frontendDist) and what
-# kappa-gui-server serves
-[build]
-target = "index.html"
-dist = "dist"
-filehash = false
-
