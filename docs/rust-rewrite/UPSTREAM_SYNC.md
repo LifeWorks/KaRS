@@ -459,7 +459,7 @@ Findings for later steps:
   (probe 376090). The new upstream corpus only changed which trace gets
   mutated.
 
-## Phase 17c grammar, AST and compiler (17c, uncommitted)
+## Phase 17c grammar, AST and compiler (17c, 856303c8f)
 
 Ported from upstream `9eab3046a` into the Rust crates (worktree
 runs/17/sync, branch `sync-upstream`):
