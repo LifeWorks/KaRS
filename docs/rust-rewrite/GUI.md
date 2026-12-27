@@ -13,7 +13,7 @@ and 15c (contact map, influence map with the old UI's navigation,
 constraints, polymers, snapshots, flux maps), each view's data checked
 against the KaSa/KaSim CLI or the KaSa agent (§6, §10).
 
-Step **15d-egui (15d-egui, uncommitted)**: stories (KaStor in process on the
+Step **15d-egui (15d-egui, 999c13108)**: stories (KaStor in process on the
 stored trace: causal, weak, strong; list, layered graph, log, KaStor's
 .dot/.json files, equal to the KaStor CLI's), several projects with
 their own files and engines, a workspace file kept across restarts,
@@ -166,7 +166,7 @@ choice, colours, SVG export), `main.rs` (`kappa-gui [MODEL.ka]`).
   `$SNAPSHOT ...`, `$UPDATE 'k' 1`) applied while paused; what it printed
   is shown, errors go to the message list.
 
-- **Projects** (15d-egui, uncommitted): a bar under the menu (the old projects
+- **Projects** (15d-egui, 999c13108): a bar under the menu (the old projects
   panel): one button per project, "New project"; menu Project: New
   project, Rename project…, Close project, Preferences…. Each project
   has its own files, parameters, results and engine (`EngineHandle`):
@@ -179,12 +179,12 @@ choice, colours, SVG export), `main.rs` (`kappa-gui [MODEL.ka]`).
   when it changes (at most once a second) and on exit, and opened at
   start (a model given on the command line opens in a new project). A
   file that does not parse is kept as `workspace.json.bad`.
-- **Preferences** (15d-egui, uncommitted): zoom (the old font size) and theme;
+- **Preferences** (15d-egui, 999c13108): zoom (the old font size) and theme;
   defaults of new projects (pause condition, plot period, seed, store
   trace, KaSa accuracies, stories' levels; "Apply to this project");
   the editor's KaSa warnings: dead rules, dead agents (the old UI's
   "show dead rules/agents").
-- **Stories** (15d-egui, uncommitted): tab Stories (the old tab_stories):
+- **Stories** (15d-egui, 999c13108): tab Stories (the old tab_stories):
   levels Causal/Weakly/Strongly (Weakly by default), Launch (needs a
   simulation started with "Store trace"; the trace so far), progress,
   the list ("WEAK 3 (12 hits)"), the hits of the story chosen (ids,
@@ -236,12 +236,12 @@ Playwright tests (`tests/playwright/procedure.spec.ts`).
 | contact map (KaSa), accuracy | subtab_contact_map | 15c | done (15c-egui, 21180c4f4): canvas graph (agents, sites by kind and states, bonds; deterministic circular layout; pan/zoom), Low/High; DOT export == KaSa's `contact.dot`, SVG export |
 | influence map, navigation | subtab_influences | 15c | done (15c-egui, 21180c4f4): canvas graph (rules, variables, activation/inhibition arcs), Low/Medium/High, "Around a node" with node choice, Previous/Next/First node, radius, fwd/bwd (== the KaSa agent's `INFLUENCE_MAP`); a click shows the rule in the editor; DOT export == KaSa's `influence.dot`, SVG export |
 | constraints, polymers | subtabs | 15c | done (15c-egui, 21180c4f4): text panels with the old UI's texts; polymers == KaSa's "Potential polymerization" |
-| stories (KaStor: causal, weak, strong; list, graph) | tab_stories | 15d | done (15d-egui, uncommitted): KaStor in process on the stored trace, levels, progress, list with counts, hits, log, layered graph; .dot/.json == the KaStor CLI's files, SVG |
-| projects (several, switch) | panel_projects | 15d | done (15d-egui, uncommitted): create, switch, rename, close; own files, parameters, results and engine each; the workspace saved and reopened across restarts |
-| preferences (pattern sharing, ...) | panel_preferences | 15d | done (15d-egui, uncommitted): zoom, theme, defaults of new projects (pause, plot period, seed, store trace, accuracies, story levels), dead rules/agents shown; saved with the workspace. Not done: the old "non weakly reversible" KaSa option and pattern sharing (no setting in the ported KaSim agent) |
-| layered layout of big contact/influence maps | (Cytoscape/d3 in the old UI) | 15d | done (15d-egui, uncommitted): beyond 15 nodes, a deterministic layered layout (cycle breaking, longest-path layers, barycentre sweeps) |
-| influence map filter | subtab_influences | 15d | done (15d-egui, uncommitted): Rules, Variables, Activations, Inhibitions shown (the map drawn and its SVG; the DOT export stays KaSa's whole map) |
-| flux map as a chord diagram | flux.js | 15d | done (15d-egui, uncommitted): the old d3 chord (rules checked, all but the first; self influence; correction none/hits/time; Toggle rules); the table stays (Table) |
+| stories (KaStor: causal, weak, strong; list, graph) | tab_stories | 15d | done (15d-egui, 999c13108): KaStor in process on the stored trace, levels, progress, list with counts, hits, log, layered graph; .dot/.json == the KaStor CLI's files, SVG |
+| projects (several, switch) | panel_projects | 15d | done (15d-egui, 999c13108): create, switch, rename, close; own files, parameters, results and engine each; the workspace saved and reopened across restarts |
+| preferences (pattern sharing, ...) | panel_preferences | 15d | done (15d-egui, 999c13108): zoom, theme, defaults of new projects (pause, plot period, seed, store trace, accuracies, story levels), dead rules/agents shown; saved with the workspace. Not done: the old "non weakly reversible" KaSa option and pattern sharing (no setting in the ported KaSim agent) |
+| layered layout of big contact/influence maps | (Cytoscape/d3 in the old UI) | 15d | done (15d-egui, 999c13108): beyond 15 nodes, a deterministic layered layout (cycle breaking, longest-path layers, barycentre sweeps) |
+| influence map filter | subtab_influences | 15d | done (15d-egui, 999c13108): Rules, Variables, Activations, Inhibitions shown (the map drawn and its SVG; the DOT export stays KaSa's whole map) |
+| flux map as a chord diagram | flux.js | 15d | done (15d-egui, 999c13108): the old d3 chord (rules checked, all but the first; self influence; correction none/hits/time; Toggle rules); the table stays (Table) |
 | in-browser engine (wasm) | web workers | 15e | blocked on `ocaml-compat::sys` and `mimalloc` (§2, §4) |
 | remote engines (KaMoHa/switchman protocol) | runtime_processes | 15f | |
 | desktop packaging (deb/AppImage/dmg/msi), CI release | Electron | 15f | |
@@ -316,7 +316,7 @@ Playwright tests (`tests/playwright/procedure.spec.ts`).
   export (`snapshot.rs`, needs the renderer). Snapshot images of 15c:
   `*_15c.png` (editor, plot, contact map, influence map).
 
-- **15d-egui (15d-egui, uncommitted)**: `core/tests/stories.rs` runs KaStor in
+- **15d-egui (15d-egui, 999c13108)**: `core/tests/stories.rs` runs KaStor in
   process on a simulation's stored trace (abc.ka tracking Cpu and Cpp,
   seed 1, 3000 events) and the KaStor CLI (`kastor::run`, `-format
   json`) on the same trace: every story file the GUI keeps
@@ -376,8 +376,8 @@ from the old `procedure.spec.ts`.
 
 - **15b, rest** and **15c**: done in 15c-egui (§10); their gaps (layered
   layout of big maps, chord diagram, influence filter) done
-  (15d-egui, uncommitted).
-- **15d, stories and workspace**: done in 15d-egui (15d-egui, uncommitted) (§11).
+  (15d-egui, 999c13108).
+- **15d, stories and workspace**: done in 15d-egui (15d-egui, 999c13108) (§11).
   Left: the "non weakly reversible" KaSa preference of the old UI
   (not an option of the ported KaSa agent requests).
 - **15e, engine in the browser**: wasm shims in `ocaml-compat::sys`,
@@ -429,7 +429,7 @@ a lock.
 
 ## 11. Results of 15d-egui
 
-(15d-egui, uncommitted.) PBS jobs: 375714–375720 (n023: stories in
+(15d-egui, 999c13108.) PBS jobs: 375714–375720 (n023: stories in
 the core, against the KaStor CLI; 375719 weak, 375720 all levels),
 375748–375757 (n035: the app's clippy and kittest runs), 375758–375759
 (the `*_15d` images and the Xvfb start of the binary). Final pass

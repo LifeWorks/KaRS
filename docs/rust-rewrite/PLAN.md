@@ -2055,7 +2055,7 @@ navigation, constraints and polymers panels, snapshots with species
 graphs, flux maps), each checked against the KaSa/KaSim CLI or the KaSa
 agent (`core/tests/views.rs`) and driven headless (`app/tests/views.rs`);
 GUI.md §10.
-**Step 15d-egui done (15d-egui, uncommitted)**: stories (KaStor in
+**Step 15d-egui done (15d-egui, 999c13108)**: stories (KaStor in
 process on a simulation's stored trace, causal/weak/strong, list with
 counts, layered graph, log, .dot/.json exports equal to the KaStor CLI's
 files on the same trace, `core/tests/stories.rs`), several projects
