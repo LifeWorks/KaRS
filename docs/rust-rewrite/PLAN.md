@@ -2117,9 +2117,28 @@ kappy wheels and the GUI are Rust. How to sync with upstream:
 happen on the user's explicit request. Merging `rust-rewrite` into `main`
 is the user's decision.
 
-### Phase 17: sync with upstream (not started)
+### Phase 17: sync with upstream (17a survey done; port to start)
 Upstream `master` (`9eab3046a`, 2026-12-23) is 449 commits ahead of the
 base `7f8fd869c`: mostly incremental / parametric KaSa, grammar changes
 (syntax V4 sanity checks, bidirectional rules), new term modules, GUI and
 pykappa hooks. Survey and order of work in
-[UPSTREAM_SYNC.md](UPSTREAM_SYNC.md); to be started when the user decides.
+[UPSTREAM_SYNC.md](UPSTREAM_SYNC.md). The user decided on 2026-12-27 to
+go ahead after the survey; the golden data stays on the cluster; upstream
+bugs are not reported to the Kappa project.
+
+**17a, porting survey — done (17a, uncommitted).** UPSTREAM_SYNC.md
+"Phase 17a survey (2026-12-27)". The new OCaml tools build (PBS 376034;
+8 of 19 `dev/oracle` executables need API fixes); 87 of the 96 known-diff
+patches apply, 9 need a rebase, only UB-41 is partly fixed upstream, none
+can be dropped; `kappa-yacc` reproduces ocamlyacc on both new grammars
+(kappaParser 233 rules / 441 states, kparser4 274 / 693). Old against new
+OCaml: KaSim and KaStor engines unchanged; differences come from new
+compiler checks (counter tested in rhs, lhs/rhs site mismatch: 120 of 500
+kafuzz models), KaSa output changes (debugging dumps, a "Non relational
+properties" section, profiling phases) and an uncaught `Malformed_Decl` in
+KaSa (781 kasa_compare cases). Rust against the new OCaml adds only the
+fixed upstream bugs. Next steps: 17b oracle and tooling, 17c grammar/AST/
+compiler, 17d KaSa output, 17e incremental KaSa (`KaSaIncremental`), 17f
+agents/GUI/kappy, 17g golden set `b8-v1` and gates; about 6 units of the
+rewrite's phases. Recommended branch: a long-lived `sync-upstream` branch
+with its own gates, merged into `main` when green (the user decides).
