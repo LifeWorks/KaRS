@@ -2082,7 +2082,7 @@ KaSim CLI's, weak stories and KaSa maps == the native engine's), headless
 Chromium on the site (the worker driven with the app's protocol, the
 app started, Start clicked, its plot back); `gui.yml` job `web`; GUI.md
 §4, §12.
-**Step 15f-egui done (15f-egui, uncommitted)**, the last GUI step: remote
+**Step 15f-egui done (15f-egui, ed7687af7)**, the last GUI step: remote
 engines (Project > Engine…: a project's engine in process, in a
 `kappa-gui-server` over HTTP (also from the browser build, with `fetch`;
 the server sends CORS headers) or in a spawned `KappaSwitchman` over

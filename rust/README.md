@@ -252,7 +252,7 @@ Status (13, a2cbf9958).
   `SHA256SUMS`. It also packs the GUI for the same five targets
   (`rust/gui/packaging/package.sh`: Linux tar.gz and AppImage, macOS
   zipped `Kappa.app`, Windows zip) and its static web site, and attaches
-  them to the same release ((15f-egui, uncommitted); see "GUI").
+  them to the same release ((15f-egui, ed7687af7); see "GUI").
 - `.github/workflows/kappy.yml` (14, 61f08fd19) runs on pushes and pull
   requests that touch kappy (`kappy/`, `tests/kappy/`, `pyproject.toml`,
   `hatch_build.py`, `dev/kappy/`, the workflow): it builds a platform
@@ -573,7 +573,7 @@ static site (`web/dist`; GUI.md §7). For it, the engine crates
 in-memory file system for KaStor's files, no `mimalloc`), so native
 builds are unchanged; `rust.yml` checks them with clippy for wasm32.
 
-Remote engines and packages (15f-egui, uncommitted): a project's engine
+Remote engines and packages (15f-egui, ed7687af7): a project's engine
 can also be a `kappa-gui-server` (`--bind`, `--port`; CORS headers, so
 the browser build can use it too) or a `KappaSwitchman` started by the
 app (Project > Engine…; the switchman, Unix only, with `KaMoHa`,

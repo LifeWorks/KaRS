@@ -29,7 +29,7 @@ Worker per project; `web/build.sh` makes a static site. The engine
 crates of the main workspace compile for wasm32 without any change on
 native targets (§4, §12).
 
-Step **15f-egui (15f-egui, uncommitted)**, the last GUI step: remote
+Step **15f-egui (15f-egui, ed7687af7)**, the last GUI step: remote
 engines (a project's engine in process, in a `kappa-gui-server` over
 HTTP, or in a spawned `KappaSwitchman` over stdio, as the old Electron
 app), the old UI's "non weakly reversible transitions" preference, and
@@ -340,14 +340,14 @@ Playwright tests (`tests/playwright/procedure.spec.ts`).
 | constraints, polymers | subtabs | 15c | done (15c-egui, 21180c4f4): text panels with the old UI's texts; polymers == KaSa's "Potential polymerization" |
 | stories (KaStor: causal, weak, strong; list, graph) | tab_stories | 15d | done (15d-egui, 999c13108): KaStor in process on the stored trace, levels, progress, list with counts, hits, log, layered graph; .dot/.json == the KaStor CLI's files, SVG |
 | projects (several, switch) | panel_projects | 15d | done (15d-egui, 999c13108): create, switch, rename, close; own files, parameters, results and engine each; the workspace saved and reopened across restarts |
-| preferences | panel_preferences | 15d | done (15d-egui, 999c13108): zoom, theme, defaults of new projects (pause, plot period, seed, store trace, accuracies, story levels), dead rules/agents shown; saved with the workspace; the non weakly reversible transitions (15f-egui, uncommitted), see below |
+| preferences | panel_preferences | 15d | done (15d-egui, 999c13108): zoom, theme, defaults of new projects (pause, plot period, seed, store trace, accuracies, story levels), dead rules/agents shown; saved with the workspace; the non weakly reversible transitions (15f-egui, ed7687af7), see below |
 | layered layout of big contact/influence maps | (Cytoscape/d3 in the old UI) | 15d | done (15d-egui, 999c13108): beyond 15 nodes, a deterministic layered layout (cycle breaking, longest-path layers, barycentre sweeps) |
 | influence map filter | subtab_influences | 15d | done (15d-egui, 999c13108): Rules, Variables, Activations, Inhibitions shown (the map drawn and its SVG; the DOT export stays KaSa's whole map) |
 | flux map as a chord diagram | flux.js | 15d | done (15d-egui, 999c13108): the old d3 chord (rules checked, all but the first; self influence; correction none/hits/time; Toggle rules); the table stays (Table) |
 | in-browser engine (wasm) | web workers | 15e | done (15e-egui, 2508b2533): the app in eframe's web runner (WebGPU/WebGL), each project's engine (KaSim, KaSa, KaStor) in a Web Worker; downloads, file chooser, fetch, `?model=URL`, workspace in `localStorage` (§4, §12) |
-| remote engines (KaMoHa/switchman protocol) | runtime_processes | 15f | done (15f-egui, uncommitted): Project > Engine…: in process, a `kappa-gui-server` (`POST /api`; also from the browser build, with `fetch`), a spawned `KappaSwitchman` over stdio (native, Unix: the switchman is Unix only); the plot through each == the in-process engine's for the same seed (§13) |
-| desktop packaging (deb/AppImage/dmg/msi), CI release | Electron | 15f | done (15f-egui, uncommitted): Linux tar.gz (binaries, `.desktop`, icon, `install.sh`) and AppImage, macOS `Kappa.app` zipped (unsigned), Windows zip, the static site zip; release workflow for tags `v*`, Linux dry run in `gui.yml` (§14). Not done: `.deb`, `.dmg`, `.msi` (a zip/tar.gz/AppImage per platform covers the old Electron packages; signing needs certificates the project does not have) |
-| non weakly reversible transitions (preference) | panel_preferences, tab_editor | 15f | done (15f-egui, uncommitted): Preferences > "Show non weakly reversible transitions" (off by default, as in the old UI): KaSa's separating transitions as the old editor's warnings, at the rule (`Request::NonWeaklyReversible`, `kasa::export_api::get_separating_transitions`; through `KappaSwitchman` its `NON_WEAKLY_REVERSIBLE_TRANSITIONS`) |
+| remote engines (KaMoHa/switchman protocol) | runtime_processes | 15f | done (15f-egui, ed7687af7): Project > Engine…: in process, a `kappa-gui-server` (`POST /api`; also from the browser build, with `fetch`), a spawned `KappaSwitchman` over stdio (native, Unix: the switchman is Unix only); the plot through each == the in-process engine's for the same seed (§13) |
+| desktop packaging (deb/AppImage/dmg/msi), CI release | Electron | 15f | done (15f-egui, ed7687af7): Linux tar.gz (binaries, `.desktop`, icon, `install.sh`) and AppImage, macOS `Kappa.app` zipped (unsigned), Windows zip, the static site zip; release workflow for tags `v*`, Linux dry run in `gui.yml` (§14). Not done: `.deb`, `.dmg`, `.msi` (a zip/tar.gz/AppImage per platform covers the old Electron packages; signing needs certificates the project does not have) |
+| non weakly reversible transitions (preference) | panel_preferences, tab_editor | 15f | done (15f-egui, ed7687af7): Preferences > "Show non weakly reversible transitions" (off by default, as in the old UI): KaSa's separating transitions as the old editor's warnings, at the rule (`Request::NonWeaklyReversible`, `kasa::export_api::get_separating_transitions`; through `KappaSwitchman` its `NON_WEAKLY_REVERSIBLE_TRANSITIONS`) |
 | pattern sharing (preference) | (none) | 15f | not applicable: the old UI had no such setting; it always compiled with `Compatible_patterns` (`state_project.ml`), as the app does |
 
 ## 6. Tests
@@ -534,7 +534,7 @@ from the old `procedure.spec.ts`.
   Left: the browser's own limits (no CPU time: slices are wall-clock;
   memory and nested-call limits of the browser's wasm engine); KaSa's
   OCaml exceptions reset the worker instead of answering an error.
-- **15f, desktop and remote**: done (15f-egui, uncommitted) (§13, §14,
+- **15f, desktop and remote**: done (15f-egui, ed7687af7) (§13, §14,
   §15). Phase 15 is complete; the old UI (`gui/`) can go with Phase 16.
 
 ## 9. Results of 15a-egui
@@ -649,7 +649,7 @@ not exist; fixed), 375780 (main gate + web), final passes 375781
   SwiftShader): all checks pass, including Start clicked in the app and
   the simulation's plot drawn (screenshots `runs/11/p15e/b8/`).
 
-## 13. Remote engines (15f-egui, uncommitted)
+## 13. Remote engines (15f-egui, ed7687af7)
 
 The old UI had three runtimes (`gui/state/state_runtime.ml`): the
 simulator in a web worker (the default), `KappaSwitchman` spawned by the
@@ -744,7 +744,7 @@ the two others, per project.
   page, a project run on it through the app module's `EngineHandle`
   (`fetch`, so CORS): the plot of seed 1 is the KaSim CLI's.
 
-## 14. Packaging and installing (15f-egui, uncommitted)
+## 14. Packaging and installing (15f-egui, ed7687af7)
 
 `rust/gui/packaging/`: `icon.svg` (a site graph drawn as a K, made for
 the project; `make-icons.sh` renders `icon-256.png` and `icon-512.png`,
@@ -800,7 +800,7 @@ server engine needs `kappa-gui-server` running where its URL points.
 
 ## 15. Results of 15f-egui
 
-Step (15f-egui, uncommitted): PBS jobs on n023 (n066 for the lint):
+Step (15f-egui, ed7687af7): PBS jobs on n023 (n066 for the lint):
 375793–375795 (the agents of the main workspace built in a target
 directory of the job, `runs/11/p15f/agents-target`; the icons; clippy),
 375796 (the tests: all pass at the first run, including both
