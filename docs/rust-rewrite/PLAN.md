@@ -2103,8 +2103,23 @@ switchman's snapshot and flux map views: not carried by the agents'
 protocol, available with the other engines; pattern sharing: the old UI
 had no such setting). The old UI (`gui/`) can go with Phase 16.
 
-### Phase 16: remove OCaml (ask first)
-When phases 11–15 are done and the user agrees: remove the OCaml sources,
-opam files, dune files and the js_of_ocaml UI; keep the golden files and
-the harnesses' golden mode; update README, CHANGES and the docs. Merging
-`rust-rewrite` into `main` is also a user decision.
+### Phase 16: OCaml kept as the reference implementation (revised)
+Originally: when phases 11–15 are done and the user agrees, remove the OCaml
+sources, opam files, dune files and the js_of_ocaml UI. **Revised on
+2026-12-27** after the user's question about following future Kappa research:
+the OCaml tree stays, as the reference implementation and the way to merge
+upstream (this repository has the whole upstream history; deleting the
+sources would make every upstream merge a modify/delete conflict, and new
+upstream features need a new OCaml oracle to be ported bit-exactly). The
+Rust tools are the product: README (Rust build first, fa24e7da9), releases,
+kappy wheels and the GUI are Rust. How to sync with upstream:
+[UPSTREAM_SYNC.md](UPSTREAM_SYNC.md). Deleting the OCaml sources would only
+happen on the user's explicit request. Merging `rust-rewrite` into `main`
+is the user's decision.
+
+### Phase 17: sync with upstream (not started)
+Upstream `master` (`9eab3046a`, 2026-12-23) is 449 commits ahead of the
+base `7f8fd869c`: mostly incremental / parametric KaSa, grammar changes
+(syntax V4 sanity checks, bidirectional rules), new term modules, GUI and
+pykappa hooks. Survey and order of work in
+[UPSTREAM_SYNC.md](UPSTREAM_SYNC.md); to be started when the user decides.
