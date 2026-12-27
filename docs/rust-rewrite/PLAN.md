@@ -1844,7 +1844,7 @@ malformed 540/540, AST 2000/2000 × 2; no stray files.
   non-parallel case; found live, every changed line checked against
   KaSim); UB-104 stays open. Patched oracle runs/11/patched-b7; golden
   set `b7-v1` replaces `b6-v1` (TESTING.md, "Set b7-v1").
-- **Audit ub104** (2026-12-26, (ub104, uncommitted)): UB-104 not fixed
+- **Audit ub104** (2026-12-26, (ub104, 222fed15f)): UB-104 not fixed
   by decision (re-rated None): `site_test_bound` is not lost (shared
   storage, measured: no output changes), and the arcs its fix adds all
   start from rules that never apply (KaSa and KaSim agree), several of

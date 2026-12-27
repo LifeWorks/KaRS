@@ -13,7 +13,7 @@ the oracle's `KASA_PATCHES`. The gates compare the Rust tools
 strictly against that patched oracle; the rules (KaDE hooks, accept rules
 for OCaml-only stack overflows, the agents' rules UB-151/UB-152) explain
 what a patch cannot. UB-104 and UB-156, not fixed by decision
-(ub104, uncommitted), have no entry (Rust reproduces them; the upstream
+(ub104, 222fed15f), have no entry (Rust reproduces them; the upstream
 output is the sound one, UPSTREAM_BUGS.md); UB-155, UB-154 and
 UB-130, open until then, were fixed in batch ub155 (ub155, 2117e3d42). The history, fix by fix:
 
@@ -1190,7 +1190,7 @@ the set: its proposed fix adds malformed influence-map arcs on 6 corpus
 models (UPSTREAM_BUGS.md, UB-104); the withdrawn patch is in
 runs/11/b5/withdrawn. The audit of batch ub104 found that those arcs
 all start from rules that never apply, so no fix is made
-(ub104, uncommitted). Rust-only fixes (no OCaml output to compare or not
+(ub104, 222fed15f). Rust-only fixes (no OCaml output to compare or not
 reachable by a gate): UB-52, UB-80, UB-81, UB-90, UB-114, UB-132, UB-138.
 The step oracles runs/11/patched-b5a (= patched-b4 + UB-41, UB-46,
 UB-50), patched-b5b (+ UB-51) and patched-b5c (+ UB-82, UB-101, UB-103,
