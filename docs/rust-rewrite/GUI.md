@@ -7,7 +7,7 @@ egui/eframe desktop app, and most of 15b is done on top of it (plot
 options and exports, log, interventions, `$PRINT` outputs, outputs zip,
 trace, KaSa warnings, model files). Later steps: §5 and §8.
 
-Step **15c-egui (15c-egui, uncommitted)**: the rest of 15b (several
+Step **15c-egui (15c-egui, 21180c4f4)**: the rest of 15b (several
 files per project, PNG export of the plot, opening a model from a URL)
 and 15c (contact map, influence map with the old UI's navigation,
 constraints, polymers, snapshots, flux maps), each view's data checked
@@ -90,7 +90,7 @@ them in process, the HTTP backend as JSON.
 | `OutputsZip` | `Zip { base64 }` | `SimulationOutputsZip` ("All outputs") |
 | `Trace` | `Text` | `SimulationTrace` ("get trace") |
 | `Version` | `Version(text)` | |
-| `ContactMap { accuracy }` | `ContactMap { agents, bonds, dot }` | KaSa agent `CONTACT_MAP`, KaSa `contact.dot` (15c-egui, uncommitted) |
+| `ContactMap { accuracy }` | `ContactMap { agents, bonds, dot }` | KaSa agent `CONTACT_MAP`, KaSa `contact.dot` (15c-egui, 21180c4f4) |
 | `InfluenceMap { accuracy, local }` | `InfluenceMap { nodes, edges, origin, dot }` | KaSa agent `INFLUENCE_MAP` (local: origin, fwd, bwd, total), KaSa `influence.dot` |
 | `Constraints`, `Polymers { accuracy_cm, accuracy_scc }` | `Panels([TextPanel])` | KaSa agent `CONSTRAINTS`, `POLYMERS` (the old subtabs' texts) |
 | `Snapshots`, `Snapshot { name }`, `ExportSnapshot { name, format }` | `Names`, `Snapshot(SnapshotView)`, `Text` | `SimulationCatalogSnapshot`, `SimulationDetailSnapshot`; KaSim's snapshot files |
@@ -189,19 +189,19 @@ Playwright tests (`tests/playwright/procedure.spec.ts`).
 | plot, log axes, observables on/off | tab_plot | 15a | done |
 | plot axis choice, offset/points slider | tab_plot | 15b | done |
 | plot export csv/tsv/json/svg | widget_export | 15b | done (csv/tsv/json byte-equal to the old UI's) |
-| plot export png | widget_export | 15b | done (15c-egui, uncommitted): a screenshot of the next frame cut to the plot, encoded with `png` |
+| plot export png | widget_export | 15b | done (15c-egui, 21180c4f4): a screenshot of the next frame cut to the plot, encoded with `png` |
 | log tab | tab_log | 15b | done |
 | interventions while paused (`$ADD`, `$SNAPSHOT`, ...) | "Simulation Perturbation" | 15b | done |
 | outputs tab (`$PRINT` files), outputs zip | tab_outputs | 15b | done |
 | trace download | button "get trace" | 15b | done |
 | files: new/open/save | editor file menu | 15b | done |
-| several files in a project | editor file menu | 15b | done (15c-egui, uncommitted): file tabs, New file, Add file, Close, Move left/right (the order of `LoadProject`); diagnostics open their file |
-| open a model given at start | `?model=URL` | 15b | done (15c-egui, uncommitted): a path or an http(s) URL on the command line, File > Open URL… (`ureq`, 30 s timeout) |
-| snapshots (list, graph/tabular render) | tab_snapshot | 15c | done (15c-egui, uncommitted): list, Kappa text, species list with each species' graph; exports .ka/.json/.dot == the KaSim CLI's files |
-| flux maps (DIN) | tab_din | 15c | done (15c-egui, uncommitted): list, flux table with hits; exports .json/.html/.dot == the KaSim CLI's files |
-| contact map (KaSa), accuracy | subtab_contact_map | 15c | done (15c-egui, uncommitted): canvas graph (agents, sites by kind and states, bonds; deterministic circular layout; pan/zoom), Low/High; DOT export == KaSa's `contact.dot`, SVG export |
-| influence map, navigation | subtab_influences | 15c | done (15c-egui, uncommitted): canvas graph (rules, variables, activation/inhibition arcs), Low/Medium/High, "Around a node" with node choice, Previous/Next/First node, radius, fwd/bwd (== the KaSa agent's `INFLUENCE_MAP`); a click shows the rule in the editor; DOT export == KaSa's `influence.dot`, SVG export |
-| constraints, polymers | subtabs | 15c | done (15c-egui, uncommitted): text panels with the old UI's texts; polymers == KaSa's "Potential polymerization" |
+| several files in a project | editor file menu | 15b | done (15c-egui, 21180c4f4): file tabs, New file, Add file, Close, Move left/right (the order of `LoadProject`); diagnostics open their file |
+| open a model given at start | `?model=URL` | 15b | done (15c-egui, 21180c4f4): a path or an http(s) URL on the command line, File > Open URL… (`ureq`, 30 s timeout) |
+| snapshots (list, graph/tabular render) | tab_snapshot | 15c | done (15c-egui, 21180c4f4): list, Kappa text, species list with each species' graph; exports .ka/.json/.dot == the KaSim CLI's files |
+| flux maps (DIN) | tab_din | 15c | done (15c-egui, 21180c4f4): list, flux table with hits; exports .json/.html/.dot == the KaSim CLI's files |
+| contact map (KaSa), accuracy | subtab_contact_map | 15c | done (15c-egui, 21180c4f4): canvas graph (agents, sites by kind and states, bonds; deterministic circular layout; pan/zoom), Low/High; DOT export == KaSa's `contact.dot`, SVG export |
+| influence map, navigation | subtab_influences | 15c | done (15c-egui, 21180c4f4): canvas graph (rules, variables, activation/inhibition arcs), Low/Medium/High, "Around a node" with node choice, Previous/Next/First node, radius, fwd/bwd (== the KaSa agent's `INFLUENCE_MAP`); a click shows the rule in the editor; DOT export == KaSa's `influence.dot`, SVG export |
+| constraints, polymers | subtabs | 15c | done (15c-egui, 21180c4f4): text panels with the old UI's texts; polymers == KaSa's "Potential polymerization" |
 | stories (KaStor: causal, weak, strong; list, graph) | tab_stories | 15d | |
 | projects (several, switch) | panel_projects | 15d | |
 | preferences (pattern sharing, ...) | panel_preferences | 15d | |
@@ -258,7 +258,7 @@ Playwright tests (`tests/playwright/procedure.spec.ts`).
 - **The binary**: started under Xvfb with abc.ka (CI's Linux job and
   375686), still running after 15 s.
 
-- **15c-egui (15c-egui, uncommitted)**: `core/tests/views.rs` checks each
+- **15c-egui (15c-egui, 21180c4f4)**: `core/tests/views.rs` checks each
   view against the command-line tools in process: the contact map ==
   KaSa's `contact.dot` (DOT text after the comment lines, and the parsed
   sites, kinds and bonds == the app's graph), Low and High, abc.ka and a
@@ -337,7 +337,7 @@ checked to fail on a changed UI (375686).
 
 ## 10. Results of 15c-egui
 
-(15c-egui, uncommitted.) PBS jobs on n023: 375692–375697 (15b rest:
+(15c-egui, 21180c4f4.) PBS jobs on n023: 375692–375697 (15b rest:
 files, URL, PNG; 375696 clippy and tests, 375697 the PNG export on
 lavapipe), 375699–375711 (15c development runs; 375709–375711 the
 snapshot images and the Xvfb start of the binary). Final pass 375713:

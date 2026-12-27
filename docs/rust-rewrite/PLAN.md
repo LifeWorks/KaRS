@@ -2047,7 +2047,7 @@ each new feature), 2 image snapshots (wgpu on Mesa lavapipe, compared on
 Linux), HTTP 1, the binary started under Xvfb; clippy `-D warnings`
 clean (final pass 375687). CI `.github/workflows/gui.yml`: Linux, macOS, Windows (not run
 yet: nothing pushed).
-**Step 15c-egui done (15c-egui, uncommitted)**: the rest of 15b (several
+**Step 15c-egui done (15c-egui, 21180c4f4)**: the rest of 15b (several
 files per project with file tabs, PNG export of the plot, opening a
 model from a URL) and 15c (contact map and influence map drawn on a
 canvas with pan/zoom and DOT/SVG exports, the influence map's
