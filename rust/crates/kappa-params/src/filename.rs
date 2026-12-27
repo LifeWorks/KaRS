@@ -4,7 +4,19 @@
 
 /// `Filename.is_implicit`
 pub fn is_implicit(f: &str) -> bool {
-    !(f.starts_with('/') || f.starts_with("./") || f.starts_with("../") || f == "." || f == "..")
+    !(f.starts_with('/') || f.starts_with("./") || f.starts_with("../") || f == "." || f == "..") && !win32_explicit(f)
+}
+
+/// The extra cases of OCaml's Win32 `Filename.is_implicit`: a backslash or
+/// a drive (`C:`) makes a name absolute, `.\` and `..\` make it explicit
+#[cfg(windows)]
+fn win32_explicit(f: &str) -> bool {
+    f.starts_with('\\') || f.as_bytes().get(1) == Some(&b':') || f.starts_with(".\\") || f.starts_with("..\\")
+}
+
+#[cfg(not(windows))]
+fn win32_explicit(_: &str) -> bool {
+    false
 }
 
 /// `Filename.concat`
