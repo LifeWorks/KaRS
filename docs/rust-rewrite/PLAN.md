@@ -2143,7 +2143,7 @@ agents/GUI/kappy, 17g golden set `b8-v1` and gates; about 6 units of the
 rewrite's phases. Recommended branch: a long-lived `sync-upstream` branch
 with its own gates, merged into `main` when green (the user decides).
 
-**17b, oracle and tooling — done (17b, uncommitted).** UPSTREAM_SYNC.md
+**17b, oracle and tooling — done (17b, 103d94064).** UPSTREAM_SYNC.md
 "Phase 17b oracle and tooling":
 
 - In the `sync-upstream` worktree, upstream merged cleanly (staged, not

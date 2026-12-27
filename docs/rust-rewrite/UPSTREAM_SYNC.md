@@ -320,7 +320,7 @@ step (17b), merged into `main` once the full gate is green and `b8-v1` is
 recorded. When later upstream versions arrive, the same branch can be
 reused (merge, rebase the patches, port).
 
-## Phase 17b oracle and tooling (17b, uncommitted)
+## Phase 17b oracle and tooling (17b, 103d94064)
 
 Done in the worktree of the `sync-upstream` branch (from `rust-rewrite`
 `233064bf2`). Nothing is committed yet: the staged index is the pure merge,
@@ -384,7 +384,7 @@ except UB-144 (`kfiles.ml` has no `__POS__`).
 
 The fuzz-applied patches (UB-3, UB-121, UB-129, UB-134) were read and
 are correct. The registry entries and UPSTREAM_BUGS.md carry a
-"(17b, uncommitted)" status for UB-41, 115, 126, 128, 130, 131, 133 and
+"(17b, 103d94064)" status for UB-41, 115, 126, 128, 130, 131, 133 and
 154.
 
 ### Expected differences (17b)
