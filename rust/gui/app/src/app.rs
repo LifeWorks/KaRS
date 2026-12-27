@@ -10,6 +10,9 @@
 
 use crate::editor::{self, severity_color};
 use crate::plot;
+
+mod views;
+pub use views::Views;
 use egui::{Color32, RichText};
 use kappa_gui_api::{
     ApiResult, Diagnostic, Plot, PlotFormat, Progress, ProjectFile, Request, Response, Severity, SimulationParameter,
@@ -17,6 +20,7 @@ use kappa_gui_api::{
 use kappa_gui_core::{EngineHandle, Pending};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 /// The model shown at start (examples/abc.ka)
@@ -43,6 +47,12 @@ pub enum Tab {
     Plot,
     Log,
     Outputs,
+    Snapshots,
+    Din,
+    ContactMap,
+    Influences,
+    Constraints,
+    Polymers,
 }
 
 /// What an answer is the answer to
@@ -64,6 +74,81 @@ enum Tag {
     Zip(PathBuf),
     Trace(PathBuf),
     Version,
+    ContactMap((u64, kappa_gui_api::Accuracy)),
+    InfluenceMap(views::ImKey),
+    ImNodes((u64, kappa_gui_api::Accuracy)),
+    Constraints(u64),
+    Polymers(u64),
+    Snapshots,
+    Snapshot(String),
+    Dins,
+    Din(String),
+    /// a text answer to save there
+    SaveText(PathBuf),
+}
+
+/// A file of the project (the project is its files, parsed in order)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelFile {
+    pub name: String,
+    pub text: String,
+    /// where it is saved, if it is
+    pub path: Option<PathBuf>,
+}
+
+impl ModelFile {
+    pub fn new(name: &str, text: &str) -> ModelFile {
+        ModelFile { name: name.into(), text: text.into(), path: None }
+    }
+}
+
+/// The name of a file at `p`
+fn name_of(p: &std::path::Path) -> String {
+    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| DEFAULT_FILE.into())
+}
+
+/// The file name a URL ends with (`model.ka` if it ends with none)
+pub fn name_of_url(url: &str) -> String {
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    let rest = path.split_once("://").map(|(_, r)| r).unwrap_or(path);
+    match rest.split_once('/').and_then(|(_, p)| p.rsplit('/').next()) {
+        Some(l) if !l.is_empty() => l.to_string(),
+        _ => DEFAULT_FILE.into(),
+    }
+}
+
+/// Fetch a model over HTTP(S) (blocking: run on its own thread)
+pub fn fetch_url(url: &str) -> Result<String, String> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(30))).build().into();
+    let mut r = agent.get(url).call().map_err(|e| format!("{url}: {e}"))?;
+    r.body_mut().read_to_string().map_err(|e| format!("{url}: {e}"))
+}
+
+/// The part `rect` (points) of a screenshot taken at `ppp` pixels per
+/// point, clamped to the image
+pub fn crop(img: &egui::ColorImage, rect: egui::Rect, ppp: f32) -> egui::ColorImage {
+    let [w, h] = img.resolution();
+    let x0 = ((rect.min.x * ppp).max(0.0) as usize).min(w);
+    let y0 = ((rect.min.y * ppp).max(0.0) as usize).min(h);
+    let x1 = ((rect.max.x * ppp).max(0.0) as usize).clamp(x0, w);
+    let y1 = ((rect.max.y * ppp).max(0.0) as usize).clamp(y0, h);
+    img.region_by_pixels([x0, y0], [x1 - x0, y1 - y0])
+}
+
+/// An image as a PNG file (8-bit RGBA)
+pub fn encode_png(img: &egui::ColorImage) -> Result<Vec<u8>, String> {
+    let [w, h] = img.resolution();
+    let mut out = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut out, w as u32, h as u32);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut writer = enc.write_header().map_err(|e| e.to_string())?;
+        let data: Vec<u8> = img.pixels().iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
+        writer.write_image_data(&data).map_err(|e| e.to_string())?;
+        writer.finish().map_err(|e| e.to_string())?;
+    }
+    Ok(out)
 }
 
 /// Asks where to save a file (default name in, path out): a native
@@ -77,17 +162,18 @@ pub struct KappaApp {
     pending: Vec<(Tag, Pending)>,
 
     // the project
-    /// the editor's text (one file: `file_name`)
-    pub text: String,
-    /// where the model is saved, if it is
-    pub path: Option<PathBuf>,
-    pub file_name: String,
+    /// its files, in the order they are parsed
+    pub files: Vec<ModelFile>,
+    /// the file shown in the editor
+    pub current: usize,
     edited_at: Option<Instant>,
     load_gen: u64,
     /// the answer to the last `LoadProject`: compiled, diagnostics,
     /// observables (`None` before the first answer)
     pub project_ok: Option<bool>,
     pub diagnostics: Vec<Diagnostic>,
+    /// the project's observables, in the order of its files
+    pub observables: Vec<String>,
     jump: Option<(usize, usize)>,
     jump_next: Option<(usize, usize)>,
     /// the editor's selection (characters)
@@ -120,7 +206,8 @@ pub struct KappaApp {
     /// the first line shown once paused (`None`: the last window)
     pub offset: Option<i64>,
     pub log: String,
-    pub files: Vec<String>,
+    /// the `$PRINT` files
+    pub outputs: Vec<String>,
     pub file_selected: Option<String>,
     pub file_lines: Vec<String>,
 
@@ -130,6 +217,18 @@ pub struct KappaApp {
     show_about: bool,
     pub save_dialog: SaveDialog,
     pub open_dialog: OpenDialog,
+    /// the "Open URL" window: shown, its field
+    pub show_url: bool,
+    pub url: String,
+    /// a model being fetched: its URL and the answer
+    fetching: Option<(String, mpsc::Receiver<Result<String, String>>)>,
+    /// where the plot is drawn (points), for the PNG export
+    plot_rect: Option<egui::Rect>,
+    /// a PNG export waiting for its screenshot: the file, the plot's
+    /// rectangle, pixels per point, the screenshot
+    png: Option<(PathBuf, egui::Rect, f32, mpsc::Receiver<Arc<egui::ColorImage>>)>,
+    /// the tabs of step 15c
+    pub views: Views,
 }
 
 fn native_save_dialog() -> SaveDialog {
@@ -172,14 +271,14 @@ impl KappaApp {
         let mut app = KappaApp {
             engine,
             pending: Vec::new(),
-            text: DEFAULT_MODEL.to_string(),
-            path: None,
-            file_name: DEFAULT_FILE.into(),
+            files: vec![ModelFile::new(DEFAULT_FILE, DEFAULT_MODEL)],
+            current: 0,
             // load at the first frame
             edited_at: Instant::now().checked_sub(RELOAD_DELAY),
             load_gen: 0,
             project_ok: None,
             diagnostics: Vec::new(),
+            observables: Vec::new(),
             jump: None,
             jump_next: None,
             selection: None,
@@ -202,7 +301,7 @@ impl KappaApp {
             points: 1000,
             offset: None,
             log: String::new(),
-            files: Vec::new(),
+            outputs: Vec::new(),
             file_selected: None,
             file_lines: Vec::new(),
             messages: Vec::new(),
@@ -210,9 +309,18 @@ impl KappaApp {
             show_about: false,
             save_dialog: native_save_dialog(),
             open_dialog: native_open_dialog(),
+            show_url: false,
+            url: String::new(),
+            fetching: None,
+            plot_rect: None,
+            png: None,
+            views: Views::new(),
         };
         if let Some(p) = path {
-            app.open(p);
+            match p.to_str() {
+                Some(u) if u.starts_with("http://") || u.starts_with("https://") => app.open_url(u.to_string()),
+                _ => app.open(p),
+            }
         }
         app.send(Tag::Version, Request::Version);
         app
@@ -227,9 +335,10 @@ impl KappaApp {
         self.pending.iter().any(|(t, _)| f(t))
     }
 
-    /// Whether requests wait for their answers
+    /// Whether requests wait for their answers (or a download, a
+    /// screenshot)
     pub fn is_busy(&self) -> bool {
-        !self.pending.is_empty() || self.edited_at.is_some()
+        !self.pending.is_empty() || self.edited_at.is_some() || self.fetching.is_some() || self.png.is_some()
     }
 
     fn error(&mut self, text: impl Into<String>) {
@@ -243,25 +352,126 @@ impl KappaApp {
         }
     }
 
-    /// Open a model file (the simulation, if any, goes on)
-    pub fn open(&mut self, p: PathBuf) {
+    /// The text of the file shown
+    pub fn text(&self) -> &str {
+        self.files.get(self.current).map(|f| f.text.as_str()).unwrap_or("")
+    }
+
+    /// The name of the file shown
+    pub fn file_name(&self) -> &str {
+        self.files.get(self.current).map(|f| f.name.as_str()).unwrap_or(DEFAULT_FILE)
+    }
+
+    /// Where the file shown is saved
+    pub fn path(&self) -> Option<&PathBuf> {
+        self.files.get(self.current).and_then(|f| f.path.as_ref())
+    }
+
+    /// Replace the project with these files (the simulation, if any, goes
+    /// on)
+    pub fn set_project(&mut self, files: Vec<ModelFile>) {
+        self.files = if files.is_empty() { vec![ModelFile::new(DEFAULT_FILE, "")] } else { files };
+        self.current = 0;
+        self.diagnostics.clear();
+        self.edited();
+    }
+
+    /// Add a file at the end of the project and show it; refused when the
+    /// project has a file of that name
+    pub fn add_file(&mut self, f: ModelFile) -> bool {
+        if self.files.iter().any(|g| g.name == f.name) {
+            self.error(format!("the project already has a file named {}", f.name));
+            return false;
+        }
+        self.files.push(f);
+        self.current = self.files.len() - 1;
+        self.edited();
+        true
+    }
+
+    /// Add an empty file (`untitled-N.ka`)
+    pub fn new_file(&mut self) {
+        let name = (1..).map(|i| format!("untitled-{i}.ka")).find(|n| !self.files.iter().any(|f| &f.name == n));
+        if let Some(name) = name {
+            self.add_file(ModelFile::new(&name, ""));
+        }
+    }
+
+    /// Remove the file shown from the project (not the last one)
+    pub fn close_file(&mut self) {
+        if self.files.len() > 1 && self.current < self.files.len() {
+            self.files.remove(self.current);
+            self.current = self.current.min(self.files.len() - 1);
+            self.edited();
+        }
+    }
+
+    /// Move the file shown one place earlier (`-1`) or later (`1`) in the
+    /// project (the order of parsing)
+    pub fn move_file(&mut self, by: isize) {
+        let i = self.current;
+        let j = i as isize + by;
+        if j >= 0 && (j as usize) < self.files.len() {
+            self.files.swap(i, j as usize);
+            self.current = j as usize;
+            self.edited();
+        }
+    }
+
+    fn read_file(&mut self, p: PathBuf) -> Option<ModelFile> {
         match std::fs::read_to_string(&p) {
-            Ok(t) => {
-                self.text = t;
-                self.file_name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| DEFAULT_FILE.into());
-                self.path = Some(p);
-                self.edited();
+            Ok(text) => Some(ModelFile { name: name_of(&p), text, path: Some(p) }),
+            Err(e) => {
+                self.error(format!("{}: {e}", p.display()));
+                None
             }
-            Err(e) => self.error(format!("{}: {e}", p.display())),
+        }
+    }
+
+    /// Open a model file as the project (the simulation, if any, goes on)
+    pub fn open(&mut self, p: PathBuf) {
+        if let Some(f) = self.read_file(p) {
+            self.set_project(vec![f]);
+        }
+    }
+
+    /// Add a model file to the project
+    pub fn add(&mut self, p: PathBuf) {
+        if let Some(f) = self.read_file(p) {
+            self.add_file(f);
+        }
+    }
+
+    /// Fetch a model from a URL as the project (the old UI's `?model=URL`),
+    /// in the background
+    pub fn open_url(&mut self, url: String) {
+        let url = url.trim().to_string();
+        if url.is_empty() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        let u = url.clone();
+        let spawned = std::thread::Builder::new().name("kappa-fetch".into()).spawn(move || {
+            let _ = tx.send(fetch_url(&u));
+        });
+        match spawned {
+            Ok(_) => self.fetching = Some((url, rx)),
+            Err(e) => self.error(format!("{url}: {e}")),
         }
     }
 
     fn save_to(&mut self, p: PathBuf) {
-        match std::fs::write(&p, &self.text) {
+        let i = self.current;
+        let Some(f) = self.files.get(i) else { return };
+        let name = name_of(&p);
+        if self.files.iter().enumerate().any(|(j, g)| j != i && g.name == name) {
+            return self.error(format!("the project already has a file named {name}"));
+        }
+        match std::fs::write(&p, &f.text) {
             Ok(()) => {
-                self.file_name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| DEFAULT_FILE.into());
                 self.messages.push((Severity::Warning, format!("saved {}", p.display())));
-                self.path = Some(p);
+                self.files[i].name = name;
+                self.files[i].path = Some(p);
                 self.edited();
             }
             Err(e) => self.error(format!("{}: {e}", p.display())),
@@ -269,14 +479,14 @@ impl KappaApp {
     }
 
     pub fn save(&mut self) {
-        match self.path.clone() {
+        match self.path().cloned() {
             Some(p) => self.save_to(p),
             None => self.save_as(),
         }
     }
 
     pub fn save_as(&mut self) {
-        let name = self.file_name.clone();
+        let name = self.file_name().to_string();
         if let Some(p) = (self.save_dialog)(&name) {
             self.save_to(p);
         }
@@ -310,12 +520,24 @@ impl KappaApp {
         self.plot = Plot::default();
         self.progress = None;
         self.log.clear();
-        self.files.clear();
+        self.outputs.clear();
         self.file_selected = None;
         self.file_lines.clear();
         self.intervention_output.clear();
+        self.clear_sim_views();
         self.offset = None;
         self.send(Tag::Start, Request::Start(p));
+    }
+
+    /// Forget the snapshots and flux maps of the simulation
+    fn clear_sim_views(&mut self) {
+        let v = &mut self.views;
+        v.snapshots.clear();
+        v.snapshot_selected = None;
+        v.snapshot = None;
+        v.dins.clear();
+        v.din_selected = None;
+        v.din = None;
     }
 
     pub fn pause(&mut self) {
@@ -430,9 +652,18 @@ impl KappaApp {
                 self.send(Tag::FileLines(f.clone()), Request::FileLines { name: f });
             }
         }
+        if self.tab == Tab::Snapshots && !self.waiting(|t| *t == Tag::Snapshots) {
+            self.send(Tag::Snapshots, Request::Snapshots);
+        }
+        if self.tab == Tab::Din && !self.waiting(|t| *t == Tag::Dins) {
+            self.send(Tag::Dins, Request::Dins);
+        }
     }
 
     fn on_answer(&mut self, tag: Tag, a: ApiResult) {
+        if self.on_view_answer(&tag, &a) {
+            return;
+        }
         match (tag, a) {
             (Tag::Load(g), a) => {
                 if g != self.load_gen {
@@ -442,6 +673,7 @@ impl KappaApp {
                     Ok(Response::Project(p)) => {
                         self.project_ok = Some(p.ok);
                         self.diagnostics = p.diagnostics;
+                        self.observables = p.observables;
                     }
                     Ok(r) => self.error(format!("unexpected answer {r:?}")),
                     Err(e) => {
@@ -471,7 +703,8 @@ impl KappaApp {
                 self.progress = None;
                 self.plot = Plot::default();
                 self.log.clear();
-                self.files.clear();
+                self.outputs.clear();
+                self.clear_sim_views();
                 self.file_selected = None;
                 self.file_lines.clear();
             }
@@ -495,7 +728,7 @@ impl KappaApp {
                 }
             }
             (Tag::Log, Ok(Response::Log(s))) => self.log = s,
-            (Tag::Files, Ok(Response::Files(l))) => self.files = l,
+            (Tag::Files, Ok(Response::Files(l))) => self.outputs = l,
             (Tag::FileLines(f), Ok(Response::Lines(l))) => {
                 if self.file_selected.as_ref() == Some(&f) {
                     self.file_lines = l;
@@ -506,7 +739,9 @@ impl KappaApp {
                 self.send(Tag::Progress, Request::Progress);
                 self.refresh();
             }
-            (Tag::Export(_, p), Ok(Response::Text(s))) | (Tag::Trace(p), Ok(Response::Text(s))) => {
+            (Tag::Export(_, p), Ok(Response::Text(s)))
+            | (Tag::Trace(p), Ok(Response::Text(s)))
+            | (Tag::SaveText(p), Ok(Response::Text(s))) => {
                 self.write_file(&p, s.as_bytes())
             }
             (Tag::Zip(p), Ok(Response::Zip { base64 })) => match base64_decode(&base64) {
@@ -536,9 +771,48 @@ impl KappaApp {
         if self.edited_at.is_some_and(|t| t.elapsed() >= RELOAD_DELAY) {
             self.edited_at = None;
             self.load_gen += 1;
-            let files = vec![ProjectFile { name: self.file_name.clone(), content: self.text.clone() }];
+            let files = self.files.iter().map(|f| ProjectFile { name: f.name.clone(), content: f.text.clone() }).collect();
             self.send(Tag::Load(self.load_gen), Request::LoadProject { files });
         }
+        if let Some((url, rx)) = &self.fetching {
+            match rx.try_recv() {
+                Ok(r) => {
+                    let url = url.clone();
+                    self.fetching = None;
+                    match r {
+                        Ok(text) => {
+                            self.set_project(vec![ModelFile::new(&name_of_url(&url), &text)]);
+                            self.show_url = false;
+                        }
+                        Err(e) => self.error(e),
+                    }
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    let url = url.clone();
+                    self.fetching = None;
+                    self.error(format!("{url}: the download stopped"));
+                }
+            }
+        }
+        if let Some((path, rect, ppp, rx)) = &self.png {
+            match rx.try_recv() {
+                Ok(img) => {
+                    let (path, rect, ppp) = (path.clone(), *rect, *ppp);
+                    self.png = None;
+                    match encode_png(&crop(&img, rect, ppp)) {
+                        Ok(data) => self.write_file(&path, &data),
+                        Err(e) => self.error(format!("png: {e}")),
+                    }
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.png = None;
+                    self.error("png: no screenshot (no renderer)");
+                }
+            }
+        }
+        self.request_views();
         if self.sim == Sim::Running && self.last_poll.is_none_or(|t| t.elapsed() >= POLL) {
             self.last_poll = Some(Instant::now());
             if !self.waiting(|t| *t == Tag::Progress) {
@@ -564,6 +838,33 @@ impl KappaApp {
             egui::CentralPanel::default().show(ui, |ui| self.editor_ui(ui));
         });
         egui::CentralPanel::default().show(ui, |ui| self.results(ui));
+        if self.show_url {
+            let mut open = true;
+            let mut go = false;
+            egui::Window::new("Open URL").open(&mut open).collapsible(false).show(ui.ctx(), |ui| {
+                ui.horizontal(|ui| {
+                    let l = ui.label("URL");
+                    let r = ui
+                        .add(egui::TextEdit::singleline(&mut self.url).desired_width(420.0).hint_text("https://…/model.ka"))
+                        .labelled_by(l.id);
+                    go = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                });
+                let can = self.fetching.is_none() && !self.url.trim().is_empty();
+                go |= ui.add_enabled(can, egui::Button::new("Open")).clicked();
+                go &= can;
+                if self.fetching.is_some() {
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Spinner::new());
+                        ui.label("downloading…");
+                    });
+                }
+            });
+            if go {
+                let u = self.url.clone();
+                self.open_url(u);
+            }
+            self.show_url = open && self.show_url;
+        }
         if self.show_about {
             let mut open = true;
             egui::Window::new("About").open(&mut open).collapsible(false).show(ui.ctx(), |ui| {
@@ -578,10 +879,7 @@ impl KappaApp {
         egui::MenuBar::new().ui(ui, |ui| {
             ui.menu_button("File", |ui| {
                 if ui.button("New").clicked() {
-                    self.text.clear();
-                    self.path = None;
-                    self.file_name = DEFAULT_FILE.into();
-                    self.edited();
+                    self.set_project(vec![ModelFile::new(DEFAULT_FILE, "")]);
                     ui.close();
                 }
                 if ui.button("Open…").clicked() {
@@ -590,6 +888,35 @@ impl KappaApp {
                         self.open(p);
                     }
                 }
+                if ui.button("Open URL…").clicked() {
+                    self.show_url = true;
+                    ui.close();
+                }
+                ui.separator();
+                if ui.button("New file").clicked() {
+                    self.new_file();
+                    ui.close();
+                }
+                if ui.button("Add file…").clicked() {
+                    ui.close();
+                    if let Some(p) = (self.open_dialog)() {
+                        self.add(p);
+                    }
+                }
+                let many = self.files.len() > 1;
+                if ui.add_enabled(many, egui::Button::new("Close file")).clicked() {
+                    self.close_file();
+                    ui.close();
+                }
+                if ui.add_enabled(many && self.current > 0, egui::Button::new("Move file left")).clicked() {
+                    self.move_file(-1);
+                    ui.close();
+                }
+                if ui.add_enabled(many && self.current + 1 < self.files.len(), egui::Button::new("Move file right")).clicked() {
+                    self.move_file(1);
+                    ui.close();
+                }
+                ui.separator();
                 if ui.button("Save").clicked() {
                     ui.close();
                     self.save();
@@ -610,17 +937,42 @@ impl KappaApp {
                 }
             });
             ui.separator();
-            let name = match &self.path {
+            let name = match self.path() {
                 Some(p) => p.display().to_string(),
-                None => format!("{} (not saved)", self.file_name),
+                None => format!("{} (not saved)", self.file_name()),
             };
             ui.weak(name);
         });
     }
 
     fn editor_ui(&mut self, ui: &mut egui::Ui) {
-        let label = ui.strong("Model");
-        let out = editor::editor_ui(ui, &mut self.text, &self.file_name, &self.diagnostics, &mut self.jump, label.id);
+        let mut label = None;
+        let mut select = None;
+        let mut add = false;
+        ui.horizontal_wrapped(|ui| {
+            label = Some(ui.strong("Model"));
+            ui.separator();
+            for (i, f) in self.files.iter().enumerate() {
+                let errors = self.diagnostics.iter().any(|d| {
+                    d.severity == Severity::Error && d.range.as_ref().is_some_and(|r| r.file == f.name)
+                });
+                let text = if errors { RichText::new(&f.name).color(editor::ERROR_COLOR) } else { RichText::new(&f.name) };
+                if ui.selectable_label(i == self.current, text).clicked() {
+                    select = Some(i);
+                }
+            }
+            add = ui.small_button("+").on_hover_text("New file").clicked();
+        });
+        if let Some(i) = select {
+            self.current = i;
+        }
+        if add {
+            self.new_file();
+        }
+        let Some(label) = label else { return };
+        let i = self.current.min(self.files.len().saturating_sub(1));
+        let Some(f) = self.files.get_mut(i) else { return };
+        let out = editor::editor_ui(ui, &mut f.text, &f.name, &self.diagnostics, &mut self.jump, label.id);
         if out.changed {
             self.edited();
         }
@@ -650,8 +1002,13 @@ impl KappaApp {
                 let r = ui.add(b);
                 if r.clicked() {
                     if let Some(range) = &d.range {
-                        let (a, b) = editor::byte_range(&self.text, range);
-                        jump = Some((editor::char_offset(&self.text, a), editor::char_offset(&self.text, b)));
+                        // the diagnostic's file, shown
+                        if let Some(i) = self.files.iter().position(|f| f.name == range.file) {
+                            self.current = i;
+                            let text = &self.files[i].text;
+                            let (a, b) = editor::byte_range(text, range);
+                            jump = Some((editor::char_offset(text, a), editor::char_offset(text, b)));
+                        }
                     }
                 }
             }
@@ -760,6 +1117,13 @@ impl KappaApp {
             ui.selectable_value(&mut self.tab, Tab::Plot, "Plot");
             ui.selectable_value(&mut self.tab, Tab::Log, "Log");
             ui.selectable_value(&mut self.tab, Tab::Outputs, "Outputs");
+            ui.selectable_value(&mut self.tab, Tab::Snapshots, "Snapshots");
+            ui.selectable_value(&mut self.tab, Tab::Din, "DIN");
+            ui.separator();
+            ui.selectable_value(&mut self.tab, Tab::ContactMap, "Contact map");
+            ui.selectable_value(&mut self.tab, Tab::Influences, "Influences");
+            ui.selectable_value(&mut self.tab, Tab::Constraints, "Constraints");
+            ui.selectable_value(&mut self.tab, Tab::Polymers, "Polymers");
             if before != self.tab && self.sim != Sim::None {
                 self.refresh();
             }
@@ -777,6 +1141,12 @@ impl KappaApp {
                 });
             }
             Tab::Outputs => self.outputs_ui(ui),
+            Tab::Snapshots => self.snapshots_ui(ui),
+            Tab::Din => self.din_ui(ui),
+            Tab::ContactMap => self.contact_map_ui(ui),
+            Tab::Influences => self.influences_ui(ui),
+            Tab::Constraints => self.constraints_ui(ui),
+            Tab::Polymers => self.polymers_ui(ui),
         }
     }
 
@@ -836,6 +1206,9 @@ impl KappaApp {
                     self.export_plot(ext);
                 }
             }
+            if ui.add_enabled(has && self.png.is_none(), egui::Button::new("Export PNG…")).clicked() {
+                self.export_png(ui.ctx());
+            }
             let lines = self.plot.series.len();
             let shown = self.plot_lines().len();
             ui.weak(format!("{lines} lines, {shown} series shown"));
@@ -851,11 +1224,26 @@ impl KappaApp {
             p = p.y_axis_formatter(|m, _| plot::tick_label(10f64.powf(m.value)));
         }
         let names: Vec<(String, Color32)> = lines.iter().map(|(c, _)| (self.plot.legend[*c].clone(), plot::egui_color(*c, n))).collect();
-        p.show(ui, move |pui| {
+        let r = p.show(ui, move |pui| {
             for ((_, pts), (name, color)) in lines.into_iter().zip(names) {
                 pui.line(egui_plot::Line::new(name, egui_plot::PlotPoints::from(pts)).color(color));
             }
         });
+        self.plot_rect = Some(r.response.rect);
+    }
+
+    /// Save the plot as shown as a PNG image: a screenshot of the next
+    /// frame (`ViewportCommand::Screenshot`), cut to the plot
+    pub fn export_png(&mut self, ctx: &egui::Context) {
+        let Some(rect) = self.plot_rect else { return self.error("png: no plot shown") };
+        let Some(path) = (self.save_dialog)("plot.png") else { return };
+        let (tx, rx) = mpsc::channel();
+        let c = ctx.clone();
+        ctx.request_screenshot(move |img| {
+            let _ = tx.send(img);
+            c.request_repaint();
+        });
+        self.png = Some((path, rect, ctx.pixels_per_point(), rx));
     }
 
     fn outputs_ui(&mut self, ui: &mut egui::Ui) {
@@ -869,13 +1257,13 @@ impl KappaApp {
             }
         });
         ui.separator();
-        if self.files.is_empty() {
+        if self.outputs.is_empty() {
             ui.weak("no output file ($PRINT ... > \"file\")");
             return;
         }
         let mut select = None;
         ui.horizontal_wrapped(|ui| {
-            for f in &self.files {
+            for f in &self.outputs {
                 let on = self.file_selected.as_ref() == Some(f);
                 if ui.selectable_label(on, f).clicked() {
                     select = Some(f.clone());
@@ -911,6 +1299,37 @@ mod tests {
         assert_eq!(base64_decode("aGVsbG8gd29ybGQ="), Ok(b"hello world".to_vec()));
         assert_eq!(base64_decode(""), Ok(vec![]));
         assert!(base64_decode("a$").is_err());
+    }
+
+    #[test]
+    fn url_names() {
+        assert_eq!(name_of_url("https://example.org/models/abc.ka"), "abc.ka");
+        assert_eq!(name_of_url("http://127.0.0.1:8080/m/x.ka?raw=1"), "x.ka");
+        assert_eq!(name_of_url("https://example.org"), "model.ka");
+        assert_eq!(name_of_url("https://example.org/"), "model.ka");
+    }
+
+    #[test]
+    fn crop_and_png() -> Result<(), String> {
+        // 4x3 pixels, at 2 pixels per point: points (0.5,0.5)-(1.5,1.5) are
+        // pixels (1,1)-(3,3)
+        let mut px = vec![Color32::BLACK; 12];
+        px[4 + 1] = Color32::RED;
+        let img = egui::ColorImage::new([4, 3], px);
+        let c = crop(&img, egui::Rect::from_min_max(egui::pos2(0.5, 0.5), egui::pos2(1.5, 1.5)), 2.0);
+        assert_eq!(c.resolution(), [2, 2]);
+        assert_eq!(c.pixels()[0], Color32::RED);
+        // out of the image: clamped
+        let c = crop(&img, egui::Rect::from_min_max(egui::pos2(1.0, 1.0), egui::pos2(99.0, 99.0)), 1.0);
+        assert_eq!(c.resolution(), [3, 2]);
+        let png = encode_png(&c)?;
+        let d = png::Decoder::new(std::io::Cursor::new(png));
+        let mut r = d.read_info().map_err(|e| e.to_string())?;
+        let mut buf = vec![0; r.output_buffer_size().ok_or("size")?];
+        let info = r.next_frame(&mut buf).map_err(|e| e.to_string())?;
+        assert_eq!((info.width, info.height, info.color_type), (3, 2, png::ColorType::Rgba));
+        assert_eq!(&buf[0..4], &[255, 0, 0, 255]);
+        Ok(())
     }
 
     #[test]

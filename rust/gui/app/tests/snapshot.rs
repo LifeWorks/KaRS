@@ -3,6 +3,10 @@
 //! the pixels depend on the renderer (made with Mesa's lavapipe software
 //! Vulkan on Linux, as CI's Linux job has it); elsewhere the test passes
 //! without rendering. `UPDATE_SNAPSHOTS=true` rewrites the images.
+//!
+//! Step 15c changed the UI (file tabs, the new result tabs): its images
+//! have new names (`*_15c`); the images of 15a-egui (`editor_error.png`,
+//! `plot_seed1.png`) are no longer used and were removed.
 
 use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
@@ -11,6 +15,10 @@ use kappa_gui_core::EngineHandle;
 use std::time::{Duration, Instant};
 
 type R<T> = Result<T, String>;
+
+/// One wgpu harness at a time: two at once on lavapipe crash the test
+/// process (SIGSEGV, 375709)
+static GPU: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn wait(h: &mut Harness<'_, KappaApp>, what: &str, cond: impl Fn(&KappaApp) -> bool) -> R<()> {
     let t0 = Instant::now();
@@ -32,6 +40,7 @@ fn snapshots() -> R<()> {
         eprintln!("snapshots skipped (KAPPA_GUI_SNAPSHOTS is not 1)");
         return Ok(());
     }
+    let _gpu = GPU.lock().unwrap_or_else(|e| e.into_inner());
     let engine = EngineHandle::spawn().map_err(|e| e.to_string())?;
     let app = KappaApp::new(engine, None);
     let mut h = Harness::builder()
@@ -41,7 +50,7 @@ fn snapshots() -> R<()> {
     // the editor with a located syntax error and its message
     h.get_by_label("Model").set_text_value_accesskit("%agent: A(x{u p)\n%init: 10 A()\n// a comment\n%obs: 'A' |A()|\n");
     wait(&mut h, "the error", |a| a.project_ok == Some(false) && !a.is_busy())?;
-    h.snapshot("editor_error");
+    h.snapshot("editor_error_15c");
     // abc.ka simulated to T = 100 with seed 1: the plot
     h.get_by_label("Model").set_text_value_accesskit(kappa_gui_app::app::DEFAULT_MODEL);
     wait(&mut h, "abc.ka", |a| a.project_ok == Some(true) && !a.is_busy())?;
@@ -49,6 +58,54 @@ fn snapshots() -> R<()> {
     let _ = h.run_ok();
     h.get_by_label("Start").click();
     wait(&mut h, "the pause", |a| a.sim == Sim::Paused && !a.is_busy())?;
-    h.snapshot("plot_seed1");
+    h.snapshot("plot_seed1_15c");
+    // the contact map and the influence map of abc.ka (step 15c)
+    h.get_by_label("Contact map").click();
+    wait(&mut h, "the contact map", |a| a.views.contact_map.is_some() && !a.is_busy())?;
+    h.snapshot("contact_map_15c");
+    h.get_by_label("Influences").click();
+    wait(&mut h, "the influence map", |a| a.views.influence_map.is_some() && !a.is_busy())?;
+    h.snapshot("influence_map_15c");
+    Ok(())
+}
+
+/// The plot's PNG export (needs a renderer: the screenshot of the next
+/// frame, cut to the plot): abc.ka at T = 30, seed 1
+#[test]
+fn png_export() -> R<()> {
+    if std::env::var("KAPPA_GUI_SNAPSHOTS").as_deref() != Ok("1") {
+        eprintln!("png export skipped (KAPPA_GUI_SNAPSHOTS is not 1)");
+        return Ok(());
+    }
+    let _gpu = GPU.lock().unwrap_or_else(|e| e.into_inner());
+    let engine = EngineHandle::spawn().map_err(|e| e.to_string())?;
+    let app = KappaApp::new(engine, None);
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1200.0, 760.0))
+        .wgpu()
+        .build_ui_state(|ui: &mut egui::Ui, app: &mut KappaApp| app.show(ui), app);
+    wait(&mut h, "abc.ka", |a| a.project_ok == Some(true) && !a.is_busy())?;
+    h.get_by_label("Seed").set_text_value_accesskit("1");
+    h.get_by_label("Pause condition").set_text_value_accesskit("[T] > 30");
+    let _ = h.run_ok();
+    h.get_by_label("Start").click();
+    wait(&mut h, "the pause", |a| a.sim == Sim::Paused && !a.is_busy())?;
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("png-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join("plot.png");
+    let p2 = path.clone();
+    h.state_mut().save_dialog = Box::new(move |_| Some(p2.clone()));
+    h.get_by_label("Export PNG…").click();
+    wait(&mut h, "the png", |a| !a.is_busy())?;
+    let data = std::fs::read(&path).map_err(|e| format!("{e} ({:?})", h.state().messages))?;
+    let mut r = png::Decoder::new(std::io::Cursor::new(data)).read_info().map_err(|e| e.to_string())?;
+    let mut buf = vec![0; r.output_buffer_size().ok_or("size")?];
+    let info = r.next_frame(&mut buf).map_err(|e| e.to_string())?;
+    // the plot's area: most of the central panel, not the whole window
+    assert!(info.width > 300 && info.width < 1200 && info.height > 200 && info.height < 760, "{}x{}", info.width, info.height);
+    // drawn: not one colour
+    let first = &buf[0..4];
+    assert!(buf.chunks(4).any(|p| p != first), "a blank image");
+    let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }

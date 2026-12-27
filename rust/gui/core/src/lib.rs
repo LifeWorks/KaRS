@@ -23,8 +23,8 @@
 
 use kamoha::kfiles::{Catalog, Parsed, ParserEnv};
 use kappa_gui_api::{
-    ApiError, ApiResult, Diagnostic, OutputCounts, Plot, PlotFormat, PlotLimit, Progress, ProjectFile, ProjectStatus,
-    Range, Request, Response, Severity, SimulationParameter,
+    ApiError, ApiResult, DinFormat, Diagnostic, OutputCounts, Plot, PlotFormat, PlotLimit, Progress, ProjectFile,
+    ProjectStatus, Range, Request, Response, Severity, SimulationParameter, SnapshotFormat,
 };
 use kasim::agent::facade::{Facade, RunTask};
 use kasim::agent::proto::{Message, SimParam};
@@ -35,6 +35,7 @@ use std::rc::Rc;
 
 mod handle;
 pub mod outputs;
+pub mod views;
 pub use handle::{EngineHandle, Pending, Waker};
 
 /// The stack of the engine thread: the CLI's (`KaSim` runs on a 1 GiB
@@ -86,15 +87,6 @@ fn string_of_agent(a: &kappa_kasa::public_data::AgentKind) -> String {
     }
 }
 
-fn kasa_fatal(f: kasa::Fatal) -> String {
-    match f {
-        kasa::Fatal::Exn(e) => e.to_printexc(),
-        kasa::Fatal::Text(t) => t,
-        kasa::Fatal::Exit(n) => format!("Stdlib.Exit({n})"),
-        kasa::Fatal::Diverges => "Diverges".into(),
-    }
-}
-
 /// The KaSa warnings of the old UI's editor (`tab_editor.ml`,
 /// `init_dead_rules` and `init_dead_agents`, both on by default): the KaSa
 /// agent's `INIT` with the parsed project, then `DEAD_RULES` (a warning
@@ -102,22 +94,20 @@ fn kasa_fatal(f: kasa::Fatal) -> String {
 /// `DEAD_AGENTS` (a warning "Dead agent ..." per position of the agent).
 /// An analysis that fails is one warning with its message.
 pub fn kasa_warnings(compil: kappa_grammar::ast::ParsingCompil) -> Vec<Diagnostic> {
-    let mut out = Vec::new();
-    // an OCaml exception raised inside an analysis is a `Raised` panic
-    let analyse = move || {
-        let state = kasa::export_to::init_server(compil)?;
+    warnings_of(&mut views::Kasa::new(compil))
+}
+
+/// [`kasa_warnings`] on a KaSa session (which keeps its results for the
+/// views of the project)
+fn warnings_of(k: &mut views::Kasa) -> Vec<Diagnostic> {
+    let r = k.run(|state| {
         let (state, rules) = kasa::export_api::get_dead_rules(state)?;
         let (state, agents) = kasa::export_api::get_dead_agents(state)?;
-        Ok::<_, kasa::Fatal>((state, rules, agents))
-    };
-    match kappa_params::exception::catch(analyse) {
-        Ok(Ok((state, rules, agents))) => {
-            if !kappa_params::exception_without_parameter::is_empty_exceptions_caught_and_uncaught(&state.errors) {
-                // the agent answers ERROR with its error log
-                let log = kappa_params::exception_without_parameter::to_json(&state.errors).to_compact_string();
-                out.push(warning(format!("KaSa: static analysis failed: {log}"), None));
-                return out;
-            }
+        Ok((state, (rules, agents)))
+    });
+    let mut out = Vec::new();
+    match r {
+        Ok((rules, agents)) => {
             for r in rules.iter().filter(|r| !r.rule_hidden) {
                 out.push(warning(format!("Dead rule {}", string_of_rule(r)), range_of_loc(&r.rule_position)));
             }
@@ -127,8 +117,7 @@ pub fn kasa_warnings(compil: kappa_grammar::ast::ParsingCompil) -> Vec<Diagnosti
                 }
             }
         }
-        Ok(Err(f)) => out.push(warning(format!("KaSa: static analysis failed: {}", kasa_fatal(f)), None)),
-        Err(e) => out.push(warning(format!("KaSa: static analysis failed: {}", e.to_printexc()), None)),
+        Err(e) => out.extend(e.messages.into_iter().map(|m| warning(m.text, None))),
     }
     out
 }
@@ -152,6 +141,8 @@ pub struct Engine {
     task: Option<RunTask>,
     /// the global `Random` state and colour store of the KaSim agent
     colors: Colors,
+    /// the KaSa session of the compiled project (the KaSa agent's)
+    kasa: Option<views::Kasa>,
 }
 
 impl Default for Engine {
@@ -173,6 +164,7 @@ impl Engine {
             simulation: None,
             task: None,
             colors,
+            kasa: None,
         }
     }
 
@@ -228,7 +220,7 @@ impl Engine {
             Request::Log => {
                 let f = self.detail()?;
                 let f = f.borrow();
-                Ok(Response::Log(ocaml_compat::ostr::of_bytes(&f.sink.log.bytes)))
+                Ok(Response::Log(views::text_of(&f.sink.log.bytes)))
             }
             Request::Intervention { text } => self.intervention(&text).map(Response::Intervention),
             Request::ExportPlot { format } => {
@@ -236,8 +228,8 @@ impl Engine {
                 let f = f.borrow();
                 let (legend, series) = (&f.sink.legend, &f.sink.series);
                 Ok(Response::Text(match format {
-                    PlotFormat::Csv => ocaml_compat::ostr::of_bytes(&outputs::export_plot(legend, series, false)),
-                    PlotFormat::Tsv => ocaml_compat::ostr::of_bytes(&outputs::export_plot(legend, series, true)),
+                    PlotFormat::Csv => views::text_of(&outputs::export_plot(legend, series, false)),
+                    PlotFormat::Tsv => views::text_of(&outputs::export_plot(legend, series, true)),
                     PlotFormat::Json => outputs::write_plot(legend, series),
                 }))
             }
@@ -268,6 +260,85 @@ impl Engine {
                     Err(e) => Err(api_error(vec![kasim::agent::facade::catch_error(&e)])),
                 }
             }
+            Request::ContactMap { accuracy } => {
+                self.kasa()?.run(|s| views::contact_map(accuracy, s)).map(Response::ContactMap)
+            }
+            Request::InfluenceMap { accuracy, local } => {
+                self.kasa()?.run(|s| views::influence_map(accuracy, local, s)).map(Response::InfluenceMap)
+            }
+            Request::Constraints => self.kasa()?.run(views::constraints).map(Response::Panels),
+            Request::Polymers { accuracy_cm, accuracy_scc } => {
+                self.kasa()?.run(|s| views::polymers(accuracy_cm, accuracy_scc, s)).map(Response::Panels)
+            }
+            Request::Snapshots => {
+                let f = self.detail()?;
+                let f = f.borrow();
+                Ok(Response::Names(f.sink.snapshots.keys().cloned().collect()))
+            }
+            Request::Snapshot { name } => {
+                let f = self.detail()?;
+                let f = f.borrow();
+                match f.sink.snapshots.get(&name) {
+                    Some(s) => Ok(Response::Snapshot(views::snapshot(&name, s))),
+                    None => Err(ApiError::msg(format!("snapshot {name} not found"))),
+                }
+            }
+            Request::ExportSnapshot { name, format } => {
+                let f = self.detail()?;
+                let f = f.borrow();
+                let Some(s) = f.sink.snapshots.get(&name) else {
+                    return Err(ApiError::msg(format!("snapshot {name} not found")));
+                };
+                Ok(Response::Text(match format {
+                    SnapshotFormat::Kappa => views::snapshot_kappa(s),
+                    SnapshotFormat::Json => kasim::outputs::write_snapshot(s),
+                    SnapshotFormat::Dot => {
+                        let mut fm = ocaml_compat::format::Formatter::new();
+                        kasim::outputs::print_dot_snapshot(&mut fm, &mut self.colors, None, s);
+                        views::text_of(&fm.take_buffer())
+                    }
+                }))
+            }
+            Request::Dins => {
+                let f = self.detail()?;
+                let f = f.borrow();
+                // a name once (KaSim's file of that name holds the last one)
+                let mut names: Vec<String> = Vec::new();
+                for (n, _) in &f.sink.dins {
+                    if !names.contains(n) {
+                        names.push(n.clone());
+                    }
+                }
+                Ok(Response::Names(names))
+            }
+            Request::Din { name } => {
+                let f = self.detail()?;
+                let f = f.borrow();
+                match f.sink.dins.iter().rev().find(|(n, _)| *n == name) {
+                    Some((n, d)) => Ok(Response::Din(views::din(n, d))),
+                    None => Err(ApiError::msg(format!("flux map {name} not found"))),
+                }
+            }
+            Request::ExportDin { name, format } => {
+                let f = self.detail()?;
+                let f = f.borrow();
+                let Some((_, d)) = f.sink.dins.iter().rev().find(|(n, _)| *n == name) else {
+                    return Err(ApiError::msg(format!("flux map {name} not found")));
+                };
+                Ok(Response::Text(match format {
+                    DinFormat::Json => kasim::outputs::write_din(&d.rules, &d.data, d.end),
+                    DinFormat::Dot | DinFormat::Html => {
+                        let mut fm = ocaml_compat::format::Formatter::new();
+                        if format == DinFormat::Dot {
+                            kasim::outputs::print_dot_din(&mut fm, None, &d.rules, &d.data);
+                        } else {
+                            kasim::outputs::print_html_din(&mut fm, &d.rules, &d.data, d.end);
+                        }
+                        fm.print_flush();
+                        views::text_of(&fm.take_buffer())
+                    }
+                }))
+            }
             Request::Version => Ok(Response::Version(format!(
                 "kappa-gui-core {} (Kappa Simulator: {})",
                 env!("CARGO_PKG_VERSION"),
@@ -282,6 +353,7 @@ impl Engine {
     /// dead rules and agents. The simulation, if any, is kept.
     pub fn load(&mut self, files: Vec<ProjectFile>) -> ProjectStatus {
         self.model = None;
+        self.kasa = None;
         self.catalog = Catalog::create();
         let mut diagnostics = Vec::new();
         for (i, f) in files.into_iter().enumerate() {
@@ -310,13 +382,25 @@ impl Engine {
             Ok(f) => {
                 let observables = f.sink.legend.iter().skip(1).cloned().collect();
                 self.model = Some(Ok(Rc::new(RefCell::new(f))));
-                ProjectStatus { ok: true, diagnostics: kasa_warnings((*ast).clone()), observables }
+                let mut k = views::Kasa::new((*ast).clone());
+                let diagnostics = warnings_of(&mut k);
+                self.kasa = Some(k);
+                ProjectStatus { ok: true, diagnostics, observables }
             }
             Err(l) => {
                 let diagnostics = of_messages(l.clone());
                 self.model = Some(Err(l));
                 ProjectStatus { ok: false, diagnostics, observables: Vec::new() }
             }
+        }
+    }
+
+    /// The KaSa session of the project, if it compiled
+    fn kasa(&mut self) -> Result<&mut views::Kasa, ApiError> {
+        match (&mut self.kasa, &self.model) {
+            (Some(k), _) => Ok(k),
+            (None, None) => Err(ApiError::msg("Parse not done")),
+            (None, Some(_)) => Err(ApiError::msg("The project has errors")),
         }
     }
 

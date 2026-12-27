@@ -65,8 +65,8 @@ fn fill(h: &mut Harness<'_, KappaApp>, label: &str, text: &str) {
 
 fn set_model(h: &mut Harness<'_, KappaApp>, text: &str) -> R<()> {
     fill(h, "Model", text);
-    if h.state().text != text {
-        return Err(format!("the editor has {:?}", h.state().text));
+    if h.state().text() != text {
+        return Err(format!("the editor has {:?}", h.state().text()));
     }
     wait(h, "the project reloaded", loaded)
 }
@@ -111,7 +111,7 @@ fn editor_errors() -> R<()> {
     assert!(has_text(&h, "[model.ka:1:"));
     assert!(disabled(&h, "Start"));
     // the underline: the editor's layout marks the range
-    let m = editor::marks(&h.state().text, "model.ka", &h.state().diagnostics);
+    let m = editor::marks(h.state().text(), "model.ka", &h.state().diagnostics);
     assert_eq!(m.len(), 1);
     // a compilation error, located; a click on it selects its range in the editor
     let model = "%agent: A(x)\n%init: 10 B()\n";
@@ -363,8 +363,8 @@ fn interventions_outputs_log() -> R<()> {
     assert!(h.state().messages.iter().any(|(s, _)| *s == Severity::Error), "{:?}", h.state().messages);
 
     click(&mut h, "Outputs");
-    wait(&mut h, "the files", |a| a.files.len() == 2 && !a.is_busy())?;
-    assert_eq!(h.state().files, ["ab.txt", "time.txt"]);
+    wait(&mut h, "the files", |a| a.outputs.len() == 2 && !a.is_busy())?;
+    assert_eq!(h.state().outputs, ["ab.txt", "time.txt"]);
     click(&mut h, "time.txt");
     wait(&mut h, "time.txt", |a| !a.file_lines.is_empty() && !a.is_busy())?;
     assert_eq!(h.state().file_lines, ["time: 30.0032078729", "time: 60.0017502316"]);
@@ -424,7 +424,7 @@ fn files_save_open() -> R<()> {
     h.state_mut().save_as();
     wait(&mut h, "reload", loaded)?;
     assert_eq!(std::fs::read_to_string(&p).map_err(|e| e.to_string())?, abc());
-    assert_eq!(h.state().file_name, "mine.ka");
+    assert_eq!(h.state().file_name(), "mine.ka");
     let other = dir.join("other.ka");
     std::fs::write(&other, "%agent: A(x)\n%init: 10 B()\n").map_err(|e| e.to_string())?;
     let o = other.clone();
@@ -468,5 +468,125 @@ fn plot_window_and_trace() -> R<()> {
     let v: serde_json::Value = serde_json::from_slice(&t).map_err(|e| e.to_string())?;
     assert!(v["trace"].as_array().is_some_and(|a| a.len() > 100), "{}", v["trace"]);
     let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+// ---------------------------------------------------------------------
+// 15c-egui: the rest of 15b (several files, a model from a URL)
+// ---------------------------------------------------------------------
+
+/// Several files in a project: added from the File menu (the dialog),
+/// shown as tabs, parsed in order (the observables' order), an error
+/// located in its file (a click on it shows that file), moved, closed
+#[test]
+fn project_files() -> R<()> {
+    let mut h = harness()?;
+    wait(&mut h, "abc.ka loaded", loaded)?;
+    let dir = scratch("project")?;
+    let a = dir.join("a.ka");
+    let b = dir.join("b.ka");
+    std::fs::write(&a, "%agent: A(x{u p})\n%init: 10 A()\n%obs: 'a' |A(x{u})|\n").map_err(|e| e.to_string())?;
+    std::fs::write(&b, "%obs: 'b' |A(x{p})|\n'r' A(x{u}) -> A(x{p}) @ 1\n").map_err(|e| e.to_string())?;
+    let pa = a.clone();
+    h.state_mut().open_dialog = Box::new(move || Some(pa.clone()));
+    click(&mut h, "File");
+    click(&mut h, "Open…");
+    wait(&mut h, "a.ka", loaded)?;
+    // b.ka needs a.ka's agent: alone it does not compile
+    assert_eq!(h.state().project_ok, Some(true), "{:?}", h.state().diagnostics);
+    let pb = b.clone();
+    h.state_mut().open_dialog = Box::new(move || Some(pb.clone()));
+    click(&mut h, "File");
+    click(&mut h, "Add file…");
+    wait(&mut h, "a.ka + b.ka", loaded)?;
+    assert_eq!(h.state().files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["a.ka", "b.ka"]);
+    assert_eq!(h.state().file_name(), "b.ka");
+    assert_eq!(h.state().project_ok, Some(true), "{:?}", h.state().diagnostics);
+    assert_eq!(h.state().observables, ["a", "b"]);
+    // the same file again: refused
+    click(&mut h, "File");
+    click(&mut h, "Add file…");
+    assert!(h.state().messages.iter().any(|(_, m)| m.contains("already has a file named b.ka")), "{:?}", h.state().messages);
+    // the order: b first
+    click(&mut h, "File");
+    click(&mut h, "Move file left");
+    wait(&mut h, "b.ka + a.ka", loaded)?;
+    assert_eq!(h.state().observables, ["b", "a"]);
+    assert_eq!(h.state().current, 0);
+    // an error in a.ka (shown: its tab), located there; from b.ka's tab a
+    // click on it shows a.ka with the range selected
+    click(&mut h, "a.ka");
+    assert_eq!(h.state().file_name(), "a.ka");
+    set_model(&mut h, "%agent: A(x{u p})\n%init: 10 B()\n%obs: 'a' |A(x{u})|\n")?;
+    assert_eq!(h.state().project_ok, Some(false));
+    let d = h.state().diagnostics.first().cloned().ok_or("no diagnostic")?;
+    assert_eq!(d.range.as_ref().map(|r| r.file.as_str()), Some("a.ka"));
+    click(&mut h, "b.ka");
+    assert_eq!(h.state().file_name(), "b.ka");
+    click(&mut h, &kappa_gui_app::app::describe(&d));
+    frames(&mut h);
+    assert_eq!(h.state().file_name(), "a.ka");
+    let text = h.state().text().to_string();
+    let r = d.range.clone().ok_or("no range")?;
+    let (x, y) = editor::byte_range(&text, &r);
+    assert_eq!(&text[x..y], "B");
+    assert_eq!(h.state().selection, Some((editor::char_offset(&text, x), editor::char_offset(&text, y))));
+    // a new empty file, then closed
+    click(&mut h, "+");
+    assert_eq!(h.state().file_name(), "untitled-1.ka");
+    assert_eq!(h.state().files.len(), 3);
+    click(&mut h, "File");
+    click(&mut h, "Close file");
+    assert_eq!(h.state().files.len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+/// A local HTTP server serving `body` at `/models/abc.ka` (404 elsewhere)
+/// until the test ends: its address
+fn http_server(body: String) -> R<String> {
+    let server = tiny_http::Server::http("127.0.0.1:0").map_err(|e| e.to_string())?;
+    let addr = server.server_addr().to_ip().ok_or("no address")?;
+    std::thread::spawn(move || {
+        for rq in server.incoming_requests() {
+            let r = if rq.url() == "/models/abc.ka" {
+                tiny_http::Response::from_string(body.clone())
+            } else {
+                tiny_http::Response::from_string("not found").with_status_code(404)
+            };
+            let _ = rq.respond(r);
+        }
+    });
+    Ok(format!("http://{addr}"))
+}
+
+/// Open a model from a URL (the old UI's `?model=URL`): File, Open URL…,
+/// the URL, Open; a URL that fails gives an error and keeps the project
+#[test]
+fn open_url() -> R<()> {
+    let base = http_server(abc().to_string())?;
+    let mut h = harness()?;
+    wait(&mut h, "abc.ka loaded", loaded)?;
+    set_model(&mut h, "%agent: A()\n")?;
+    click(&mut h, "File");
+    click(&mut h, "Open URL…");
+    fill(&mut h, "URL", &format!("{base}/missing.ka"));
+    click(&mut h, "Open");
+    wait(&mut h, "the failed download", |a| !a.is_busy())?;
+    assert!(h.state().messages.iter().any(|(s, m)| *s == Severity::Error && m.contains("missing.ka")), "{:?}", h.state().messages);
+    assert_eq!(h.state().text(), "%agent: A()\n");
+    fill(&mut h, "URL", &format!("{base}/models/abc.ka"));
+    click(&mut h, "Open");
+    wait(&mut h, "the downloaded model", |a| loaded(a) && a.text() == abc())?;
+    assert_eq!(h.state().file_name(), "abc.ka");
+    assert_eq!(h.state().project_ok, Some(true));
+    assert!(!h.state().show_url);
+    // the command line's URL
+    let engine = EngineHandle::spawn().map_err(|e| e.to_string())?;
+    let app = KappaApp::new(engine, Some(PathBuf::from(format!("{base}/models/abc.ka"))));
+    let mut h2 = Harness::builder()
+        .with_size(egui::vec2(1400.0, 900.0))
+        .build_ui_state(|ui: &mut egui::Ui, app: &mut KappaApp| app.show(ui), app);
+    wait(&mut h2, "the URL given at start", |a| loaded(a) && a.text() == abc())?;
     Ok(())
 }

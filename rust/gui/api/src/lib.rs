@@ -85,6 +85,196 @@ pub enum PlotFormat {
     Json,
 }
 
+/// KaSa's accuracy levels (`Public_data.accuracy_level`): the contact
+/// map has Low and High (High is the reachability analysis' map, the
+/// CLI's `--contact-map-accuracy-level high`); the influence map Low,
+/// Medium and High
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Accuracy {
+    #[default]
+    Low,
+    Medium,
+    High,
+    Full,
+}
+
+impl Accuracy {
+    pub fn name(self) -> &'static str {
+        match self {
+            Accuracy::Low => "low",
+            Accuracy::Medium => "medium",
+            Accuracy::High => "high",
+            Accuracy::Full => "full",
+        }
+    }
+}
+
+/// The kind of a site of the contact map (KaSa's `site_type`): a site
+/// with internal states and bonds is two sites of the map, as in KaSa's
+/// `contact.dot`
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SiteKind {
+    Internal,
+    Binding,
+    Counter,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CmSite {
+    pub name: String,
+    pub kind: SiteKind,
+    /// the internal states (an internal site)
+    pub states: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CmAgent {
+    pub name: String,
+    pub sites: Vec<CmSite>,
+}
+
+/// A site of a graph: (agent index, site index)
+pub type SiteRef = (usize, usize);
+
+/// The contact map (KaSa): its agents and sites in KaSa's order, its
+/// possible bonds (each once), and KaSa's own `contact.dot` for it
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactMap {
+    pub accuracy: Accuracy,
+    pub agents: Vec<CmAgent>,
+    pub bonds: Vec<(SiteRef, SiteRef)>,
+    /// what `KaSa --output-contact-map` writes (the same printer)
+    pub dot: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ImNodeKind {
+    Rule,
+    Var,
+}
+
+/// A node of the influence map: a rule (its id, KaSa's numbering) or an
+/// algebraic variable / observable
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImNode {
+    pub kind: ImNodeKind,
+    pub id: i64,
+    /// KaSa's flattened id: rules first, then variables (the order of
+    /// the nodes of the whole map)
+    pub flat: i64,
+    /// the label of KaSa's `influence.dot` (the rule's label, `_op` for
+    /// a reverse rule; `id:rule` without label; the variable's name)
+    pub label: String,
+    pub range: Option<Range>,
+}
+
+/// An influence: `from` activates (`positive`) or inhibits `to`; `label`
+/// is KaSa's `[i->j];...` (positions of agents, `j*` a side effect)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImEdge {
+    pub from: usize,
+    pub to: usize,
+    pub positive: bool,
+    pub label: String,
+}
+
+/// The influence map (KaSa), with KaSa's own `influence.dot` for it
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfluenceMap {
+    pub accuracy: Accuracy,
+    /// the local map's origin (an index of `nodes`)
+    pub origin: Option<usize>,
+    pub nodes: Vec<ImNode>,
+    pub edges: Vec<ImEdge>,
+    pub dot: String,
+}
+
+/// The part of the influence map around a node (the old UI's
+/// navigation: the KaSa agent's local influence map)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalInfluence {
+    /// the node, as [`ImNode::flat`]
+    pub origin: i64,
+    /// at most this many influences after / before it (`None`: no limit)
+    pub fwd: Option<i64>,
+    pub bwd: Option<i64>,
+    /// the radius ("Size Radius" of the old UI)
+    pub total: i64,
+}
+
+/// A text panel: a title and its lines (constraints, polymers)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextPanel {
+    pub title: String,
+    pub lines: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SgSite {
+    pub name: String,
+    /// the internal state, if any
+    pub state: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SgAgent {
+    pub name: String,
+    pub sites: Vec<SgSite>,
+}
+
+/// A species of a snapshot: how many, its agents and bonds, and its
+/// Kappa text
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Species {
+    pub count: i64,
+    pub agents: Vec<SgAgent>,
+    pub bonds: Vec<(SiteRef, SiteRef)>,
+    pub kappa: String,
+}
+
+/// A snapshot of the simulation (`$SNAPSHOT`, the old UI's snapshot tab)
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SnapshotView {
+    pub name: String,
+    pub event: i64,
+    pub time: f64,
+    pub species: Vec<Species>,
+    pub tokens: Vec<(String, String)>,
+    /// the whole snapshot as KaSim writes it (`.ka`)
+    pub kappa: String,
+}
+
+/// The snapshot files KaSim writes, chosen by the name's suffix there
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SnapshotFormat {
+    Kappa,
+    Dot,
+    Json,
+}
+
+/// A flux map (`$DIN`, the old UI's DIN tab)
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DinView {
+    pub name: String,
+    /// "absolute", "relative" or "probability"
+    pub kind: String,
+    pub start: f64,
+    pub end: f64,
+    /// the rules (rows and columns of the matrix)
+    pub rules: Vec<String>,
+    pub hits: Vec<i64>,
+    /// `fluxs[i][j]`: the flux of rule i on rule j
+    pub fluxs: Vec<Vec<f64>>,
+}
+
+/// The flux map files KaSim writes, chosen by the name's suffix there
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DinFormat {
+    Json,
+    Dot,
+    Html,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "request", content = "args")]
 pub enum Request {
@@ -126,6 +316,28 @@ pub enum Request {
     /// needs a simulation started with `store_trace`
     Trace,
     Version,
+    /// KaSa's contact map of the loaded project (the KaSa agent's
+    /// `CONTACT_MAP`)
+    ContactMap { accuracy: Accuracy },
+    /// KaSa's influence map (`INFLUENCE_MAP`), the whole map or the part
+    /// around a node
+    InfluenceMap { accuracy: Accuracy, local: Option<LocalInfluence> },
+    /// KaSa's refinement lemmas by domain, then the conditions of
+    /// deadness of rules and agents (`CONSTRAINTS`,
+    /// `CONDITIONALLY_DEAD_RULES`, `CONDITIONALLY_DEAD_AGENTS`; the old
+    /// UI's "constraints" subtab)
+    Constraints,
+    /// The bonds that may form unbounded chains (`POLYMERS`; the old UI
+    /// asks with High, High)
+    Polymers { accuracy_cm: Accuracy, accuracy_scc: Accuracy },
+    /// The names of the simulation's snapshots
+    Snapshots,
+    Snapshot { name: String },
+    ExportSnapshot { name: String, format: SnapshotFormat },
+    /// The names of the simulation's flux maps
+    Dins,
+    Din { name: String },
+    ExportDin { name: String, format: DinFormat },
 }
 
 /// The state of a simulation (`Api_types_t.simulation_progress`)
@@ -198,6 +410,14 @@ pub enum Response {
     /// `OutputsZip`: the zip file (`simulation_outputs.zip`), base64
     Zip { base64: String },
     Version(String),
+    ContactMap(ContactMap),
+    InfluenceMap(InfluenceMap),
+    /// `Constraints`, `Polymers`
+    Panels(Vec<TextPanel>),
+    /// `Snapshots`, `Dins`
+    Names(Vec<String>),
+    Snapshot(SnapshotView),
+    Din(DinView),
 }
 
 /// A request that failed: the messages (with locations when the failure
@@ -250,6 +470,8 @@ mod tests {
             r#"{"time":1.0,"time_percentage":null,"event":3,"event_percentage":null,"tracked_events":null,"is_running":false}"#,
         )?;
         assert_eq!(p.outputs, OutputCounts::default());
+        let r = Request::Polymers { accuracy_cm: Accuracy::High, accuracy_scc: Accuracy::High };
+        assert_eq!(serde_json::to_string(&r)?, r#"{"request":"Polymers","args":{"accuracy_cm":"High","accuracy_scc":"High"}}"#);
         Ok(())
     }
 }

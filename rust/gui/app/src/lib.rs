@@ -9,7 +9,8 @@
 
 pub mod app;
 pub mod editor;
+pub mod graph;
 pub mod highlight;
 pub mod plot;
 
-pub use app::{KappaApp, Sim, Tab};
+pub use app::{KappaApp, ModelFile, Sim, Tab, Views};

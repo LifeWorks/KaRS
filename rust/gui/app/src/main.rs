@@ -1,4 +1,4 @@
-//! `kappa-gui [MODEL.ka]`: the Kappa GUI (egui/eframe, wgpu renderer)
+//! `kappa-gui [MODEL.ka | URL]`: the Kappa GUI (egui/eframe, wgpu renderer)
 
 use std::sync::Arc;
 
@@ -6,7 +6,7 @@ fn main() -> eframe::Result {
     let mut args = std::env::args_os().skip(1);
     let path = args.next().map(std::path::PathBuf::from);
     if args.next().is_some() || path.as_ref().is_some_and(|p| p.to_str().is_some_and(|s| s.starts_with('-'))) {
-        eprintln!("usage: kappa-gui [MODEL.ka]");
+        eprintln!("usage: kappa-gui [MODEL.ka | URL]");
         std::process::exit(2);
     }
     let options = eframe::NativeOptions {

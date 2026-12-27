@@ -18,6 +18,8 @@ kappa-sim = { path = "../../crates/kappa-sim" }
 kappa-grammar = { path = "../../crates/kappa-grammar" }
 kamoha = { path = "../../crates/kamoha" }
 ocaml-compat = { path = "../../crates/ocaml-compat" }
+kappa-logging = { path = "../../crates/kappa-logging" }
+kappa-sitegraph = { path = "../../crates/kappa-sitegraph" }
 
 [lints]
 workspace = true

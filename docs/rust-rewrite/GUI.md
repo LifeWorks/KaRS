@@ -7,6 +7,12 @@ egui/eframe desktop app, and most of 15b is done on top of it (plot
 options and exports, log, interventions, `$PRINT` outputs, outputs zip,
 trace, KaSa warnings, model files). Later steps: §5 and §8.
 
+Step **15c-egui (15c-egui, uncommitted)**: the rest of 15b (several
+files per project, PNG export of the plot, opening a model from a URL)
+and 15c (contact map, influence map with the old UI's navigation,
+constraints, polymers, snapshots, flux maps), each view's data checked
+against the KaSa/KaSim CLI or the KaSa agent (§6, §10).
+
 This page is the design of the replacement for the OCaml/js_of_ocaml UI
 (`gui/`, the "Kappapp" web app and its Electron shell). The plan entry is
 PLAN.md §12, Phase 15. No Electron, no web view: the app is native Rust
@@ -84,6 +90,11 @@ them in process, the HTTP backend as JSON.
 | `OutputsZip` | `Zip { base64 }` | `SimulationOutputsZip` ("All outputs") |
 | `Trace` | `Text` | `SimulationTrace` ("get trace") |
 | `Version` | `Version(text)` | |
+| `ContactMap { accuracy }` | `ContactMap { agents, bonds, dot }` | KaSa agent `CONTACT_MAP`, KaSa `contact.dot` (15c-egui, uncommitted) |
+| `InfluenceMap { accuracy, local }` | `InfluenceMap { nodes, edges, origin, dot }` | KaSa agent `INFLUENCE_MAP` (local: origin, fwd, bwd, total), KaSa `influence.dot` |
+| `Constraints`, `Polymers { accuracy_cm, accuracy_scc }` | `Panels([TextPanel])` | KaSa agent `CONSTRAINTS`, `POLYMERS` (the old subtabs' texts) |
+| `Snapshots`, `Snapshot { name }`, `ExportSnapshot { name, format }` | `Names`, `Snapshot(SnapshotView)`, `Text` | `SimulationCatalogSnapshot`, `SimulationDetailSnapshot`; KaSim's snapshot files |
+| `Dins`, `Din { name }`, `ExportDin { name, format }` | `Names`, `Din(DinView)`, `Text` | `SimulationCatalogDIN`, `SimulationDetailDIN`; KaSim's flux map files |
 
 Errors are `ApiError { messages: [Diagnostic] }`; a `Diagnostic` has a
 severity, a text and an optional `Range` (`Loc.t`: file, lines from 1,
@@ -178,19 +189,19 @@ Playwright tests (`tests/playwright/procedure.spec.ts`).
 | plot, log axes, observables on/off | tab_plot | 15a | done |
 | plot axis choice, offset/points slider | tab_plot | 15b | done |
 | plot export csv/tsv/json/svg | widget_export | 15b | done (csv/tsv/json byte-equal to the old UI's) |
-| plot export png | widget_export | 15b | not done (needs a viewport screenshot + a PNG encoder) |
+| plot export png | widget_export | 15b | done (15c-egui, uncommitted): a screenshot of the next frame cut to the plot, encoded with `png` |
 | log tab | tab_log | 15b | done |
 | interventions while paused (`$ADD`, `$SNAPSHOT`, ...) | "Simulation Perturbation" | 15b | done |
 | outputs tab (`$PRINT` files), outputs zip | tab_outputs | 15b | done |
 | trace download | button "get trace" | 15b | done |
-| files: new/open/save | editor file menu | 15b | done (one file per project) |
-| several files in a project | editor file menu | 15b | engine done (`LoadProject` takes a list); UI not done |
-| open a model given at start | `?model=URL` | 15b | done as a command-line path; URLs not done |
-| snapshots (list, graph/tabular render) | tab_snapshot | 15c | |
-| flux maps (DIN) | tab_din | 15c | |
-| contact map (KaSa), accuracy | subtab_contact_map | 15c | |
-| influence map, navigation | subtab_influences | 15c | |
-| constraints, polymers | subtabs | 15c | |
+| files: new/open/save | editor file menu | 15b | done |
+| several files in a project | editor file menu | 15b | done (15c-egui, uncommitted): file tabs, New file, Add file, Close, Move left/right (the order of `LoadProject`); diagnostics open their file |
+| open a model given at start | `?model=URL` | 15b | done (15c-egui, uncommitted): a path or an http(s) URL on the command line, File > Open URL… (`ureq`, 30 s timeout) |
+| snapshots (list, graph/tabular render) | tab_snapshot | 15c | done (15c-egui, uncommitted): list, Kappa text, species list with each species' graph; exports .ka/.json/.dot == the KaSim CLI's files |
+| flux maps (DIN) | tab_din | 15c | done (15c-egui, uncommitted): list, flux table with hits; exports .json/.html/.dot == the KaSim CLI's files |
+| contact map (KaSa), accuracy | subtab_contact_map | 15c | done (15c-egui, uncommitted): canvas graph (agents, sites by kind and states, bonds; deterministic circular layout; pan/zoom), Low/High; DOT export == KaSa's `contact.dot`, SVG export |
+| influence map, navigation | subtab_influences | 15c | done (15c-egui, uncommitted): canvas graph (rules, variables, activation/inhibition arcs), Low/Medium/High, "Around a node" with node choice, Previous/Next/First node, radius, fwd/bwd (== the KaSa agent's `INFLUENCE_MAP`); a click shows the rule in the editor; DOT export == KaSa's `influence.dot`, SVG export |
+| constraints, polymers | subtabs | 15c | done (15c-egui, uncommitted): text panels with the old UI's texts; polymers == KaSa's "Potential polymerization" |
 | stories (KaStor: causal, weak, strong; list, graph) | tab_stories | 15d | |
 | projects (several, switch) | panel_projects | 15d | |
 | preferences (pattern sharing, ...) | panel_preferences | 15d | |
@@ -247,10 +258,29 @@ Playwright tests (`tests/playwright/procedure.spec.ts`).
 - **The binary**: started under Xvfb with abc.ka (CI's Linux job and
   375686), still running after 15 s.
 
-The old UI's other scenarios (contact map, influences, constraints,
-polymers, DIN, snapshots, stories, projects) become kittest tests as
-their features land, with the same texts and counts as the old
-Playwright test checks.
+- **15c-egui (15c-egui, uncommitted)**: `core/tests/views.rs` checks each
+  view against the command-line tools in process: the contact map ==
+  KaSa's `contact.dot` (DOT text after the comment lines, and the parsed
+  sites, kinds and bonds == the app's graph), Low and High, abc.ka and a
+  model with a polymer, a site with states and bonds, an agent without
+  sites; the influence map == KaSa's `influence.dot` (text, nodes,
+  activations and inhibitions with their labels), Low/Medium/High; the
+  local map == the KaSa agent's `INFLUENCE_MAP` for several origins and
+  radii; polymers == KaSa's output (`--compute-potential-cycles`);
+  constraints: as many refinement lemmas as
+  `--backdoor-dump-nbr-constraints`; snapshots (.ka/.json/.dot) and flux
+  maps (.json/.html/.dot) == the files of `KaSim -seed 1 -l 20` for the
+  same model (uuid lines and dot colours aside). `app/tests/views.rs`
+  (kittest): `contact_map_view`, `influence_map_view` (labels of all
+  nodes in the accessibility tree, the layout data, exports, zoom,
+  click-to-editor, navigation), `constraints_and_polymers`,
+  `snapshots_and_flux_maps`; `app/tests/ui.rs`: `project_files`,
+  `open_url` (a local `tiny_http` server: 404 and a model); the PNG
+  export (`snapshot.rs`, needs the renderer). Snapshot images of 15c:
+  `*_15c.png` (editor, plot, contact map, influence map).
+
+The old UI's other scenarios (stories, projects) become kittest tests as
+their features land.
 
 ## 7. Building and running
 
@@ -277,13 +307,10 @@ Each step: API requests in `kappa-gui-api`, engine code in
 test against the CLI/agent output, the app's view, a kittest scenario
 from the old `procedure.spec.ts`.
 
-- **15b, rest**: several files per project (tabs in the editor, order),
-  PNG export, opening a model from a URL.
-- **15c, static analysis and states**: contact map and its accuracy,
-  influence map with navigation, constraints, polymers (KaSa agent:
-  `kappa-kasa`); snapshots (list; graph and table views); flux maps (DIN).
-  Graphs drawn with egui's painter (a layered layout for the contact map,
-  as the old `render-contactmap.js` does).
+- **15b, rest** and **15c**: done in 15c-egui (§10). Left: a layered
+  layout for big contact maps (the circular one is deterministic but
+  crowded beyond ~15 agents), the flux map as a chord diagram (a table
+  now), the old influence tab's "rules/variables shown" filter.
 - **15d, stories and workspace**: KaStor stories (causal, weak, strong;
   list and graph) from the stored trace; several projects; preferences
   (pattern sharing, ...) saved with eframe's persistence.
@@ -307,3 +334,29 @@ app 12 unit + 8 UI (kittest) + 1 snapshot test (2 images, rewritten for
 the final UI, then verified), core engine 7 + features 10, server 1, all
 pass; `kappa-gui abc.ka` on Xvfb still running after 15 s. Snapshots
 checked to fail on a changed UI (375686).
+
+## 10. Results of 15c-egui
+
+(15c-egui, uncommitted.) PBS jobs on n023: 375692–375697 (15b rest:
+files, URL, PNG; 375696 clippy and tests, 375697 the PNG export on
+lavapipe), 375699–375711 (15c development runs; 375709–375711 the
+snapshot images and the Xvfb start of the binary). Final pass 375713:
+`cargo clippy --all-targets --locked -- -D warnings` clean; `cargo test
+--release --locked`, without and with `KAPPA_GUI_SNAPSHOTS=1`: api 1, app
+17 unit + 10 UI + 4 views (kittest) + 2 snapshot tests (4 images, PNG
+export), core engine 7 + features 10 + views 6, server 1, all pass. Two
+wgpu harnesses at once crash lavapipe (375709): the snapshot tests take
+a lock.
+
+- KaSa in process: `kasa::export`/`export_api` on a session kept per
+  compiled project (the KaSa agent's `State`), its printers on buffer
+  loggers for the DOT texts. KaSa's logged non-fatal errors do not stop
+  a view (abc.ka's High influence map logs `join_mixture` errors, and the
+  CLI writes its `influence.dot` with them; the old agent answered ERROR
+  to every request once one was logged).
+- Text outputs are UTF-8 (the flux map's HTML page has a `×`), as the
+  files the CLI writes.
+- The 15a-egui images `editor_error.png` and `plot_seed1.png` are no
+  longer used (the UI has file tabs and new result tabs) and were removed; the 15c images
+  are `editor_error_15c.png`, `plot_seed1_15c.png`, `contact_map_15c.png`,
+  `influence_map_15c.png`.

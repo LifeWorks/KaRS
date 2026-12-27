@@ -2046,11 +2046,17 @@ tests (the old "editor", "Simulation, plot" and "outputs" scenarios and
 each new feature), 2 image snapshots (wgpu on Mesa lavapipe, compared on
 Linux), HTTP 1, the binary started under Xvfb; clippy `-D warnings`
 clean (final pass 375687). CI `.github/workflows/gui.yml`: Linux, macOS, Windows (not run
-yet: nothing pushed). Next steps: GUI.md §5 (15b rest: several files per
-project, PNG export, URLs; 15c: KaSa maps, snapshots, DIN; 15d: stories,
-projects, preferences; 15e: engine in wasm, blocked on
-`ocaml-compat::sys` libc time/strerror and `mimalloc`; 15f: remote
-engines, packaging).
+yet: nothing pushed).
+**Step 15c-egui done (15c-egui, uncommitted)**: the rest of 15b (several
+files per project with file tabs, PNG export of the plot, opening a
+model from a URL) and 15c (contact map and influence map drawn on a
+canvas with pan/zoom and DOT/SVG exports, the influence map's
+navigation, constraints and polymers panels, snapshots with species
+graphs, flux maps), each checked against the KaSa/KaSim CLI or the KaSa
+agent (`core/tests/views.rs`) and driven headless (`app/tests/views.rs`);
+GUI.md §10. Next steps: GUI.md §5 (15d: stories, projects, preferences;
+15e: engine in wasm, blocked on `ocaml-compat::sys` libc time/strerror
+and `mimalloc`; 15f: remote engines, packaging).
 
 ### Phase 16: remove OCaml (ask first)
 When phases 11–15 are done and the user agrees: remove the OCaml sources,
