@@ -1,6 +1,6 @@
 # The GUI in Rust (Phase 15): egui
 
-Status: **step 15a-egui (15a-egui, uncommitted)**: the user chose egui
+Status: **step 15a-egui (15a-egui, 1cfcbc401)**: the user chose egui
 (2026-12-26) over the Tauri 2 + Leptos prototype of step 15a (commit
 67f02b070, now removed). The 15a vertical slice is rebuilt as an
 egui/eframe desktop app, and most of 15b is done on top of it (plot

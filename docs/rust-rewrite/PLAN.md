@@ -2023,7 +2023,7 @@ scope for the rewrite. Replace it, without Electron:
   snapshots where the software renderer allows, and each engine request
   checked against the CLI or agent output.
 
-Status: **step 15a-egui done (15a-egui, uncommitted)**: design in
+Status: **step 15a-egui done (15a-egui, 1cfcbc401)**: design in
 [GUI.md](GUI.md). `rust/gui/` is a separate cargo workspace (own lock
 file; the main build, CI and its 1.100.0 pin are unchanged):
 `kappa-gui-api` (messages), `kappa-gui-core` (engine over the KaMoHa
