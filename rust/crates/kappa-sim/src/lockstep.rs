@@ -65,6 +65,12 @@ pub fn ocaml_quote(s: &[u8]) -> String {
 
 /// `strerror` of an I/O error (the text of OCaml's `Sys_error`)
 fn strerror(e: &std::io::Error) -> Vec<u8> {
+    #[cfg(target_arch = "wasm32")]
+    return match e.raw_os_error() {
+        Some(code) => ocaml_compat::sys::strerror(code),
+        None => e.to_string().into_bytes(),
+    };
+    #[cfg(not(target_arch = "wasm32"))]
     match e.raw_os_error() {
         Some(code) => {
             // SAFETY: strerror returns a pointer to a NUL-terminated string

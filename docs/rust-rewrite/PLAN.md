@@ -2064,9 +2064,25 @@ rename, close), the workspace and preferences saved in the platform's
 config dir and reopened at start, a layered layout for contact and
 influence maps beyond 15 nodes, the influence map's filter, the flux map
 as the old UI's chord diagram; kittest scenarios for each; GUI.md §11.
-Next steps: GUI.md §8 (15e: engine in wasm, blocked on
-`ocaml-compat::sys` libc time/strerror and `mimalloc`; 15f: remote
-engines, packaging).
+**Step 15e-egui done (15e-egui, uncommitted)**: the browser build. The
+same app compiled to `wasm32-unknown-unknown` in eframe's web runner
+(WebGPU, WebGL 2 fallback), each project's engine (KaSim, KaSa, KaStor
+through `kappa-gui-core`) in a Web Worker behind the same
+`EngineHandle` API (requests and answers as JSON over `postMessage`;
+wasm has no threads), KaStor's files in memory; downloads, the
+browser's file chooser, `fetch` and `?model=URL`, the workspace in
+`localStorage`; `rust/gui/web/build.sh` makes the static site
+(`wasm-bindgen-cli`). The engine crates of the main workspace compile
+for wasm32 with no change on native targets (`ocaml-compat::sys` wasm
+branches for clock, calendar, `strerror`, random seed; `mimalloc` a
+non-wasm dependency; `kappa-logging`/`Kappa_files` on an in-memory file
+system on wasm only); `rust.yml` runs clippy of those crates for wasm32.
+Tests: the engine in wasm under Node.js (the plot of seed 1 == the
+KaSim CLI's, weak stories and KaSa maps == the native engine's), headless
+Chromium on the site (the worker driven with the app's protocol, the
+app started, Start clicked, its plot back); `gui.yml` job `web`; GUI.md
+§4, §12.
+Next steps: GUI.md §8 (15f: remote engines, packaging).
 
 ### Phase 16: remove OCaml (ask first)
 When phases 11–15 are done and the user agrees: remove the OCaml sources,

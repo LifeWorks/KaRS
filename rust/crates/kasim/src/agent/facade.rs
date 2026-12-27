@@ -712,6 +712,10 @@ fn parts_without_counter(graph: Graph, state: State, m: &Meta) -> Parts {
 /// `Random.self_init ()`: the new global state
 fn self_init() -> Random {
     let mut b = [0u8; 48];
+    // no /dev/urandom in a browser (the GUI's browser build)
+    #[cfg(target_arch = "wasm32")]
+    ocaml_compat::sys::random_bytes(&mut b);
+    #[cfg(not(target_arch = "wasm32"))]
     if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
         use std::io::Read;
         let _ = f.read_exact(&mut b);

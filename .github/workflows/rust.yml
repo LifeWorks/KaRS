@@ -109,6 +109,17 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+      # the engine crates of the GUI's browser build (rust/gui, step 15e of
+      # docs/rust-rewrite/GUI.md) compile for wasm32, without warnings
+      - name: Check wasm32 (the browser GUI's engine crates)
+        if: matrix.name == 'linux-x86_64'
+        run: |
+          rustup target add wasm32-unknown-unknown --toolchain "$RUST_TOOLCHAIN"
+          cargo clippy --locked --target wasm32-unknown-unknown --lib \
+            -p ocaml-compat -p kappa-logging -p kappa-params -p kappa-ds -p kappa-terms -p kappa-grammar \
+            -p kappa-sim -p kappa-sitegraph -p kappa-trace -p kappa-cflow -p kappa-kasa -p kasa -p kasim -p kamoha \
+            -- -D warnings
+
       - name: Tests (KAPPA_ORACLE=none)
         run: |
           cargo test --release --workspace --locked 2>&1 | tee test.log

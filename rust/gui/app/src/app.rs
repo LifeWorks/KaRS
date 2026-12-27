@@ -25,7 +25,9 @@ use kappa_gui_core::{EngineHandle, Pending};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+// std's `Instant` on native targets, the browser's clock on wasm32
+use web_time::Instant;
 
 /// The model shown at start (examples/abc.ka)
 pub const DEFAULT_MODEL: &str = include_str!("../../core/tests/models/abc.ka");
@@ -125,6 +127,7 @@ pub fn name_of_url(url: &str) -> String {
 }
 
 /// Fetch a model over HTTP(S) (blocking: run on its own thread)
+#[cfg(not(target_arch = "wasm32"))]
 pub fn fetch_url(url: &str) -> Result<String, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(30))).build().into();
     let mut r = agent.get(url).call().map_err(|e| format!("{url}: {e}"))?;
@@ -229,6 +232,10 @@ pub struct KappaApp {
     pub url: String,
     /// a model being fetched: its URL and the answer
     fetching: Option<(String, mpsc::Receiver<Result<String, String>>)>,
+    /// a file being picked in the browser (wasm32): added to the project
+    /// (or opened as the project), its name and text
+    #[cfg(target_arch = "wasm32")]
+    picked: Option<(bool, mpsc::Receiver<crate::web::Picked>)>,
     /// where the plot is drawn (points), for the PNG export
     plot_rect: Option<egui::Rect>,
     /// a PNG export waiting for its screenshot: the file, the plot's
@@ -258,12 +265,35 @@ pub struct KappaApp {
     pub rename_to: String,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn native_save_dialog() -> SaveDialog {
     Box::new(|name: &str| rfd::FileDialog::new().set_file_name(name).save_file())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn native_open_dialog() -> OpenDialog {
     Box::new(|| rfd::FileDialog::new().add_filter("Kappa", &["ka"]).add_filter("All files", &["*"]).pick_file())
+}
+
+/// In a browser a file saved is a download: the "path" is its name
+#[cfg(target_arch = "wasm32")]
+fn native_save_dialog() -> SaveDialog {
+    Box::new(|name: &str| Some(PathBuf::from(name)))
+}
+
+/// In a browser files are picked asynchronously (`KappaApp::pick`)
+#[cfg(target_arch = "wasm32")]
+fn native_open_dialog() -> OpenDialog {
+    Box::new(|| None)
+}
+
+/// Write `data` to the file `p`; in a browser (wasm32), a download named
+/// as `p`'s file name
+fn write_bytes(p: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    #[cfg(target_arch = "wasm32")]
+    return crate::web::download(&name_of(p), data).map_err(std::io::Error::other);
+    #[cfg(not(target_arch = "wasm32"))]
+    std::fs::write(p, data)
 }
 
 /// `[file:line:column] text` (the column from 1)
@@ -388,6 +418,8 @@ impl KappaApp {
             show_url: false,
             url: String::new(),
             fetching,
+            #[cfg(target_arch = "wasm32")]
+            picked: None,
             plot_rect,
             png,
             views,
@@ -544,13 +576,30 @@ impl KappaApp {
         }
         let (tx, rx) = mpsc::channel();
         let u = url.clone();
-        let spawned = std::thread::Builder::new().name("kappa-fetch".into()).spawn(move || {
-            let _ = tx.send(fetch_url(&u));
-        });
-        match spawned {
-            Ok(_) => self.fetching = Some((url, rx)),
-            Err(e) => self.error(format!("{url}: {e}")),
+        #[cfg(target_arch = "wasm32")]
+        {
+            crate::web::fetch_text(u, tx);
+            self.fetching = Some((url, rx));
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let spawned = std::thread::Builder::new().name("kappa-fetch".into()).spawn(move || {
+                let _ = tx.send(fetch_url(&u));
+            });
+            match spawned {
+                Ok(_) => self.fetching = Some((url, rx)),
+                Err(e) => self.error(format!("{url}: {e}")),
+            }
+        }
+    }
+
+    /// Pick a model file with the browser's file chooser: opened as the
+    /// project, or added to it (`add`) once read
+    #[cfg(target_arch = "wasm32")]
+    pub fn pick(&mut self, add: bool) {
+        let (tx, rx) = mpsc::channel();
+        crate::web::pick_file(tx);
+        self.picked = Some((add, rx));
     }
 
     fn save_to(&mut self, p: PathBuf) {
@@ -560,7 +609,7 @@ impl KappaApp {
         if self.files.iter().enumerate().any(|(j, g)| j != i && g.name == name) {
             return self.error(format!("the project already has a file named {name}"));
         }
-        match std::fs::write(&p, &f.text) {
+        match write_bytes(&p, f.text.as_bytes()) {
             Ok(()) => {
                 self.messages.push((Severity::Warning, format!("saved {}", p.display())));
                 self.files[i].name = name;
@@ -681,7 +730,7 @@ impl KappaApp {
     }
 
     fn write_file(&mut self, p: &std::path::Path, data: &[u8]) {
-        match std::fs::write(p, data) {
+        match write_bytes(p, data) {
             Ok(()) => self.messages.push((Severity::Warning, format!("saved {}", p.display()))),
             Err(e) => self.error(format!("{}: {e}", p.display())),
         }
@@ -897,6 +946,29 @@ impl KappaApp {
                 }
             }
         }
+        #[cfg(target_arch = "wasm32")]
+        if let Some((add, rx)) = &self.picked {
+            let add = *add;
+            match rx.try_recv() {
+                Ok(r) => {
+                    self.picked = None;
+                    match r {
+                        Ok((name, text)) => {
+                            let f = ModelFile::new(&name, &text);
+                            if add {
+                                self.add_file(f);
+                            } else {
+                                self.set_project(vec![f]);
+                            }
+                        }
+                        Err(e) => self.error(e),
+                    }
+                }
+                Err(mpsc::TryRecvError::Empty) => ctx.request_repaint_after(Duration::from_millis(100)),
+                // the chooser was cancelled
+                Err(mpsc::TryRecvError::Disconnected) => self.picked = None,
+            }
+        }
         if let Some((path, rect, ppp, rx)) = &self.png {
             match rx.try_recv() {
                 Ok(img) => {
@@ -995,6 +1067,8 @@ impl KappaApp {
                 }
                 if ui.button("Open…").clicked() {
                     ui.close();
+                    #[cfg(target_arch = "wasm32")]
+                    self.pick(false);
                     if let Some(p) = (self.open_dialog)() {
                         self.open(p);
                     }
@@ -1010,6 +1084,8 @@ impl KappaApp {
                 }
                 if ui.button("Add file…").clicked() {
                     ui.close();
+                    #[cfg(target_arch = "wasm32")]
+                    self.pick(true);
                     if let Some(p) = (self.open_dialog)() {
                         self.add(p);
                     }
@@ -1036,9 +1112,13 @@ impl KappaApp {
                     ui.close();
                     self.save_as();
                 }
-                ui.separator();
-                if ui.button("Quit").clicked() {
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                // a browser tab is closed by the browser
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    ui.separator();
+                    if ui.button("Quit").clicked() {
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
                 }
             });
             ui.menu_button("Project", |ui| {

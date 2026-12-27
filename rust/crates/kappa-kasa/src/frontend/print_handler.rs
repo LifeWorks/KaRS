@@ -298,7 +298,7 @@ pub fn dot_of_contact_map(
     let _ = ok(NearlyInfIntIntIntStorageImperatifImperatifImperatif::iter(
         &parameters_dot,
         error.clone(),
-        &mut |parameters_dot, error, (i, (j, _k)), (i2, j2, _k2)| {
+        &mut |parameters_dot, error, (i, (j, _k)), (i2, j2, _k2): (i64, i64, i64)| {
             if i < i2 || (i == i2 && j <= j2) {
                 lfprintf!(
                     get_logger(parameters_dot),

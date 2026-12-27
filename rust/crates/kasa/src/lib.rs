@@ -15,6 +15,7 @@ mod fe;
 pub mod get_option;
 pub mod kasa_json;
 pub mod kasa_mpi;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod malloc;
 mod oracle_dump;
 pub mod superarg;
@@ -45,6 +46,12 @@ pub enum Fatal {
 
 /// `strerror` of an I/O error (the `Sys_error` text)
 pub fn strerror(e: &std::io::Error) -> String {
+    #[cfg(target_arch = "wasm32")]
+    return match e.raw_os_error() {
+        Some(n) => ocaml_compat::ostr::of_bytes(&ocaml_compat::sys::strerror(n)),
+        None => e.to_string(),
+    };
+    #[cfg(not(target_arch = "wasm32"))]
     match e.raw_os_error() {
         Some(n) => {
             // SAFETY: strerror returns a static NUL-terminated string

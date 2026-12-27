@@ -4,3 +4,7 @@
 /node_modules
 /test-results
 /playwright-report
+/web/dist
+/web/tests/node_modules
+/web/tests/results
+/web/tests/package-lock.json

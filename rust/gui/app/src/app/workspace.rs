@@ -123,6 +123,7 @@ pub struct Workspace {
 /// (`$XDG_CONFIG_HOME` or `~/.config` on Linux, `~/Library/Application
 /// Support` on macOS, `%APPDATA%` on Windows); `KAPPA_GUI_CONFIG_DIR`
 /// replaces the directory
+#[cfg(not(target_arch = "wasm32"))]
 pub fn default_workspace_file() -> Option<PathBuf> {
     let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
     let dir = if let Some(d) = env("KAPPA_GUI_CONFIG_DIR") {
@@ -135,6 +136,41 @@ pub fn default_workspace_file() -> Option<PathBuf> {
         env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config")))?.join("kappa-gui")
     };
     Some(dir.join("workspace.json"))
+}
+
+/// In a browser (wasm32) the workspace is the value of this key in the
+/// page's `localStorage` (per origin)
+#[cfg(target_arch = "wasm32")]
+pub fn default_workspace_file() -> Option<PathBuf> {
+    Some(PathBuf::from("kappa-gui/workspace.json"))
+}
+
+/// The text of the workspace file (`None`: there is none); in a browser,
+/// of the `localStorage` key
+fn read_workspace(file: &std::path::Path) -> std::io::Result<Option<String>> {
+    #[cfg(target_arch = "wasm32")]
+    return crate::web::storage_get(&file.display().to_string()).map_err(std::io::Error::other);
+    #[cfg(not(target_arch = "wasm32"))]
+    match std::fs::read_to_string(file) {
+        Ok(s) => Ok(Some(s)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Write the workspace file (through a temporary file, renamed); in a
+/// browser, the `localStorage` key
+fn write_workspace(file: &std::path::Path, s: &str) -> std::io::Result<()> {
+    #[cfg(target_arch = "wasm32")]
+    return crate::web::storage_set(&file.display().to_string(), s).map_err(std::io::Error::other);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let tmp = file.with_extension("json.tmp");
+        file.parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&tmp, s))
+            .and_then(|()| std::fs::rename(&tmp, file))
+    }
 }
 
 /// The state of a project that is not shown (the fields of [`KappaApp`]
@@ -190,7 +226,9 @@ impl Parked {
             pending: Vec::new(),
             files: vec![ModelFile::new(DEFAULT_FILE, "")],
             current: 0,
-            edited_at: Instant::now().checked_sub(RELOAD_DELAY),
+            // loaded at once; or after the delay where the clock started
+            // less than that ago (a browser's clock starts with the page)
+            edited_at: Instant::now().checked_sub(RELOAD_DELAY).or_else(|| Some(Instant::now())),
             load_gen: 0,
             project_ok: None,
             diagnostics: Vec::new(),
@@ -368,18 +406,18 @@ impl KappaApp {
     /// Read the workspace file `file` (if there is one) and restore it;
     /// it is the file written from now on
     pub fn open_workspace(&mut self, file: PathBuf) {
-        match std::fs::read_to_string(&file) {
-            Ok(s) => match serde_json::from_str::<Workspace>(&s) {
+        match read_workspace(&file) {
+            Ok(Some(s)) => match serde_json::from_str::<Workspace>(&s) {
                 Ok(w) if !w.projects.is_empty() => self.restore(w),
                 Ok(w) => self.prefs = w.preferences,
                 Err(e) => {
                     // kept aside: the file written from now on replaces it
                     let bad = file.with_extension("json.bad");
-                    let _ = std::fs::copy(&file, &bad);
+                    let _ = write_workspace(&bad, &s);
                     self.error(format!("{}: {e} (kept as {})", file.display(), bad.display()));
                 }
             },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Ok(None) => {}
             Err(e) => self.error(format!("{}: {e}", file.display())),
         }
         self.workspace_file = Some(file);
@@ -396,13 +434,7 @@ impl KappaApp {
         if s == self.persisted {
             return;
         }
-        let tmp = file.with_extension("json.tmp");
-        let r = file
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(&tmp, &s))
-            .and_then(|()| std::fs::rename(&tmp, &file));
-        match r {
+        match write_workspace(&file, &s) {
             Ok(()) => self.persisted = s,
             Err(e) => {
                 // once: do not retry every second

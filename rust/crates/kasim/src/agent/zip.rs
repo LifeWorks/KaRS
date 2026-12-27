@@ -46,6 +46,11 @@ fn dostime(t: i64) -> (u32, u32) {
 
 /// `Unix.time ()` (seconds; `localtime` truncates)
 fn unix_time() -> i64 {
+    // `SystemTime::now` panics on wasm32-unknown-unknown (the GUI's
+    // browser build): the browser's clock
+    #[cfg(target_arch = "wasm32")]
+    return ocaml_compat::sys::now();
+    #[cfg(not(target_arch = "wasm32"))]
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)

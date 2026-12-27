@@ -2,8 +2,14 @@
 //! The workspace (projects, preferences) is kept in the platform's
 //! configuration directory (`kappa_gui_app::app::default_workspace_file`).
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
 
+/// The browser build is `kappa-gui-web` (its own wasm module)
+#[cfg(target_arch = "wasm32")]
+fn main() {}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
     let mut args = std::env::args_os().skip(1);
     let path = args.next().map(std::path::PathBuf::from);

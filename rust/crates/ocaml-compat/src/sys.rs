@@ -12,6 +12,14 @@
 //!   pause/break takes effect at the next event or input line;
 //! - [`process_time`] is `GetProcessTimes` (user + kernel time), as OCaml's
 //!   `Sys.time` on Windows.
+//!
+//! On `wasm32` (the GUI's browser build, docs/rust-rewrite/GUI.md step
+//! 15e) there is no operating system: file descriptors read end of file
+//! and writes are dropped, there is no `SIGINT` and no host name, the
+//! clock is the browser's (`performance.now`, `Date`, through `web-time`
+//! and `js-sys`), [`process_time`] is the time since its first call (no
+//! processor time in a browser), [`strerror`] knows the common `errno`
+//! texts of glibc, and [`random_bytes`] stands for `/dev/urandom`.
 
 use std::os::raw::c_int;
 
@@ -29,6 +37,11 @@ pub fn read_fd(fd: c_int, buf: &mut [u8]) -> isize {
         // SAFETY: the CRT's _read into a live buffer of that length
         unsafe { libc::read(fd, buf.as_mut_ptr().cast(), n) as isize }
     }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (fd, buf);
+        0
+    }
 }
 
 /// `write(fd, buf, len)`: the number of bytes written, or a negative
@@ -44,6 +57,11 @@ pub fn write_fd(fd: c_int, buf: &[u8]) -> isize {
         let n = buf.len().min(c_int::MAX as usize) as std::os::raw::c_uint;
         // SAFETY: the CRT's _write from a live buffer of that length
         unsafe { libc::write(fd, buf.as_ptr().cast(), n) as isize }
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = fd;
+        buf.len() as isize
     }
 }
 
@@ -79,6 +97,10 @@ pub fn install_sigint(handler: extern "C" fn(c_int)) {
         let _ = HANDLER.set(handler);
         // SAFETY: installs the trampoline above
         unsafe { libc::signal(libc::SIGINT, trampoline as extern "C" fn(c_int) as libc::sighandler_t) };
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = handler;
     }
 }
 
@@ -126,6 +148,11 @@ pub fn process_time() -> f64 {
         let s = |t: &FileTime| ((u64::from(t.high) << 32) | u64::from(t.low)) as f64 / 1e7;
         s(&u) + s(&k)
     }
+    #[cfg(target_arch = "wasm32")]
+    {
+        static START: std::sync::OnceLock<web_time::Instant> = std::sync::OnceLock::new();
+        START.get_or_init(web_time::Instant::now).elapsed().as_secs_f64()
+    }
 }
 
 /// `Unix.gethostname ()`, `None` on failure. Windows: `%COMPUTERNAME%`.
@@ -145,6 +172,10 @@ pub fn hostname() -> Option<Vec<u8>> {
     {
         std::env::var_os("COMPUTERNAME").map(|v| v.as_encoded_bytes().to_vec())
     }
+    #[cfg(target_arch = "wasm32")]
+    {
+        None
+    }
 }
 
 /// Broken-down time (`struct tm`), the fields the tools use.
@@ -160,11 +191,46 @@ pub struct Tm {
 
 /// `time(NULL)`: seconds since the epoch.
 pub fn now() -> i64 {
+    #[cfg(not(target_arch = "wasm32"))]
     // SAFETY: time(NULL)
-    unsafe { libc::time(std::ptr::null_mut()) as i64 }
+    unsafe {
+        libc::time(std::ptr::null_mut()) as i64
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+    }
+}
+
+/// `Unix.localtime t` (`local`, the browser's time zone) or `Unix.gmtime
+/// t`, by a JavaScript `Date`
+#[cfg(target_arch = "wasm32")]
+pub fn tm_of(t: i64, local: bool) -> Tm {
+    let d = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(t as f64 * 1000.));
+    let f = |x: u32| i64::from(x);
+    if local {
+        Tm {
+            tm_sec: f(d.get_seconds()),
+            tm_min: f(d.get_minutes()),
+            tm_hour: f(d.get_hours()),
+            tm_mday: f(d.get_date()),
+            tm_mon: f(d.get_month()),
+            tm_year: f(d.get_full_year()) - 1900,
+        }
+    } else {
+        Tm {
+            tm_sec: f(d.get_utc_seconds()),
+            tm_min: f(d.get_utc_minutes()),
+            tm_hour: f(d.get_utc_hours()),
+            tm_mday: f(d.get_utc_date()),
+            tm_mon: f(d.get_utc_month()),
+            tm_year: f(d.get_utc_full_year()) - 1900,
+        }
+    }
 }
 
 /// `Unix.localtime t` (`local`) or `Unix.gmtime t`.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn tm_of(t: i64, local: bool) -> Tm {
     let t = t as libc::time_t;
     // SAFETY: localtime/gmtime (reentrant variants) only write into the
@@ -229,6 +295,7 @@ pub fn dir_mode(b: &mut std::fs::DirBuilder, mode: u32) -> &mut std::fs::DirBuil
 }
 
 /// `strerror(code)` (the C library's message for an `errno` value).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn strerror(code: c_int) -> Vec<u8> {
     // SAFETY: strerror returns a NUL-terminated static (or thread-local)
     // string, copied at once
@@ -238,5 +305,38 @@ pub fn strerror(code: c_int) -> Vec<u8> {
             return Vec::new();
         }
         std::ffi::CStr::from_ptr(p).to_bytes().to_vec()
+    }
+}
+
+/// `strerror(code)` on `wasm32`: glibc's texts of the common `errno`
+/// values (there is no C library; I/O errors have no `errno` there)
+#[cfg(target_arch = "wasm32")]
+pub fn strerror(code: c_int) -> Vec<u8> {
+    let s = match code {
+        0 => "Success".to_string(),
+        1 => "Operation not permitted".into(),
+        2 => "No such file or directory".into(),
+        5 => "Input/output error".into(),
+        9 => "Bad file descriptor".into(),
+        12 => "Cannot allocate memory".into(),
+        13 => "Permission denied".into(),
+        17 => "File exists".into(),
+        20 => "Not a directory".into(),
+        21 => "Is a directory".into(),
+        22 => "Invalid argument".into(),
+        24 => "Too many open files".into(),
+        28 => "No space left on device".into(),
+        32 => "Broken pipe".into(),
+        _ => format!("Unknown error {code}"),
+    };
+    s.into_bytes()
+}
+
+/// Random bytes where the native tools read `/dev/urandom` (an unset
+/// seed): `Math.random` (`wasm32` only)
+#[cfg(target_arch = "wasm32")]
+pub fn random_bytes(buf: &mut [u8]) {
+    for b in buf {
+        *b = (js_sys::Math::random() * 256.) as u8;
     }
 }

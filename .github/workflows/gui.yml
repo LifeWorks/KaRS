@@ -8,6 +8,11 @@
 #   through its accessibility tree); on Linux also its image snapshots
 #   (wgpu on Mesa's lavapipe) and the binary started under Xvfb;
 # - kappa-gui-server: the engine API over HTTP.
+# And the browser build (job web, step 15e): clippy for wasm32, the engine
+# compiled to wasm under Node.js (wasm-bindgen-test: the plot of seed 1 is
+# the KaSim CLI's, KaStor's stories and KaSa's maps the native engine's),
+# the static site (web/build.sh), and headless Chromium on it (the engine's
+# Web Worker driven with the app's protocol, the app started).
 name: gui
 
 on:
@@ -135,3 +140,82 @@ jobs:
           st=$?
           echo "kappa-gui exit $st"
           [ "$st" -eq 124 ]
+
+  web:
+    name: web (wasm32)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust/gui
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component clippy --target wasm32-unknown-unknown
+          rustup default "$RUST_TOOLCHAIN"
+
+      - name: Cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/bin/wasm-bindgen
+            ~/.cargo/bin/wasm-bindgen-test-runner
+            rust/gui/target
+          key: gui-web-${{ hashFiles('rust/gui/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            gui-web-${{ hashFiles('rust/gui/Cargo.lock') }}-
+            gui-web-
+
+      # the CLI must be the version of the wasm-bindgen crate of Cargo.lock
+      - name: wasm-bindgen-cli
+        run: |
+          v=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/version = |"/, ""); print; exit }' Cargo.lock)
+          if [ "$(wasm-bindgen --version 2>/dev/null | awk '{ print $2 }')" != "$v" ]; then
+            cargo install wasm-bindgen-cli --version "$v" --locked --force
+          fi
+          wasm-bindgen --version
+
+      - name: Clippy (wasm32)
+        run: |
+          cargo clippy --locked --target wasm32-unknown-unknown --lib \
+            -p kappa-gui-api -p kappa-gui-core -p kappa-gui-app -p kappa-gui-web -p kappa-gui-worker -- -D warnings
+
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # core/tests/wasm.rs under Node.js
+      - name: Engine in wasm (wasm-bindgen-test)
+        env:
+          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
+        run: cargo test --locked --release --target wasm32-unknown-unknown -p kappa-gui-core --test wasm
+
+      # the release profile without fat LTO (the workflow's env), quicker
+      # than build.sh's default wasm-release
+      - name: Build the site
+        run: PROFILE=release web/build.sh
+
+      - name: Browser test (headless Chromium)
+        working-directory: rust/gui/web/tests
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          node browser.mjs ../dist results
+
+      - name: Site and screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-web
+          path: |
+            rust/gui/web/dist
+            rust/gui/web/tests/results
+          if-no-files-found: ignore
+          retention-days: 7

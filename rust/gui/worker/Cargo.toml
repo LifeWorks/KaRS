@@ -1,0 +1,18 @@
+[package]
+name = "kappa-gui-worker"
+description = "The Kappa GUI's engine in a Web Worker (the browser build, wasm32): kappa-gui-core's Engine behind postMessage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+# a wasm module for wasm-bindgen (web/build.sh); empty on other targets
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+kappa-gui-core.workspace = true
+wasm-bindgen = "0.2"
+
+[lints]
+workspace = true

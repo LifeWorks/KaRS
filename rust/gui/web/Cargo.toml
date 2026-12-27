@@ -1,0 +1,22 @@
+[package]
+name = "kappa-gui-web"
+description = "The Kappa GUI in a browser (wasm32): kappa-gui-app in eframe's web runner (WebGPU, WebGL fallback), its engines in Web Workers (kappa-gui-worker)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+# a wasm module for wasm-bindgen (build.sh); empty on other targets
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+kappa-gui-app = { path = "../app" }
+kappa-gui-core.workspace = true
+eframe = "0.38"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlCanvasElement", "console"] }
+
+[lints]
+workspace = true

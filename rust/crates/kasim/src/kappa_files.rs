@@ -128,6 +128,12 @@ pub fn chop_suffix_or_extension(name: &str, ext: &str) -> String {
 
 /// `Unix.error_message` of an I/O error (`strerror`)
 pub fn error_message(e: &io::Error) -> String {
+    #[cfg(target_arch = "wasm32")]
+    return match e.raw_os_error() {
+        Some(code) => ocaml_compat::ostr::of_bytes(&ocaml_compat::sys::strerror(code)),
+        None => e.to_string(),
+    };
+    #[cfg(not(target_arch = "wasm32"))]
     match e.raw_os_error() {
         Some(code) => {
             // SAFETY: strerror returns a pointer to a static NUL-terminated

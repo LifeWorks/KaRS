@@ -28,7 +28,6 @@ path = "src/lib.rs"
 
 [dependencies]
 libc = "0.2"
-mimalloc = { version = "0.1", default-features = false, features = ["v2"] }
 kappa-ds = { path = "../kappa-ds" }
 kappa-grammar = { path = "../kappa-grammar" }
 kappa-logging = { path = "../kappa-logging" }
@@ -44,6 +43,11 @@ kappa-toolset = { path = "../kappa-toolset" }
 kappa-sim = { path = "../kappa-sim" }
 kasim = { path = "../kasim" }
 ocaml-compat = { path = "../ocaml-compat" }
+
+# the allocator of the binaries; not on wasm32 (its C library does not
+# build there; the GUI's browser build, docs/rust-rewrite/GUI.md)
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+mimalloc = { version = "0.1", default-features = false, features = ["v2"] }
 
 [dev-dependencies]
 oracle-client = { path = "../oracle-client" }

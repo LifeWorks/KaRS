@@ -67,6 +67,11 @@ impl StoryJob {
             files: BTreeMap::new(),
         }));
         let s = shared.clone();
+        // the browser build (wasm32) has no threads: the stories are
+        // computed at once, on the engine's Web Worker (the UI goes on)
+        #[cfg(target_arch = "wasm32")]
+        compute(trace, options, s);
+        #[cfg(not(target_arch = "wasm32"))]
         std::thread::Builder::new()
             .name("kappa-stories".into())
             .stack_size(crate::ENGINE_STACK)
@@ -98,7 +103,18 @@ impl StoryJob {
     }
 }
 
+/// A fresh scratch directory for KaStor's files (`wasm32`: in
+/// `ocaml_compat::memfs`, the browser having no files)
+#[cfg(target_arch = "wasm32")]
+fn scratch() -> std::io::Result<PathBuf> {
+    static N: AtomicU64 = AtomicU64::new(0);
+    let d = format!("/kappa-gui-stories-{}", N.fetch_add(1, Ordering::Relaxed));
+    ocaml_compat::memfs::mkdir_p(&d);
+    Ok(PathBuf::from(d))
+}
+
 /// A fresh scratch directory for KaStor's files
+#[cfg(not(target_arch = "wasm32"))]
 fn scratch() -> std::io::Result<PathBuf> {
     static N: AtomicU64 = AtomicU64::new(0);
     loop {
@@ -267,6 +283,15 @@ pub fn match_files(stories: Vec<Story>, files: &BTreeMap<String, String>) -> Vec
     l
 }
 
+#[cfg(target_arch = "wasm32")]
+fn read_dir(dir: &Path) -> BTreeMap<String, String> {
+    let d = dir.display().to_string();
+    let files = ocaml_compat::memfs::read_dir(&d).into_iter().map(|(n, b)| (n, crate::views::text_of(&b))).collect();
+    ocaml_compat::memfs::remove_dir_all(&d);
+    files
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn read_dir(dir: &Path) -> BTreeMap<String, String> {
     let mut files = BTreeMap::new();
     if let Ok(rd) = std::fs::read_dir(dir) {
@@ -326,7 +351,12 @@ fn compute(trace: String, options: StoryOptions, shared: Arc<Mutex<Shared>>) {
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&trace, options, &shared)));
     let printed = ocaml_compat::stdio::capture(false).unwrap_or_default();
     let files = read_dir(&dir);
+    #[cfg(not(target_arch = "wasm32"))]
     let _ = std::fs::remove_dir_all(&dir);
+    // wasm32: this was the engine's thread, whose `Kappa_files` state
+    // KaSa's views share: back to the defaults
+    #[cfg(target_arch = "wasm32")]
+    kappa_files::reset();
     let mut s = lock(&shared);
     for b in [&printed.0, &printed.1] {
         let t = crate::views::text_of(b);

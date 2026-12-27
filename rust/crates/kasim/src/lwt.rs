@@ -57,7 +57,7 @@ static IN_LOOP: AtomicBool = AtomicBool::new(false);
 /// `interactive_loop`'s `user_interrupted`
 static USER_INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
-extern "C" fn on_sigint(_: libc::c_int) {
+extern "C" fn on_sigint(_: std::os::raw::c_int) {
     if IN_LOOP.load(Ordering::SeqCst) && !USER_INTERRUPTED.load(Ordering::SeqCst) {
         USER_INTERRUPTED.store(true, Ordering::SeqCst);
     } else {

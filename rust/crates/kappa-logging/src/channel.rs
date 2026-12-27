@@ -25,9 +25,28 @@ use ocaml_compat::format::{Arg, Formatter};
 use ocaml_compat::ostr::OBytes;
 use ocaml_compat::stdio;
 use std::cell::RefCell;
+#[cfg(not(target_arch = "wasm32"))]
 use std::fs::File;
 use std::io::Write;
 use std::rc::Rc;
+
+/// A file of [`ocaml_compat::memfs`] (`wasm32`: the browser build of the
+/// GUI has no files)
+#[cfg(target_arch = "wasm32")]
+#[derive(Debug)]
+struct File(String);
+
+#[cfg(target_arch = "wasm32")]
+impl Write for File {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        ocaml_compat::memfs::append(&self.0, b);
+        Ok(b.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
 
 /// OCaml's `IO_BUFFER_SIZE`
 const IO_BUFFER_SIZE: usize = 65536;
@@ -69,6 +88,12 @@ pub fn init_ocaml_channels() {
 
 /// `Unix.error_message` / `strerror` of an I/O error
 pub fn error_message(e: &std::io::Error) -> String {
+    #[cfg(target_arch = "wasm32")]
+    return match e.raw_os_error() {
+        Some(code) => ocaml_compat::ostr::of_bytes(&ocaml_compat::sys::strerror(code)),
+        None => e.to_string(),
+    };
+    #[cfg(not(target_arch = "wasm32"))]
     match e.raw_os_error() {
         Some(code) => {
             // SAFETY: strerror returns a pointer to a NUL-terminated string
@@ -108,30 +133,57 @@ impl OutChannel {
     /// `open_out_gen flags perm name`; the error is OCaml's
     /// `Sys_error "name: strerror"`.
     pub fn open_out_gen(flags: OpenFlags, perm: u32, name: &str) -> Result<OutChannel, Exn> {
-        let mut o = std::fs::OpenOptions::new();
-        ocaml_compat::sys::open_mode(o.write(true), perm);
-        if flags.append {
-            o.append(true);
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = perm;
+            let f = ocaml_compat::memfs::Flags {
+                append: flags.append,
+                create: flags.creat,
+                truncate: flags.trunc,
+                exclusive: flags.excl,
+            };
+            let file = match ocaml_compat::memfs::open(name, f) {
+                Ok(()) => File(name.to_string()),
+                Err(code) => {
+                    let m = ocaml_compat::ostr::of_bytes(&ocaml_compat::sys::strerror(code));
+                    return Err(Exn::SysError(format!("{name}: {m}")));
+                }
+            };
+            let c = OutChannel(Rc::new(RefCell::new(ChanInner {
+                target: Target::File(Some(file)),
+                buf: Vec::new(),
+                name: name.to_string(),
+            })));
+            OPEN.with(|l| l.borrow_mut().push(c.clone()));
+            Ok(c)
         }
-        if flags.creat && flags.excl {
-            o.create_new(true);
-        } else if flags.creat {
-            o.create(true);
-        }
-        if flags.trunc && !flags.append {
-            o.truncate(true);
-        }
-        match o.open(ocaml_compat::ostr::path(name)) {
-            Ok(f) => {
-                let c = OutChannel(Rc::new(RefCell::new(ChanInner {
-                    target: Target::File(Some(f)),
-                    buf: Vec::new(),
-                    name: name.to_string(),
-                })));
-                OPEN.with(|l| l.borrow_mut().push(c.clone()));
-                Ok(c)
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let mut o = std::fs::OpenOptions::new();
+            ocaml_compat::sys::open_mode(o.write(true), perm);
+            if flags.append {
+                o.append(true);
             }
-            Err(e) => Err(Exn::SysError(format!("{name}: {}", error_message(&e)))),
+            if flags.creat && flags.excl {
+                o.create_new(true);
+            } else if flags.creat {
+                o.create(true);
+            }
+            if flags.trunc && !flags.append {
+                o.truncate(true);
+            }
+            match o.open(ocaml_compat::ostr::path(name)) {
+                Ok(f) => {
+                    let c = OutChannel(Rc::new(RefCell::new(ChanInner {
+                        target: Target::File(Some(f)),
+                        buf: Vec::new(),
+                        name: name.to_string(),
+                    })));
+                    OPEN.with(|l| l.borrow_mut().push(c.clone()));
+                    Ok(c)
+                }
+                Err(e) => Err(Exn::SysError(format!("{name}: {}", error_message(&e)))),
+        }
         }
     }
 

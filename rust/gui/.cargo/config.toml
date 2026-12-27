@@ -1,0 +1,5 @@
+# The browser build (docs/rust-rewrite/GUI.md, step 15e). The engine's
+# recursion is deep (the KaSim CLI runs on a 1 GiB stack): its wasm
+# module gets a 32 MiB stack instead of rustc's 1 MiB default.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=-zstack-size=33554432"]

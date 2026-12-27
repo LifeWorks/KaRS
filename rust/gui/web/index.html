@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<!--
+  The Kappa GUI in a browser (docs/rust-rewrite/GUI.md, step 15e).
+  web/build.sh puts this page, worker.js and the two wasm modules
+  (kappa_gui_web: the app; kappa_gui_worker: the engine, one Web Worker
+  per project) into web/dist, a static site: serve that directory over
+  HTTP (module workers do not load from file:// URLs). ?model=URL opens a
+  model.
+-->
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kappa</title>
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #1b1b1b; }
+    canvas#kappa_canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; outline: none; }
+    p#loading, p.error { position: absolute; top: 40%; width: 100%; text-align: center; font-family: sans-serif; color: #ccc; }
+    p.error { color: #f66; }
+  </style>
+</head>
+<body>
+  <canvas id="kappa_canvas"></canvas>
+  <p id="loading">Loading the Kappa GUI…</p>
+  <script type="module">
+    import init from "./kappa_gui_web.js";
+    init().catch((e) => {
+      document.getElementById("loading").textContent = "The Kappa GUI could not start: " + e;
+      document.getElementById("loading").className = "error";
+      console.error(e);
+    });
+  </script>
+</body>
+</html>

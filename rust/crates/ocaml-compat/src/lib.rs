@@ -5,6 +5,7 @@ pub mod format;
 pub mod hashtbl;
 pub mod int63;
 pub mod lockstep;
+pub mod memfs;
 pub mod ostr;
 pub mod parse;
 pub mod printf;

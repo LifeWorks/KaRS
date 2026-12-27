@@ -18,7 +18,9 @@
 //!   the OCaml exception escapes.
 
 use crate::filename::{check_suffix, chop_suffix_or_extension, concat, dirname, is_implicit};
-use kappa_logging::channel::{self, error_message, Fmt, OpenFlags, OutChannel};
+#[cfg(not(target_arch = "wasm32"))]
+use kappa_logging::channel::error_message;
+use kappa_logging::channel::{self, Fmt, OpenFlags, OutChannel};
 use kappa_logging::exn::Exn;
 use std::cell::RefCell;
 
@@ -56,11 +58,13 @@ pub fn reset() {
     STATE.with(|s| *s.borrow_mut() = State::default());
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn argv0() -> String {
     std::env::args_os().next().map(|a| ocaml_compat::ostr::of_os(&a)).unwrap_or_default()
 }
 
 /// `Unix.handle_unix_error` printing for a failed `fun_name arg`, then `exit 2`
+#[cfg(not(target_arch = "wasm32"))]
 fn unix_error_exit(fun_name: &str, arg: &str, e: &std::io::Error) -> ! {
     let mut s = format!("{}: \"{fun_name}\" failed", argv0());
     if !arg.is_empty() {
@@ -74,10 +78,26 @@ fn unix_error_exit(fun_name: &str, arg: &str, e: &std::io::Error) -> ! {
     channel::exit(2)
 }
 
+/// Whether the file or directory `p` exists (`wasm32`: in
+/// [`ocaml_compat::memfs`], the browser build of the GUI having no files)
+fn exists(p: &str) -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return ocaml_compat::memfs::exists(p);
+    #[cfg(not(target_arch = "wasm32"))]
+    ocaml_compat::ostr::path(p).exists()
+}
+
 /// `mk_dir_r d` (exits 2 on a `mkdir` error, see the module doc)
+#[cfg(target_arch = "wasm32")]
+pub fn mk_dir_r(d: &str) {
+    ocaml_compat::memfs::mkdir_p(d)
+}
+
+/// `mk_dir_r d` (exits 2 on a `mkdir` error, see the module doc)
+#[cfg(not(target_arch = "wasm32"))]
 pub fn mk_dir_r(d: &str) {
     fn aux(d: &str) -> Result<(), (String, std::io::Error)> {
-        if !ocaml_compat::ostr::path(d).exists() {
+        if !exists(d) {
             aux(&dirname(d))?;
             ocaml_compat::sys::dir_mode(&mut std::fs::DirBuilder::new(), 0o775).create(ocaml_compat::ostr::path(d)).map_err(|e| (d.to_string(), e))?;
         }
@@ -110,7 +130,7 @@ pub fn open_out(f: &str) -> Result<OutChannel, Exn> {
 fn open_fresh_gen(flags: OpenFlags, name: &str) -> Result<Option<OutChannel>, Exn> {
     match OutChannel::open_out_gen(flags, 0o666, name) {
         Ok(c) => Ok(Some(c)),
-        Err(_) if ocaml_compat::ostr::path(name).exists() => Ok(None),
+        Err(_) if exists(name) => Ok(None),
         Err(e) => Err(e),
     }
 }
@@ -150,6 +170,14 @@ pub fn open_out_fresh(name: &str, concat_list: &[String], facultative: &str, ext
 /// `set_dir s` (the `-d` option): exits 1 if `s` is not a directory,
 /// creates it if it does not exist
 pub fn set_dir(s: &str) {
+    #[cfg(target_arch = "wasm32")]
+    if !ocaml_compat::memfs::exists(s) {
+        mk_dir_r(s);
+    } else if !ocaml_compat::memfs::is_dir(s) {
+        Fmt::Err.printf("'%s' is not a directory@.", &mut [ocaml_compat::format::Arg::s(s)]);
+        channel::exit(1)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
     match std::fs::metadata(ocaml_compat::ostr::path(s)) {
         Ok(m) => {
             if !m.is_dir() {

@@ -18,11 +18,24 @@ egui_plot = "0.39"
 rfd = "0.18"
 # the plot's PNG export (already in the tree through eframe/egui_kittest)
 png = "0.18"
-# opening a model from a URL (the old UI's `?model=URL`)
-ureq = "3"
 # the workspace file (projects, preferences)
 serde.workspace = true
 serde_json.workspace = true
+# `Instant`: std's on native targets, the browser's clock on wasm32 (where
+# std's panics)
+web-time = "1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# opening a model from a URL (the old UI's `?model=URL`)
+ureq = "3"
+
+# the browser build (step 15e, GUI.md §4): downloads, the file chooser,
+# fetch, localStorage
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlAnchorElement", "Blob", "BlobPropertyBag", "Url", "Location", "UrlSearchParams", "Storage", "Response"] }
 
 [dev-dependencies]
 # headless UI tests through the accessibility tree; `wgpu` + `snapshot`

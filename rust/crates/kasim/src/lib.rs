@@ -11,6 +11,7 @@ pub mod agent;
 pub mod evaluator;
 pub mod kappa_files;
 pub mod lwt;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod malloc;
 pub mod outputs;
 pub mod pp_svg;
@@ -58,8 +59,13 @@ fn pp_error(loc: &kappa_ds::loc::Loc, msg: &mut dyn FnMut(&mut ocaml_compat::for
 
 /// 12 bytes of `/dev/urandom`, as `caml_sys_random_seed`
 fn random_seed() -> Vec<i64> {
+    #[cfg(not(target_arch = "wasm32"))]
     use std::io::Read;
     let mut buf = [0u8; 12];
+    // no /dev/urandom in a browser (the GUI's browser build)
+    #[cfg(target_arch = "wasm32")]
+    ocaml_compat::sys::random_bytes(&mut buf);
+    #[cfg(not(target_arch = "wasm32"))]
     if std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut buf)).is_err() {
         let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
         buf[..8].copy_from_slice(&(t as u64).to_le_bytes());

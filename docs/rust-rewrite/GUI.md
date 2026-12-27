@@ -21,6 +21,14 @@ preferences; the §8 gaps of 15c (layered layout of big contact and
 influence maps, the influence map's filter, the flux map as a chord
 diagram) (§6, §11).
 
+Step **15e-egui (15e-egui, uncommitted)**: the browser build. The same
+app compiled to `wasm32-unknown-unknown` runs in eframe's web runner
+(wgpu: WebGPU, WebGL 2 where there is none), and the engine (KaSim,
+KaSa, KaStor through `kappa-gui-core`) runs in the browser too, one Web
+Worker per project; `web/build.sh` makes a static site. The engine
+crates of the main workspace compile for wasm32 without any change on
+native targets (§4, §12).
+
 This page is the design of the replacement for the OCaml/js_of_ocaml UI
 (`gui/`, the "Kappapp" web app and its Electron shell). The plan entry is
 PLAN.md §12, Phase 15. No Electron, no web view: the app is native Rust
@@ -36,7 +44,8 @@ the ported crates.
 | plot | egui_plot 0.39 | zoom/pan/hover for free; log axes are drawn as log10 of the values with `10^x` tick labels (egui_plot has no log scale); the SVG export is drawn by the app's own SVG writer (`app/src/plot.rs`, the 15a geometry) |
 | file dialogs | rfd 0.18 (default features: the XDG desktop portal on Linux, no GTK) | native dialogs on the three systems; on Linux they need `xdg-desktop-portal` at run time (most desktops have it; without it the dialog does nothing) |
 | engine access | in process, over channels | `EngineHandle::submit` returns a `Pending` answer that the UI polls each frame; the engine thread wakes the UI (`request_repaint`) when an answer is there; the UI thread never waits for the engine (§3) |
-| HTTP backend | `kappa-gui-server` kept, reduced to `POST /api` | the egui app does not need it; it stays as the engine API for scripts and other programs (JSON, the same requests as the app), as the base of the remote engines of 15f, and as what a browser build of the app could talk to until the engine itself compiles to wasm (15e); it no longer serves files (there is no web front end); 40 lines and one test |
+| HTTP backend | `kappa-gui-server` kept, reduced to `POST /api` | the egui app does not need it; it stays as the engine API for scripts and other programs (JSON, the same requests as the app) and as the base of the remote engines of 15f; it no longer serves files; 40 lines and one test (the browser build does not use it: its engine runs in the browser, 15e) |
+| browser build (15e) | eframe's web runner + the engine in Web Workers; `wasm-bindgen-cli` (`web/build.sh`), not trunk | one app for desktop and browser; Web Workers because `wasm32-unknown-unknown` has no threads (§4); two wasm modules (app, engine) so that the page's module has no engine code and each worker none of egui/wgpu; `wasm-bindgen-cli` builds both modules with one `cargo build` and needs no extra tool (trunk 0.22 needs glibc 2.35+, which the cluster hosts lack, and its worker support builds one crate per worker anyway) |
 
 ## 2. Feasibility on the PBS cluster
 
@@ -50,7 +59,8 @@ engine crates on wasm32) and 375673 (15a-egui):
 | headless UI tests | `egui_kittest` runs the app without a window or GPU (accessibility tree only) |
 | image snapshots | wgpu on Mesa's lavapipe (`/usr/share/vulkan/icd.d/lvp_icd.x86_64.json`, Mesa 26.1.1) renders on every node: `egui_kittest` snapshots work (375683) |
 | the real binary | `xvfb-run` is installed: `kappa-gui abc.ka` opens its window on Xvfb (wgpu through X11), loads and compiles the model, and runs until killed (375683, 375686; screenshot taken with ImageMagick `import`) |
-| the engine crates on wasm32 | not yet (unchanged from 15a): every crate depends on `ocaml-compat`, whose `src/sys.rs` does not compile for wasm32 (8 errors: `libc::time`, `time_t`, `tm`, `strerror`, and 4 type mismatches of `libc` calls), and `mimalloc`'s C build fails for wasm32 (kamoha, kasim, ...): the browser build is step 15e (§4) |
+| the engine crates on wasm32 | 15a: every crate depended on `ocaml-compat`, whose `src/sys.rs` did not compile for wasm32 (libc `time`, `tm`, `strerror`), and `mimalloc`'s C build failed for wasm32; fixed in 15e-egui (15e-egui, uncommitted) (§4): `cargo clippy --target wasm32-unknown-unknown --lib` of the 14 engine crates the GUI uses is clean |
+| headless Chromium (15e) | Playwright 1.66.1's Chromium (runs/11/p15/pw-browsers) in the 15a apptainer image (the hosts lack Chromium's libraries); no WebGPU adapter there, so eframe falls back to WebGL 2 (SwiftShader) |
 
 ## 3. Crate layout and the engine
 
@@ -65,6 +75,10 @@ rust/gui/
   core/             kappa-gui-core: Engine + EngineHandle (path deps on rust/crates)
   app/              kappa-gui-app: the egui app, binary `kappa-gui`; tests/ui.rs, tests/snapshot.rs
   server/           kappa-gui-server: POST /api over HTTP (tiny_http)
+  web/              kappa-gui-web: the app in a browser (wasm32 only; cdylib), index.html,
+                    worker.js, build.sh (the static site), tests/browser.mjs (headless Chromium)
+  worker/           kappa-gui-worker: the engine in a Web Worker (wasm32 only; cdylib)
+  .cargo/config.toml  a 32 MiB stack for wasm32 modules
 ```
 
 Why a separate workspace: the main workspace's `cargo build`, its lock
@@ -195,14 +209,85 @@ choice, colours, SVG export), `main.rs` (`kappa-gui [MODEL.ka]`).
 Accessibility: every input widget has a name (kittest checks it whenever
 the UI settles), so screen readers and the tests find them by label.
 
-**Browser build (15e)**: eframe compiles to wasm32 (WebGPU/WebGL), but
-the engine does not yet: `ocaml-compat::sys` (libc `time`/`tm`/`strerror`)
-and `mimalloc` (C build) block every engine crate (§2). With them fixed
-(wasm shims in `ocaml-compat::sys`: clock, `strerror`, `getrandom` for an
-unset seed; `mimalloc` only on non-wasm targets; both in `rust/crates`,
-so a full gate), the engine thread becomes a Web Worker behind the same
-requests. Until then a browser build could use `kappa-gui-server` as its
-engine (a transport in the app; not done).
+**Browser build (15e-egui, uncommitted)**: `kappa-gui-app` compiles to
+`wasm32-unknown-unknown`; `kappa-gui-web` (a cdylib) starts it with
+eframe's `WebRunner` on the page's canvas (`index.html`), with the wgpu
+renderer of the desktop app (WebGPU; WebGL 2 where the browser has no
+WebGPU adapter: wgpu's `webgl` feature, on by default in egui-wgpu).
+
+- **The engine in a Web Worker** (`core/src/web.rs`). The native engine
+  is a thread; `wasm32-unknown-unknown` has none (`std::thread::spawn`
+  fails; wasm threads need `SharedArrayBuffer`, cross-origin isolation
+  headers on the server and a nightly `-Zbuild-std` with atomics). The
+  alternative, the engine on the page's thread in time slices, would
+  freeze the UI for each slice (0.1 s of simulation, and a KaSa analysis
+  or a KaStor computation is one uninterruptible call of up to seconds)
+  and makes the page's module carry the engine. So each project's
+  engine is a dedicated module Web Worker (`worker.js`, which loads the
+  `kappa-gui-worker` module, whose start runs `web::worker_main`: an
+  `Engine` answering messages). `EngineHandle` and `Pending` keep their
+  native API (`spawn_with_waker`, `submit`, `poll`; `call` and `wait`,
+  which block, are native only), so the app is the same code: requests
+  and answers travel as their JSON (`{"id", "request"}` and `{"id",
+  "answer"}`, the same serde types as `kappa-gui-server`) with
+  `postMessage`; the worker says `{"ready": true}` once it listens (the
+  handle queues requests until then) and `{"wake": true}` when a running
+  simulation pauses or ends (the waker: `request_repaint`). As on the
+  engine thread, a running simulation runs by 0.1 s slices between
+  requests: after each slice the worker yields to its event loop (a
+  `MessageChannel` message to itself), so `Progress`, `Pause`, ... are
+  answered between slices (measured: 2-3 ms while running).
+- **Panics.** `wasm32-unknown-unknown`'s std is built with
+  `panic=abort` (no unwinding without a nightly std), so
+  `catch_unwind` catches nothing: a panic in the engine, or an OCaml
+  exception that escapes KaSa (`kappa_params::exception::raise` unwinds
+  natively, where `views::Kasa::run` catches it), kills the worker's
+  wasm instance. The handle sees the worker's `error` event, answers the
+  requests waiting with "engine failure (the project was reset)" and
+  starts a fresh worker, as the native engine thread resets its `Engine`
+  after a panic. A worker that fails before it is ready (it does not
+  load) is not restarted; its requests get the error.
+- **Stories** run on the worker at once (no thread: the worker is busy
+  meanwhile, the page is not), and KaStor's story files go to an
+  in-memory file system (`ocaml_compat::memfs`, used on wasm32 by
+  `kappa-logging`'s output channels and `kappa-params`' `Kappa_files`).
+- **The app in a browser** (`app/src/web.rs`, cfg'd): files saved
+  (model, exports, outputs zip, trace, PNG) are downloads named as the
+  file; Open… and Add file… use the browser's file chooser (`rfd`'s
+  async web dialog); Open URL… and `?model=URL` (the old UI's
+  parameter) use `fetch` (the server must allow the page's origin); the
+  workspace (projects, preferences) is the `localStorage` key
+  `kappa-gui/workspace.json`; there is no Quit. `Instant` is `web-time`'s
+  (std's panics on wasm32; on native targets `web_time::Instant` is
+  std's).
+- **The engine crates on wasm32** (main workspace, no change on native
+  targets: every change is a `cfg(target_arch = "wasm32")` branch or a
+  wasm-only dependency): `ocaml-compat::sys` on wasm32: the clock and
+  calendar of the browser (`web-time`, `js-sys` `Date`: `now`, `tm_of`
+  local and UTC), `process_time` = time since the first call (a browser
+  has no CPU time; it paces the 0.1 s slices), file descriptors at end
+  of file and writes dropped, no `SIGINT`, no host name, glibc's
+  `strerror` texts, `random_bytes` (`Math.random`) where the tools read
+  `/dev/urandom` (an unset seed); `mimalloc` is a
+  `cfg(not(target_arch = "wasm32"))` dependency of kasim, kasa and
+  kamoha (and their `malloc` modules native only); `strerror` callers
+  (`kappa-logging`, `kappa-sim`, `kasa`, `kasim`) use the wasm texts;
+  `SystemTime::now` (which panics on wasm32) in the outputs zip's dates;
+  `kappa_ds::renaming::SPECIAL_VAL` (OCaml's `max_int`, `1 << 62` does
+  not fit a 32-bit `usize`) is `usize::MAX` on 32-bit targets. wasm32
+  has a 32-bit `usize`: the port keeps OCaml's 63-bit integers in `i64`
+  and uses `usize` for indices and sentinels only; the tests below check
+  the simulation, KaStor and KaSa in wasm against the native results.
+  `.cargo/config.toml` gives the wasm modules a 32 MiB stack (rustc's
+  default is 1 MiB; the KaSim CLI runs on a 1 GiB stack); the browser's
+  own limit on nested wasm calls also applies, so a model whose
+  compilation recurses very deeply can fail in a browser and not on the
+  desktop.
+- **Sizes** (`wasm-release`, the default of `build.sh`: fat LTO and
+  `-O3`, speed over size since the simulation runs there): the app
+  module 9.6 MB, the engine module 8.3 MB, before compression (with
+  `--profile release` and no LTO: 11.2 MB and 10.6 MB). In headless
+  Chromium abc.ka to T = 100 takes about 0.27 s in the worker.
 
 ## 5. Feature parity checklist (old UI → new)
 
@@ -242,7 +327,7 @@ Playwright tests (`tests/playwright/procedure.spec.ts`).
 | layered layout of big contact/influence maps | (Cytoscape/d3 in the old UI) | 15d | done (15d-egui, 999c13108): beyond 15 nodes, a deterministic layered layout (cycle breaking, longest-path layers, barycentre sweeps) |
 | influence map filter | subtab_influences | 15d | done (15d-egui, 999c13108): Rules, Variables, Activations, Inhibitions shown (the map drawn and its SVG; the DOT export stays KaSa's whole map) |
 | flux map as a chord diagram | flux.js | 15d | done (15d-egui, 999c13108): the old d3 chord (rules checked, all but the first; self influence; correction none/hits/time; Toggle rules); the table stays (Table) |
-| in-browser engine (wasm) | web workers | 15e | blocked on `ocaml-compat::sys` and `mimalloc` (§2, §4) |
+| in-browser engine (wasm) | web workers | 15e | done (15e-egui, uncommitted): the app in eframe's web runner (WebGPU/WebGL), each project's engine (KaSim, KaSa, KaStor) in a Web Worker; downloads, file chooser, fetch, `?model=URL`, workspace in `localStorage` (§4, §12) |
 | remote engines (KaMoHa/switchman protocol) | runtime_processes | 15f | |
 | desktop packaging (deb/AppImage/dmg/msi), CI release | Electron | 15f | |
 
@@ -349,6 +434,26 @@ Playwright tests (`tests/playwright/procedure.spec.ts`).
   the UI) and `stories_15d.png`; the `*_15c.png` images are no longer
   used and were removed.
 
+- **15e-egui (15e-egui, uncommitted)**: `core/tests/wasm.rs` runs the
+  engine compiled to wasm32 under Node.js (`wasm-bindgen-test-runner`):
+  the plot of abc.ka for seed 1 (101 lines) is the KaSim CLI's
+  (`refs/web/abc_seed1_cli.csv`) and seed 42's is not; KaStor's weak
+  stories (in memory) are the native engine's files byte for byte (the
+  "Dot generation time" line aside); KaSa's contact and influence maps
+  (Low) are the native engine's DOT texts. `core/tests/web_refs.rs`
+  (native) checks those references: the CSV is the KaSim CLI's output
+  (`kasim::run` in process) and the native engine's plot equals it; the
+  stories and maps are the native engine's (which `stories.rs` and
+  `views.rs` check against the KaStor and KaSa CLIs);
+  `KAPPA_GUI_UPDATE_REFS=1` rewrites them. `web/tests/browser.mjs`
+  (headless Chromium, Playwright) serves `web/dist`: the engine's worker
+  driven with the app's protocol (abc.ka loads; `Progress` answered
+  while a long simulation runs, `Pause` pauses it; seed 1's plot == the
+  CLI's, seed 42's not), then the app (eframe starts on the canvas, the
+  first project's worker loads, the app sends its project and the worker
+  answers, no error on the page, a screenshot). `ocaml_compat::memfs`
+  has a unit test.
+
 ## 7. Building and running
 
 On Linux the build needs the packages of `gui.yml` (X11/Wayland/xkbcommon
@@ -363,9 +468,29 @@ KAPPA_GUI_SNAPSHOTS=1 cargo test --release -p kappa-gui-app --test snapshot
 cargo run --release -p kappa-gui-server -- --port 8080      # POST http://127.0.0.1:8080/api
 ```
 
+The browser build needs the wasm32 target and `wasm-bindgen-cli` of the
+`wasm-bindgen` version of `Cargo.lock`:
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.131 --locked
+web/build.sh                     # web/dist: index.html, worker.js, two wasm modules + glue
+python3 -m http.server -d web/dist 8080   # then http://127.0.0.1:8080/ (?model=URL)
+CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner \
+  cargo test --release --target wasm32-unknown-unknown -p kappa-gui-core --test wasm   # Node.js
+(cd web/tests && npm install && npx playwright install chromium && node browser.mjs ../dist)
+```
+
+The site is static (any HTTP server; module workers do not load from
+`file://`); it needs no cross-origin isolation headers. CI: the `web`
+job of `gui.yml` (clippy for wasm32, the wasm test, the site, the
+browser test; the site and the screenshot as an artifact); `rust.yml`
+runs clippy of the engine crates for wasm32 on Linux x86_64.
+
 On the PBS cluster: the scripts of `runs/11/p15egui/` (`gui.sh`: clippy
 and the tests; `snap.sh`: snapshots and the Xvfb smoke test of the
-binary; `runs/11/p15d/` for 15d). Results: §9, §10, §11.
+binary; `runs/11/p15d/` for 15d; `runs/11/p15e/` for 15e: `web.sh`,
+`browser.sh`, `main.sh`). Results: §9, §10, §11, §12.
 
 ## 8. Plan for the next steps
 
@@ -380,10 +505,10 @@ from the old `procedure.spec.ts`.
 - **15d, stories and workspace**: done in 15d-egui (15d-egui, 999c13108) (§11).
   Left: the "non weakly reversible" KaSa preference of the old UI
   (not an option of the ported KaSa agent requests).
-- **15e, engine in the browser**: wasm shims in `ocaml-compat::sys`,
-  `mimalloc` only on non-wasm targets (§4; main-workspace change, full
-  gate), eframe's web runner with the engine in a Web Worker behind the
-  same requests.
+- **15e, engine in the browser**: done (15e-egui, uncommitted) (§4, §12).
+  Left: the browser's own limits (no CPU time: slices are wall-clock;
+  memory and nested-call limits of the browser's wasm engine); KaSa's
+  OCaml exceptions reset the worker instead of answering an error.
 - **15f, desktop and remote**: bundles (deb/AppImage, dmg, msi, e.g.
   `cargo-packager`) in the release workflow; remote engines over the
   KaMoHa/switchman protocol (or `kappa-gui-server`). Then the old UI can
@@ -462,3 +587,41 @@ in the job's directory, so no workspace file in the user's config).
   (new); `editor_error_15c.png`, `plot_seed1_15c.png`,
   `contact_map_15c.png`, `influence_map_15c.png` are no longer used
   (removed in the 15d commit).
+
+## 12. Results of 15e-egui
+
+(15e-egui, uncommitted) PBS jobs on n023: 375764–375768 (the engine
+crates on wasm32: clippy errors fixed one crate at a time), 375769–375770
+(`wasm-bindgen-cli` 0.2.131 installed in `runs/11/p15e/tools`, the GUI
+on wasm32, the first site, `refs/web/` written), 375772–375775 (the
+browser test; it found the app's first `LoadProject` never sent: a
+browser's clock starts with the page, so `Instant::now() - 300 ms` did
+not exist; fixed), 375780 (main gate + web), final passes 375781
+(native GUI + site + browser) and 375783 (`wasm-release` site + browser).
+
+- Main workspace (375780, under `hide13.sh`: no OCaml, Python or golden
+  set; `KAPPA_ORACLE=none`; toolchain 1.100.0): `cargo clippy
+  --workspace --all-targets --locked -- -D warnings` clean; `cargo
+  clippy --target wasm32-unknown-unknown --lib --locked` of the 14
+  engine crates `-D warnings` clean; `cargo test --release --workspace
+  --locked`: 336 passed (335 before, plus the `memfs` unit test), 0
+  failed, 2 ignored, 91 skipped lines. No change on native targets, so
+  no oracle gate: every change is a wasm32-only branch or dependency, a
+  type alias (`libc::c_int` = `std::os::raw::c_int`), a closure
+  parameter's type written out (`print_handler.rs`) or the same
+  expression behind a helper (`kappa_files::exists`).
+- GUI, native (375781): actionlint + shellcheck of `gui.yml` and
+  `rust.yml` clean; `cargo build --release --locked`; `cargo clippy
+  --all-targets --locked -- -D warnings` clean; `cargo test --release
+  --locked` with and without `KAPPA_GUI_SNAPSHOTS=1`: 74 passed, 0
+  failed (api 1, app 22 unit + 10 UI + 5 views + 1 stories + 2 workspace
+  + 2 snapshot tests, core 2 unit + engine 7 + features 10 + stories 3 +
+  views 6 + web_refs 2, server 1); snapshots unchanged; `kappa-gui
+  abc.ka` on Xvfb still running after 15 s.
+- GUI, wasm32 (375783, `--locked`): clippy of api, core, app, web,
+  worker `-D warnings` clean; `core/tests/wasm.rs` under Node.js 24: 3
+  passed (plot == the CLI's, weak stories and KaSa maps == native);
+  `web/build.sh` (`wasm-release`); `web/tests/browser.mjs` in headless
+  Chromium (Playwright 1.66.1; no WebGPU adapter, WebGL 2 through
+  SwiftShader): all checks pass, including Start clicked in the app and
+  the simulation's plot drawn (screenshots `runs/11/p15e/b8/`).

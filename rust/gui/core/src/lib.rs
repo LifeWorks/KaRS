@@ -19,7 +19,9 @@
 //! is what the egui app (in process, without waiting: `EngineHandle::submit`)
 //! and the HTTP backend share between requests.
 //! While a simulation runs, that thread runs it slice by slice between
-//! requests, as the agent's event loop does.
+//! requests, as the agent's event loop does. In a browser (`wasm32`,
+//! step 15e) the thread is a Web Worker (`web.rs`), behind the same
+//! `EngineHandle`.
 
 use kamoha::kfiles::{Catalog, Parsed, ParserEnv};
 use kappa_gui_api::{
@@ -33,11 +35,17 @@ use kappa_terms::pattern::SharingLevel;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+#[cfg(not(target_arch = "wasm32"))]
 mod handle;
 pub mod outputs;
 pub mod stories;
 pub mod views;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
+#[cfg(not(target_arch = "wasm32"))]
 pub use handle::{EngineHandle, Pending, Waker};
+#[cfg(target_arch = "wasm32")]
+pub use web::{EngineHandle, Pending, Waker};
 
 /// The stack of the engine thread: the CLI's (`KaSim` runs on a 1 GiB
 /// stack: OCaml recursion on big mixtures is deep)

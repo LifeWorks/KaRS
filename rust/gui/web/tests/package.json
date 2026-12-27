@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "description": "The browser test of the Kappa GUI's web build (browser.mjs)",
+  "type": "module",
+  "dependencies": {
+    "playwright": "1.66.1"
+  }
+}

@@ -29,7 +29,12 @@ use std::cmp::Ordering;
 use std::rc::Rc;
 
 /// `special_val = max_int` (OCaml 63-bit).
+#[cfg(target_pointer_width = "64")]
 pub const SPECIAL_VAL: usize = (1usize << 62) - 1;
+/// `special_val` on 32-bit targets (wasm32, the GUI's browser build): the
+/// largest `usize`, never an index either
+#[cfg(not(target_pointer_width = "64"))]
+pub const SPECIAL_VAL: usize = usize::MAX;
 
 #[derive(Debug)]
 struct Inner {

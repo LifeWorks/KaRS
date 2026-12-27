@@ -8,13 +8,16 @@
 #           KaSa warnings) and its thread
 # - app:    kappa-gui-app, the egui/eframe desktop app (binary `kappa-gui`)
 # - server: kappa-gui-server, the engine API as JSON over HTTP
+# - web:    kappa-gui-web, the app in a browser (wasm32; empty elsewhere)
+# - worker: kappa-gui-worker, the engine in a Web Worker (wasm32; empty
+#           elsewhere); web/build.sh makes the static site (step 15e)
 #
 # On Linux the app opens its window through X11 or Wayland and renders
 # with wgpu (Vulkan, or GL; Mesa's lavapipe/llvmpipe without a GPU); the
 # development packages a Linux build needs are those of gui.yml.
 [workspace]
 resolver = "2"
-members = ["api", "core", "server", "app"]
+members = ["api", "core", "server", "app", "web", "worker"]
 
 [workspace.package]
 version = "0.1.0"
@@ -37,10 +40,12 @@ kappa-gui-core = { path = "core" }
 lto = "fat"
 codegen-units = 1
 
-# a future browser build of the app (GUI.md, step 15e): small
+# the browser build (web/build.sh, GUI.md step 15e): the engine runs in
+# the browser, so optimised for speed (not "z": the simulation is several
+# times slower for a module ~30% smaller); panics abort on wasm32 anyway
 [profile.wasm-release]
 inherits = "release"
-opt-level = "z"
+opt-level = 3
 lto = "fat"
 codegen-units = 1
 panic = "abort"
