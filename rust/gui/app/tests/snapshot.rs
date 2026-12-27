@@ -91,7 +91,15 @@ fn snapshots() -> R<()> {
         let v = &a.views.stories;
         !v.launched && !v.state.running && !v.state.stories.is_empty() && !a.is_busy()
     })?;
-    h.snapshot("stories_15d");
+    // KaStor's text progress bars are not in the log (the core drops them:
+    // their number depends on the machine's speed); timings, if any, would
+    // be: draw them as `#` so that the image does not depend on it
+    let log = &mut h.state_mut().views.stories.state.log;
+    *log = log.iter().map(|l| mask_decimals(l)).collect();
+    let _ = h.run_ok();
+    // a few glyphs at the clipped right edge of the log still move by a
+    // subpixel between runs (14 to 83 pixels on lavapipe): allow 200
+    h.snapshot_options("stories_15d", &egui_kittest::SnapshotOptions::new().max_failed_pixels(200));
     Ok(())
 }
 
@@ -134,4 +142,33 @@ fn png_export() -> R<()> {
     assert!(buf.chunks(4).any(|p| p != first), "a blank image");
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
+}
+
+/// `s` with each decimal number (digits around a `.`, with an exponent)
+/// replaced by `#`
+fn mask_decimals(s: &str) -> String {
+    let c: Vec<char> = s.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < c.len() {
+        if c[i].is_ascii_digit() {
+            let mut j = i;
+            while j < c.len() && (c[j].is_ascii_digit() || c[j] == '.' || ((c[j] == 'e' || c[j] == 'E') && j + 1 < c.len() && (c[j + 1].is_ascii_digit() || c[j + 1] == '-'))
+                || (c[j] == '-' && j > i && (c[j - 1] == 'e' || c[j - 1] == 'E')))
+            {
+                j += 1;
+            }
+            let t: String = c[i..j].iter().collect();
+            if t.contains('.') {
+                out.push('#');
+            } else {
+                out.push_str(&t);
+            }
+            i = j;
+        } else {
+            out.push(c[i]);
+            i += 1;
+        }
+    }
+    out
 }

@@ -360,7 +360,10 @@ fn compute(trace: String, options: StoryOptions, shared: Arc<Mutex<Shared>>) {
     let mut s = lock(&shared);
     for b in [&printed.0, &printed.1] {
         let t = crate::views::text_of(b);
-        s.state.log.extend(t.lines().filter(|l| !l.trim().is_empty()).map(str::to_string));
+        // without KaStor's text progress bars (lines of `_` and `#`, drawn
+        // as time passes, so their number depends on the machine's speed):
+        // the Stories tab shows the progress with its own bar
+        s.state.log.extend(t.lines().filter(|l| !l.trim().is_empty() && !is_progress_bar(l)).map(str::to_string));
     }
     match r {
         Ok(Ok(())) => {}
@@ -373,6 +376,11 @@ fn compute(trace: String, options: StoryOptions, shared: Arc<Mutex<Shared>>) {
     s.state.log.push(format!("{n} stories"));
     s.files = files;
     s.state.running = false;
+}
+
+/// Whether `l` is a line of KaStor's text progress bar (only `_` and `#`)
+fn is_progress_bar(l: &str) -> bool {
+    l.trim().chars().all(|c| c == '_' || c == '#')
 }
 
 #[cfg(test)]
