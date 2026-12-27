@@ -93,7 +93,29 @@ binaries for MacOS, Windows and Debian derivatives (as Ubuntu). [Nightly
 builds](https://tools.kappalanguage.org/nightly-builds/) of the master branch
 are built for these platforms by the continuous integration tools.
 
-If you want or need your own build,
+#### Rust port (recommended)
+
+The tools are rewritten in Rust (KaSim, KaSa, KaStor, KaDE, the agents and
+a new desktop/browser GUI). It needs only a Rust toolchain
+([rustup](https://rustup.rs)):
+
+ - `cd rust && cargo build --release` builds the command-line tools and
+   agents into `rust/target/release` (`--profile dist` writes stripped
+   binaries to `rust/target/dist`);
+ - `cd rust/gui && cargo build --release -p kappa-gui-app` builds the GUI
+   (`kappa-gui`); `rust/gui/web/build.sh` builds its browser version.
+
+Their output matches the OCaml tools' (differential tests against them);
+the differences are listed in
+[docs/rust-rewrite/DEVIATIONS.md](docs/rust-rewrite/DEVIATIONS.md) and the
+upstream bugs fixed in
+[docs/rust-rewrite/UPSTREAM_BUGS.md](docs/rust-rewrite/UPSTREAM_BUGS.md).
+Details: [rust/README.md](rust/README.md) and, for the GUI,
+[docs/rust-rewrite/GUI.md](docs/rust-rewrite/GUI.md).
+
+#### OCaml tools
+
+If you want or need your own build of the original OCaml tools,
  - Install [opam](https://opam.ocaml.org/doc/Install.html) (the OCaml
    package manager) and initialize it (by issuing `opam init`)
  - In the source directory, install all the dependencies by `opam install 
