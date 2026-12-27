@@ -212,7 +212,9 @@ fn server_transport() -> R<()> {
     Ok(())
 }
 
-/// The directory of the agents of the main workspace, if built
+/// The directory of the agents of the main workspace, if built (Unix: the
+/// switchman is Unix only)
+#[cfg(unix)]
 fn agents_dir() -> Option<std::path::PathBuf> {
     let exe = |d: &std::path::Path| d.join(if cfg!(windows) { "KappaSwitchman.exe" } else { "KappaSwitchman" }).is_file();
     if let Some(d) = std::env::var_os("KAPPA_AGENTS_DIR").map(std::path::PathBuf::from) {
