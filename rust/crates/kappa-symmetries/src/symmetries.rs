@@ -349,13 +349,13 @@ struct Rules<'a> {
 impl Rules<'_> {
     fn get_mut(&mut self, r: &RuleRef) -> &mut Rule {
         match r {
-            RuleRef::Ast(i) => self.scratch.insert(self.ast[*i].2 .0.clone()),
+            RuleRef::Ast(i) => self.scratch.insert(self.ast[*i].3 .0.clone()),
             RuleRef::Init(i) => &mut self.init[*i],
         }
     }
 
     fn ast(&self, i: usize) -> &Rule {
-        &self.ast[i].2 .0
+        &self.ast[i].3 .0
     }
 }
 

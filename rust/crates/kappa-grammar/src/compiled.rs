@@ -159,14 +159,15 @@ impl W<'_> {
             ("variables", of_list(&c.variables, |(n, e)| of_pair(self.sa(n), self.alg(e)))),
             (
                 "rules",
-                of_list(&c.rules, |(lab, guard, (r, pos))| {
+                // the oracle's format leaves the working-set indices out
+                of_list(&c.rules, |(_, lab, guard, (r, pos))| {
                     Json::List(vec![of_option(lab, |l| self.sa(l)), rule_to_json(files, guard, r), self.unit_at(pos)])
                 }),
             ),
             ("observables", of_list(&c.observables, |e| self.alg(e))),
             (
                 "init",
-                of_list(&c.init, |(guard, a, i)| {
+                of_list(&c.init, |(_, (guard, a, i))| {
                     let it = match i {
                         InitT::InitMix(m) => Json::List(vec![
                             Json::str("mixture"),
@@ -333,7 +334,7 @@ pub fn compiled_compil_of_json(j: &Json) -> JResult<CompiledCompil> {
             Json::List(t) if t.len() == 3 => {
                 let lab = to_option(&t[0], |s| r.sa(s))?;
                 let (guard, rule) = rule_of_json(names, &t[1])?;
-                Ok((lab, guard, (rule, r.pos(&t[2])?)))
+                Ok((None, lab, guard, (rule, r.pos(&t[2])?)))
             }
             x => Err(type_error("Invalid compiled rule", x)),
         })?
@@ -341,7 +342,7 @@ pub fn compiled_compil_of_json(j: &Json) -> JResult<CompiledCompil> {
         observables: to_list(get("observables")?, |e| r.alg(e))?,
         init: to_list(get("init")?, |x| match x {
             Json::List(t) if t.len() == 3 => {
-                Ok((string_guard_option_of_json(names, &t[0])?, r.alg(&t[1])?, r.init(&t[2])?))
+                Ok((None, (string_guard_option_of_json(names, &t[0])?, r.alg(&t[1])?, r.init(&t[2])?)))
             }
             x => Err(type_error("Invalid compiled init", x)),
         })?,
@@ -355,6 +356,8 @@ pub fn compiled_compil_of_json(j: &Json) -> JResult<CompiledCompil> {
             x => Err(type_error("Invalid volume", x)),
         })?,
         guard_param_values: to_map(get("guard_param_values")?, to_string, to_bool)?,
+        working_set_values: Default::default(),
+        nr_working_set_params: 0,
         conflicts: to_list(get("conflicts")?, |t| r.triple(t))?,
         sequential_bonds: to_list(get("sequential_bonds")?, |t| r.triple(t))?,
     })

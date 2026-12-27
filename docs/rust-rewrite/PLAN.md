@@ -2117,7 +2117,7 @@ kappy wheels and the GUI are Rust. How to sync with upstream:
 happen on the user's explicit request. Merging `rust-rewrite` into `main`
 is the user's decision.
 
-### Phase 17: sync with upstream (17a, 17b done; 17c next)
+### Phase 17: sync with upstream (17a, 17b done; 17c done (17c, uncommitted); 17d next)
 Upstream `master` (`9eab3046a`, 2026-12-23) is 449 commits ahead of the
 base `7f8fd869c`: mostly incremental / parametric KaSa, grammar changes
 (syntax V4 sanity checks, bidirectional rules), new term modules, GUI and
@@ -2158,3 +2158,27 @@ with its own gates, merged into `main` when green (the user decides).
   differences with 0 unexpected (PBS 376076–376118).
 - Next: 17c (grammar, AST, compiler), which should remove the grammar and
   compiler-checks classes.
+
+**17c, grammar, AST and compiler — done (17c, uncommitted).** UPSTREAM_SYNC.md
+"Phase 17c grammar, AST and compiler":
+
+- Both grammars regenerated with `kappa-yacc` (PBS 376133); syntax 3 gets
+  guards, `%guard_param`, `%conflict`, `%sequential_bond` and working-set
+  blocks; syntax 4 gets the sanity checks of `kparser4.mly`
+  (`kappa-grammar/src/v4_checks.rs`).
+- The AST has working-set ids (rules as 4-tuples, inits as pairs,
+  `working_set_values`, `nr_working_set_params`) in Rust and in its JSON;
+  `Cst.compute_ws_values`, the new multi-file rule order and
+  `Cli_init.get_ast_from_list_of_files ~current_chapter ~rules_in_ws
+  ~removed_rules` are ported; every consumer crate follows.
+- New upstream bugs, reproduced and not fixed: UB-157 (High: counter
+  values rejected by the syntax-4 checks), UB-158, UB-159, UB-160. The
+  17b "V3 lexer `Invalid_argument`" was an oracle bug (token names).
+- Gates: final run on PBS (build 376421, parts 376422-376426, prune
+  376485): expected diff 6047, unexpected diff 0; grammar (5896),
+  compiler-checks (724) and kasa-malformed-decl (20) emptied, line-shifts
+  6 -> 5 (the rest is KaSa, 17d); 1022 kasa_agent streams and
+  `c8d-sym-dangling` reclassified to kasa-output (17d). Details in
+  UPSTREAM_SYNC.md, "Phase 17c".
+- Not in 17c: the `*_pos` helpers of incremental KaSa (17e), `kfiles` /
+  KaMoHa working sets (17f).

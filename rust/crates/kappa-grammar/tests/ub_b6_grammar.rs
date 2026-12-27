@@ -14,27 +14,13 @@ mod common;
 
 use kappa_ds::json_read::parse;
 use kappa_grammar::ast::{compil_of_json, compil_to_json, InitT, ParametricAgent, RuleContent};
-use kappa_grammar::driver::{parse_sources_compil, Syntax};
-use kappa_grammar::pipeline::{compile, Options, Stages};
-
-fn write(name: &str, src: &str) -> String {
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!("kappa-ub-b6-{}-{n}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let p = dir.join(name);
-    std::fs::write(&p, src).unwrap();
-    p.to_string_lossy().to_string()
-}
-
-fn run(src: &str) -> Stages {
-    compile(&[write("t.ka", src)], &Options::new(Syntax::V4))
-}
+use kappa_grammar::driver::{parse_sources_compil, parse_sources_unchecked, Syntax};
+use kappa_grammar::pipeline::{compile, compile_ast, Options, Stages};
 
 /// The locations of the absent agents of every rule of `c`.
 fn absent_locs(c: &kappa_grammar::ast::ParsingCompil) -> Vec<String> {
     let mut out = Vec::new();
-    for (_, _, r) in &c.rules {
+    for (_, _, _, r) in &c.rules {
         let mix = match &r.0.rewrite {
             RuleContent::Arrow(a) => vec![&a.lhs, &a.rhs],
             RuleContent::Edit(e) => vec![&e.mix],
@@ -81,7 +67,7 @@ fn init_sizes(st: &Stages) -> Vec<usize> {
         .result
         .init
         .iter()
-        .map(|(_, _, i)| match i {
+        .map(|(_, (_, _, i))| match i {
             InitT::InitMix(m) => m.0.len(),
             InitT::InitTok(_) => 0,
         })
@@ -97,7 +83,9 @@ fn init_sizes(st: &Stages) -> Vec<usize> {
 /// 10^5 agents in 150 s either; runs/11/b6/chain.)
 fn compil(src: &str) -> kappa_ds::error::KResult<kappa_grammar::compiled::AstCompiledData> {
     use kappa_grammar::ast::SyntaxVersion;
-    let c = parse_sources_compil(Syntax::V4, &[("m.ka".to_string(), src.as_bytes().to_vec())]).unwrap();
+    // unchecked: the syntax-4 parser rejects the counter values of %init
+    // since upstream 9eab3046a (UB-157); the agents' ASTs still get here
+    let c = parse_sources_unchecked(Syntax::V4, &[("m.ka".to_string(), src.as_bytes().to_vec())]).unwrap();
     let mut warning = |_: &kappa_ds::loc::Loc, _: &mut dyn FnMut(&mut ocaml_compat::format::Formatter)| {};
     kappa_grammar::lkappa_compiler::compil_of_ast(&mut warning, false, SyntaxVersion::V4, &[], c)
 }
@@ -107,7 +95,7 @@ fn mixture_sizes(d: &kappa_grammar::compiled::AstCompiledData) -> Vec<usize> {
         .result
         .init
         .iter()
-        .map(|(_, _, i)| match i {
+        .map(|(_, (_, _, i))| match i {
             InitT::InitMix(m) => m.0.len(),
             InitT::InitTok(_) => 0,
         })
@@ -149,7 +137,14 @@ fn ub11_long_counter_chains_compile() {
     // N^2/2 agents in all, in OCaml as in Rust)
     // implicit signature (inferred minimum 0; no perturbation): the whole
     // compile path, as KaSim (the patched OCaml KaSim runs it, 2 s)
-    let st = run(&format!("%init: 1 A(c{{={N}}})\n%init: 1 A(c{{=0}})\n"));
+    // (unchecked AST: the syntax-4 parser rejects %init counter values,
+    // UB-157)
+    let ast = parse_sources_unchecked(
+        Syntax::V4,
+        &[("t.ka".to_string(), format!("%init: 1 A(c{{={N}}})\n%init: 1 A(c{{=0}})\n").into_bytes())],
+    )
+    .unwrap();
+    let st = compile_ast(ast, &Options::new(Syntax::V4));
     assert!(st.error.is_none(), "{:?}", st.error);
     assert_eq!(init_sizes(&st), [2, 1 + N as usize + 1]);
 }

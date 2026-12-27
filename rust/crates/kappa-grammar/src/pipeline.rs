@@ -5,7 +5,7 @@
 //! `Model.propagate_constant` (batch model). Every stage is kept, so a
 //! mismatch can be localised; the first error stops the pipeline.
 
-use crate::ast::SyntaxVersion;
+use crate::ast::{ParsingCompil, SyntaxVersion};
 use crate::compiled::{files_of, AstCompiledData};
 use crate::driver::{parse_files_compil, ParseOutcome, Syntax};
 use crate::eval::{self, Init};
@@ -89,6 +89,7 @@ fn parse_error(o: ParseOutcome) -> Result<KappaError, Abort> {
             }
         }
         ParseOutcome::InternalError(m, l) => KappaError::InternalError(m, l),
+        ParseOutcome::MalformedDecl(m, l) => KappaError::MalformedDecl(m, l),
         ParseOutcome::Escaped(s) if s == "Parse_error" => KappaError::Exn("Stdlib.Parsing.Parse_error".into()),
         ParseOutcome::Escaped(s) => KappaError::Failure(s),
         ParseOutcome::Diverges => return Err(Abort::Diverges),
@@ -98,10 +99,21 @@ fn parse_error(o: ParseOutcome) -> Result<KappaError, Abort> {
 
 /// Run the compile path on `files` (in order).
 pub fn compile(files: &[String], opts: &Options) -> Stages {
+    compile_parsed(parse_files_compil(opts.syntax, files), opts)
+}
+
+/// The compile path after the parse, on an AST that was not parsed from
+/// files by this pipeline (e.g. [`crate::driver::parse_files_unchecked`]:
+/// the AST an agent receives).
+pub fn compile_ast(ast: ParsingCompil, opts: &Options) -> Stages {
+    compile_parsed(Ok(ast), opts)
+}
+
+fn compile_parsed(parsed: Result<ParsingCompil, ParseOutcome>, opts: &Options) -> Stages {
     let mut st = Stages::default();
     let mut warnings = Vec::new();
     let mut logs = Vec::new();
-    if let Err(e) = run(files, opts, &mut st, &mut warnings, &mut logs) {
+    if let Err(e) = run(parsed, opts, &mut st, &mut warnings, &mut logs) {
         st.error = Some(e);
     }
     st.warnings = warnings;
@@ -110,13 +122,13 @@ pub fn compile(files: &[String], opts: &Options) -> Stages {
 }
 
 fn run(
-    files: &[String],
+    parsed: Result<ParsingCompil, ParseOutcome>,
     opts: &Options,
     st: &mut Stages,
     warnings: &mut Vec<(Vec<u8>, Loc)>,
     logs: &mut Vec<String>,
 ) -> KResult<()> {
-    let ast = match parse_files_compil(opts.syntax, files) {
+    let ast = match parsed {
         Ok(c) => c,
         Err(o) => {
             return match parse_error(o) {

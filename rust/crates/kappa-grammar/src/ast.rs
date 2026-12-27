@@ -20,7 +20,8 @@
 
 use kappa_ds::json::{of_bool, of_list, of_option, of_pair, of_triple, Json};
 use kappa_ds::json_read::{
-    assoc_nf, cant_import, catch_nf, failure, to_list_msg, to_triple_msg, yo_to_int, yo_to_string,
+    assoc_nf, cant_import, catch_nf, failure, to_bool_msg, to_int_msg, to_list_msg, to_triple_msg, to_tuple4,
+    yo_to_int, yo_to_string,
     annoted_of_yojson, exact_fields, member, of_map, string_annoted_of_json,
     string_option_annoted_of_json, to_array, to_int, to_json_bool, to_list, to_map, to_option, to_pair,
     to_string, to_triple, type_error, JResult,
@@ -248,7 +249,8 @@ pub enum Instruction<AS, P, Mx, Id, R> {
     TokenSig(Annoted<String>),
     /// type, volume, parameter
     VolSig(String, f64, String),
-    Init(InitStatement<P, Mx, Id>),
+    /// init, is_in_working_set
+    Init(InitStatement<P, Mx, Id>, bool),
     Declare(VariableDef<P, Id>),
     /// for backward compatibility
     Obs(VariableDef<P, Id>),
@@ -270,8 +272,12 @@ pub enum Command<P, Id, R> {
     Quit,
 }
 
-/// One entry of `compil.rules`: `(label, guard, rule)`.
-pub type RuleDef<R> = (Option<Annoted<String>>, Option<Guard<String>>, Annoted<R>);
+/// One entry of `compil.rules` (`'rule Ast.compil_rule`):
+/// `(working_set_id, label, guard, rule)`.
+pub type RuleDef<R> = (Option<i64>, Option<Annoted<String>>, Option<Guard<String>>, Annoted<R>);
+
+/// One entry of `compil.init`: `(working_set_id, init_statement)`.
+pub type InitDef<P, Mx, Id> = (Option<i64>, InitStatement<P, Mx, Id>);
 
 /// `Ast.compil` (without the phantom `'agent`). `Rs` is the container of
 /// the rules: a `Vec` while parsing, an `Rc<[_]>` once compiled, where OCaml
@@ -283,13 +289,18 @@ pub struct Compil<AS, P, Mx, Id, R, Rs = Vec<RuleDef<R>>> {
     pub signatures: Vec<AS>,
     pub rules: Rs,
     pub observables: Vec<Annoted<AlgExpr<P, Id>>>,
-    pub init: Vec<InitStatement<P, Mx, Id>>,
+    pub init: Vec<InitDef<P, Mx, Id>>,
     pub perturbations: Vec<Perturbation<P, Id, R>>,
     pub configurations: Vec<Configuration>,
     pub tokens: Vec<Annoted<String>>,
     pub volumes: Vec<(String, f64, String)>,
     /// `bool Mods.StringMap.t` (byte-wise key order = OCaml `String.compare`).
     pub guard_param_values: BTreeMap<String, bool>,
+    /// `bool option Mods.IntMap.t`: each working-set index to `Some true`
+    /// (enabled), `Some false` (disabled) or `None` (permanently disabled)
+    pub working_set_values: BTreeMap<i64, Option<bool>>,
+    /// the number of working-set indices given out
+    pub nr_working_set_params: i64,
     pub conflicts: Vec<(Annoted<Id>, Annoted<Id>, Annoted<Id>)>,
     pub sequential_bonds: Vec<(Annoted<Id>, Annoted<Id>, Annoted<Id>)>,
 }
@@ -308,6 +319,8 @@ impl<AS, P, Mx, Id, R, Rs: Default> Default for Compil<AS, P, Mx, Id, R, Rs> {
             tokens: Vec::new(),
             volumes: Vec::new(),
             guard_param_values: BTreeMap::new(),
+            working_set_values: BTreeMap::new(),
+            nr_working_set_params: 0,
             conflicts: Vec::new(),
             sequential_bonds: Vec::new(),
         }
@@ -320,6 +333,7 @@ pub type ParsingCommand = Command<Mixture, String, Rule>;
 pub type ParsingModif = ModifExpr<Mixture, String, Rule>;
 pub type ParsingPerturbation = Perturbation<Mixture, String, Rule>;
 pub type ParsingInitStatement = InitStatement<Mixture, Mixture, String>;
+pub type ParsingInitDef = InitDef<Mixture, Mixture, String>;
 
 /// `Ast.empty_compil`.
 pub fn empty_compil() -> ParsingCompil {
@@ -959,6 +973,36 @@ fn sa_triple_to_json(files: &Files, (a, b, c): &(Annoted<String>, Annoted<String
 type SaTriple = (Annoted<String>, Annoted<String>, Annoted<String>);
 
 
+/// `JsonUtil.of_tuple4` with the default labels.
+fn of_tuple4(a: Json, b: Json, c: Json, d: Json) -> Json {
+    Json::assoc(vec![("first", a), ("second", b), ("third", c), ("fourth", d)])
+}
+
+/// One element of `compil_to_json`'s `rules`: `JsonUtil.of_tuple4` of the
+/// working-set index, the label, the guard and the rule.
+fn compil_rule_to_json(files: &Files, (ws, label, guard, r): &RuleDef<Rule>) -> Json {
+    of_tuple4(
+        of_option(ws, |k| Json::Int(*k)),
+        of_option(label, |l| sa(files, l)),
+        string_guard_option_to_json(files, guard),
+        yojson_of_annoted(files, r, |r| rule_to_json(files, r)),
+    )
+}
+
+/// One element of `compil_to_json`'s `init`: the working-set index paired
+/// with the `(guard, quantity, init)` triple.
+fn compil_init_to_json(files: &Files, (ws, (guard, e, i)): &ParsingInitDef) -> Json {
+    of_pair(
+        of_option(ws, |k| Json::Int(*k)),
+        of_triple(string_guard_option_to_json(files, guard), mix_expr_to_json(files, e), init_to_json(files, i)),
+    )
+}
+
+/// `Mods.IntMap.to_json JsonUtil.of_int (JsonUtil.of_option JsonUtil.of_bool)`.
+fn working_set_values_to_json(m: &BTreeMap<i64, Option<bool>>) -> Json {
+    of_map(m, |k| Json::Int(*k), |v| of_option(v, |b| of_bool(*b)))
+}
+
 /// The writer's file index of a compil: `"" :: c.filenames`.
 pub fn compil_files(c: &ParsingCompil) -> Vec<String> {
     let mut files = vec![String::new()];
@@ -977,26 +1021,20 @@ pub fn compil_to_json(c: &ParsingCompil) -> Json {
         ("variables", of_list(&c.variables, |(n, e)| of_pair(sa(files, n), mix_expr_to_json(files, e)))),
         (
             "rules",
-            of_list(&c.rules, |(label, guard, r)| {
-                of_triple(
-                    of_option(label, |l| sa(files, l)),
-                    string_guard_option_to_json(files, guard),
-                    yojson_of_annoted(files, r, |r| rule_to_json(files, r)),
-                )
-            }),
+            of_list(&c.rules, |x| compil_rule_to_json(files, x)),
         ),
         ("observables", of_list(&c.observables, |e| mix_expr_to_json(files, e))),
         (
             "init",
-            of_list(&c.init, |(guard, e, i)| {
-                of_triple(string_guard_option_to_json(files, guard), mix_expr_to_json(files, e), init_to_json(files, i))
-            }),
+            of_list(&c.init, |x| compil_init_to_json(files, x)),
         ),
         ("perturbations", of_list(&c.perturbations, |p| perturbation_to_json(files, p))),
         (
             "configurations",
             of_list(&c.configurations, |(n, l)| of_pair(sa(files, n), of_list(l, |x| sa(files, x)))),
         ),
+        ("working_set_values", working_set_values_to_json(&c.working_set_values)),
+        ("nr_working_set_params", Json::Int(c.nr_working_set_params)),
         ("guard_param_values", of_map(&c.guard_param_values, str_json, |b| of_bool(*b))),
         ("conflicts", of_list(&c.conflicts, |t| sa_triple_to_json(files, t))),
         ("sequential_bonds", of_list(&c.sequential_bonds, |t| sa_triple_to_json(files, t))),
@@ -1004,7 +1042,7 @@ pub fn compil_to_json(c: &ParsingCompil) -> Json {
 }
 
 /// [`compil_to_json`] written straight into `out` (Yojson compact format,
-/// byte-identical to `compil_to_json(c).write(out)`): the twelve fields are
+/// byte-identical to `compil_to_json(c).write(out)`): the fourteen fields are
 /// written one list element at a time, so only one element's `Json` tree
 /// is alive at once instead of the whole compil's.
 pub fn write_compil_json(c: &ParsingCompil, out: &mut String) {
@@ -1025,21 +1063,17 @@ pub fn write_compil_json(c: &ParsingCompil, out: &mut String) {
     list(out, ",\"signatures\":", &c.signatures, |a| agent_sig_to_json(files, a));
     list(out, ",\"tokens\":", &c.tokens, |t| sa(files, t));
     list(out, ",\"variables\":", &c.variables, |(n, e)| of_pair(sa(files, n), mix_expr_to_json(files, e)));
-    list(out, ",\"rules\":", &c.rules, |(label, guard, r)| {
-        of_triple(
-            of_option(label, |l| sa(files, l)),
-            string_guard_option_to_json(files, guard),
-            yojson_of_annoted(files, r, |r| rule_to_json(files, r)),
-        )
-    });
+    list(out, ",\"rules\":", &c.rules, |x| compil_rule_to_json(files, x));
     list(out, ",\"observables\":", &c.observables, |e| mix_expr_to_json(files, e));
-    list(out, ",\"init\":", &c.init, |(guard, e, i)| {
-        of_triple(string_guard_option_to_json(files, guard), mix_expr_to_json(files, e), init_to_json(files, i))
-    });
+    list(out, ",\"init\":", &c.init, |x| compil_init_to_json(files, x));
     list(out, ",\"perturbations\":", &c.perturbations, |p| perturbation_to_json(files, p));
     list(out, ",\"configurations\":", &c.configurations, |(n, l)| {
         of_pair(sa(files, n), of_list(l, |x| sa(files, x)))
     });
+    out.push_str(",\"working_set_values\":");
+    working_set_values_to_json(&c.working_set_values).write(out);
+    out.push_str(",\"nr_working_set_params\":");
+    Json::Int(c.nr_working_set_params).write(out);
     out.push_str(",\"guard_param_values\":");
     of_map(&c.guard_param_values, str_json, |b| of_bool(*b)).write(out);
     list(out, ",\"conflicts\":", &c.conflicts, |t| sa_triple_to_json(files, t));
@@ -1061,7 +1095,7 @@ pub fn compil_to_json_string(c: &ParsingCompil) -> String {
 pub fn compil_of_json(j: &Json) -> JResult<ParsingCompil> {
     const NF: &str = "Incorrect AST";
     let Json::Assoc(l) = j else { return Err(type_error(NF, j)) };
-    if l.len() != 12 {
+    if l.len() != 14 {
         return Err(type_error(NF, j));
     }
     let get = |k: &str| assoc_nf(l, k);
@@ -1077,6 +1111,15 @@ pub fn compil_of_json(j: &Json) -> JResult<ParsingCompil> {
             };
             let sequential_bonds = triples("sequential_bonds", "AST sequential_bonds sig")?;
             let conflicts = triples("conflicts", "AST conflicts sig")?;
+            // OCaml evaluates the record's fields from the last one declared
+            // (`Ast.compil`) to the first
+            let nr_working_set_params =
+                to_int_msg(get("nr_working_set_params")?, &cant_import("AST nr_working_set_params sig"))?;
+            let working_set_values = to_map(
+                get("working_set_values")?,
+                |k| to_int_msg(k, &cant_import("AST working_set_values sig")),
+                |v| to_option(v, |b| to_bool_msg(b, &cant_import("AST working_set_values boolean value"))),
+            )?;
             let guard_param_values = {
                 let x = get("guard_param_values")?;
                 to_map(
@@ -1100,18 +1143,25 @@ pub fn compil_of_json(j: &Json) -> JResult<ParsingCompil> {
                 perturbation_of_json(names, p)
             })?;
             let init = to_list_msg(get("init")?, &cant_import("AST init"), |x| {
-                to_triple(
+                to_pair(
                     x,
-                    |g| string_guard_option_of_json(names, g),
-                    |e| mix_expr_of_json(names, e),
-                    |i| init_of_json(names, i),
+                    |ws| to_option(ws, |k| to_int_msg(k, &cant_import("AST init"))),
+                    |t| {
+                        to_triple(
+                            t,
+                            |g| string_guard_option_of_json(names, g),
+                            |e| mix_expr_of_json(names, e),
+                            |i| init_of_json(names, i),
+                        )
+                    },
                 )
             })?;
             let observables =
                 to_list_msg(get("observables")?, &cant_import("AST observables"), |e| mix_expr_of_json(names, e))?;
             let rules = to_list_msg(get("rules")?, &cant_import("AST rules"), |x| {
-                to_triple(
+                to_tuple4(
                     x,
+                    |ws| to_option(ws, |k| to_int_msg(k, &cant_import("AST rules"))),
                     |lab| to_option(lab, |s| sa_of(names, s)),
                     |g| string_guard_option_of_json(names, g),
                     |r| annoted_of_yojson(names, r, |r| rule_of_json(names, r)),
@@ -1135,6 +1185,8 @@ pub fn compil_of_json(j: &Json) -> JResult<ParsingCompil> {
                 configurations,
                 volumes: Vec::new(),
                 guard_param_values,
+                working_set_values,
+                nr_working_set_params,
                 conflicts,
                 sequential_bonds,
             })
@@ -1289,13 +1341,13 @@ fn sig_from_rule((ags, toks): SigAcc, r: &Rule) -> SigAcc {
 pub fn infer_agent_signatures(mut r: ParsingCompil) -> ParsingCompil {
     // OCaml `{ r with signatures; tokens }` shares the rest of `r`: take it by value.
     let mut acc: SigAcc = (std::mem::take(&mut r.signatures), std::mem::take(&mut r.tokens));
-    for (_, _, i) in &r.init {
+    for (_, (_, _, i)) in &r.init {
         acc = match i {
             InitT::InitMix((m, _)) => (merge_agents(acc.0, m), acc.1),
             InitT::InitTok(l) => (acc.0, merge_tokens(acc.1, l)),
         };
     }
-    for (_, _, (rule, _)) in &r.rules {
+    for (_, _, _, (rule, _)) in &r.rules {
         acc = sig_from_rule(acc, rule);
     }
     for ((_, _, ms, _), _) in &r.perturbations {
@@ -1761,15 +1813,31 @@ fn print_perturbation(f: &mut Formatter, p: &ParsingPerturbation) {
     )
 }
 
-/// `Ast.print_init`
-fn print_init(f: &mut Formatter, i: &ParsingInitStatement) {
+/// `Ast.print_working_set_prefix_opt working_set_values` (`Pp.option
+/// ~with_space:false`)
+fn print_working_set_prefix_opt(f: &mut Formatter, ws: &BTreeMap<i64, Option<bool>>, id: &Option<i64>) {
+    use ocaml_compat::format::Arg;
+    if let Some(id) = id {
+        let prefix = match ws.get(id) {
+            None => "[FAIL]",
+            Some(None) => "[PERMANENTLY DISABLED]",
+            Some(Some(true)) => "[ENABLED]",
+            Some(Some(false)) => "[DISABLED]",
+        };
+        fmt(f, "@[%d.@ %s@ @]", &mut [Arg::I(*id), Arg::s(prefix)]);
+    }
+}
+
+/// `Ast.print_init c`
+fn print_init(f: &mut Formatter, c: &ParsingCompil, (ws_id, i): &ParsingInitDef) {
     use ocaml_compat::format::Arg;
     let (g, (n, _), t) = i;
     match t {
         InitT::InitMix((m, _)) => fmt(
             f,
-            "@[%%init: @[%a@]@ @[%a@]@ @[%a@]@]",
+            "@[%a%%init: @[%a@]@ @[%a@]@ @[%a@]@]",
             &mut [
+                Arg::A(&mut |f: &mut Formatter| print_working_set_prefix_opt(f, &c.working_set_values, ws_id)),
                 Arg::A(&mut |f: &mut Formatter| print_guard_opt(f, g)),
                 Arg::A(&mut |f: &mut Formatter| print_ast_alg_expr(f, n)),
                 Arg::A(&mut |f: &mut Formatter| print_ast_mix(f, m)),
@@ -1777,8 +1845,9 @@ fn print_init(f: &mut Formatter, i: &ParsingInitStatement) {
         ),
         InitT::InitTok(t) => fmt(
             f,
-            "@[%%init: @[%a@]@ %a %a@]",
+            "@[%a%%init: @[%a@]@ %a %a@]",
             &mut [
+                Arg::A(&mut |f: &mut Formatter| print_working_set_prefix_opt(f, &c.working_set_values, ws_id)),
                 Arg::A(&mut |f: &mut Formatter| print_guard_opt(f, g)),
                 Arg::A(&mut |f: &mut Formatter| print_ast_alg_expr(f, n)),
                 Arg::A(&mut |f: &mut Formatter| {
@@ -1802,6 +1871,56 @@ fn pp_list_space<T>(f: &mut Formatter, l: &[T], pr: &mut dyn FnMut(&mut Formatte
         }
         pr(f, x);
     }
+}
+
+/// `@[%a%a%a%a@]` of a rule: working-set prefix, label, guard, rule
+fn print_compil_rule(f: &mut Formatter, c: &ParsingCompil, (ws_id, s, guard, (r, _)): &RuleDef<Rule>) {
+    use ocaml_compat::format::Arg;
+    fmt(
+        f,
+        "@[%a%a%a%a@]",
+        &mut [
+            Arg::A(&mut |f: &mut Formatter| print_working_set_prefix_opt(f, &c.working_set_values, ws_id)),
+            Arg::A(&mut |f: &mut Formatter| {
+                if let Some((s, _)) = s {
+                    fmt(f, "'%s'@ ", &mut [Arg::s(s)])
+                }
+            }),
+            Arg::A(&mut |f: &mut Formatter| print_guard_opt(f, guard)),
+            Arg::A(&mut |f: &mut Formatter| print_ast_rule(f, r)),
+        ],
+    )
+}
+
+/// `Ast.print_working_set`: the inits and rules of the working set.
+pub fn print_working_set(f: &mut Formatter, c: &ParsingCompil) {
+    use ocaml_compat::format::Arg;
+    fmt(
+        f,
+        "@[<v>%a@,%a@]@.",
+        &mut [
+            Arg::A(&mut |f: &mut Formatter| {
+                // `Format.fprintf f ""` for the others: the separators stay
+                pp_list_space(f, &c.init, &mut |f, i| {
+                    if i.0.is_some() {
+                        print_init(f, c, i)
+                    }
+                })
+            }),
+            Arg::A(&mut |f: &mut Formatter| {
+                pp_list_space(f, &c.rules, &mut |f, x| {
+                    if x.0.is_some() {
+                        print_compil_rule(f, c, x)
+                    }
+                })
+            }),
+        ],
+    )
+}
+
+/// `Ast.working_set_index_to_string`
+pub fn working_set_index_to_string(k: i64) -> String {
+    format!("@rule-{k}")
 }
 
 /// `Ast.print_parsing_compil_kappa`
@@ -1848,24 +1967,10 @@ pub fn print_parsing_compil_kappa(f: &mut Formatter, c: &ParsingCompil) {
                 })
             }),
             Arg::A(&mut |f: &mut Formatter| {
-                pp_list_space(f, &c.rules, &mut |f, (s, guard, (r, _))| {
-                    fmt(
-                        f,
-                        "@[@[%a%a%a@]@]",
-                        &mut [
-                            Arg::A(&mut |f: &mut Formatter| {
-                                if let Some((s, _)) = s {
-                                    fmt(f, "'%s'@ ", &mut [Arg::s(s)])
-                                }
-                            }),
-                            Arg::A(&mut |f: &mut Formatter| print_guard_opt(f, guard)),
-                            Arg::A(&mut |f: &mut Formatter| print_ast_rule(f, r)),
-                        ],
-                    )
-                })
+                pp_list_space(f, &c.rules, &mut |f, x| fmt(f, "@[%a@]", &mut [Arg::A(&mut |f: &mut Formatter| print_compil_rule(f, c, x))]))
             }),
             Arg::A(&mut |f: &mut Formatter| pp_list_space(f, &c.perturbations, &mut |f, p| print_perturbation(f, p))),
-            Arg::A(&mut |f: &mut Formatter| pp_list_space(f, &c.init, &mut |f, i| print_init(f, i))),
+            Arg::A(&mut |f: &mut Formatter| pp_list_space(f, &c.init, &mut |f, i| print_init(f, c, i))),
             Arg::A(&mut |f: &mut Formatter| {
                 let l: Vec<(&String, &bool)> = c.guard_param_values.iter().collect();
                 pp_list_space(f, &l, &mut |f, (s, b)| {
@@ -1953,7 +2058,7 @@ mod tests {
         let j = compil_to_json(&c);
         assert_eq!(
             j.to_compact_string(),
-            r#"{"filenames":[""],"signatures":[],"tokens":[],"variables":[],"rules":[],"observables":[],"init":[],"perturbations":[],"configurations":[],"guard_param_values":[],"conflicts":[],"sequential_bonds":[]}"#
+            r#"{"filenames":[""],"signatures":[],"tokens":[],"variables":[],"rules":[],"observables":[],"init":[],"perturbations":[],"configurations":[],"working_set_values":[],"nr_working_set_params":0,"guard_param_values":[],"conflicts":[],"sequential_bonds":[]}"#
         );
         assert_eq!(compil_of_json(&j).unwrap(), c);
         assert_eq!(compil_to_json_string(&c), j.to_compact_string());

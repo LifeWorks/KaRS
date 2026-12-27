@@ -85,7 +85,13 @@ fn start_rule_trace(file: &str, src: Vec<u8>) -> Vec<String> {
     tr.iter().map(TraceEvent::ocaml_line).collect()
 }
 
-struct Dummy4;
+/// `malformed`: the model fails the sanity checks of `kparser4.mly`
+/// (17c): the `model` action raises `Malformed_Decl`, which ends
+/// `Klexer4.model`
+struct Dummy4 {
+    malformed: bool,
+    raised: bool,
+}
 
 impl Grammar for Dummy4 {
     type Token = tokens4::Token;
@@ -106,6 +112,10 @@ impl Grammar for Dummy4 {
     }
     fn action(&mut self, rule: usize, _env: &mut Env<()>) -> Act<(), ()> {
         let (lhs, rhs) = tables4::RULES[rule];
+        if self.malformed && lhs == "model" && rhs == ["annoted", "model_body"] {
+            self.raised = true;
+            return Act::Raise(());
+        }
         if lhs == "%entry%" {
             Act::Exit(())
         } else if rhs.contains(&"error") {
@@ -118,11 +128,21 @@ impl Grammar for Dummy4 {
 
 /// `Klexer4.model` with dummy actions; returns the trace lines.
 fn model_trace(file: &str, src: Vec<u8>) -> Vec<String> {
+    let malformed = matches!(
+        kappa_grammar::driver::parse_sources_compil(
+            kappa_grammar::driver::Syntax::V4,
+            &[(file.to_string(), src.clone())]
+        ),
+        Err(kappa_grammar::driver::ParseOutcome::MalformedDecl(..))
+    );
+    let mut g = Dummy4 { malformed, raised: false };
     let mut lb = LexBuf::new(file, src);
     let mut tr = Vec::new();
     loop {
-        match yyparse(&mut Dummy4, 1, &mut lb, Some(&mut tr)) {
+        match yyparse(&mut g, 1, &mut lb, Some(&mut tr)) {
             Ok(()) => break,
+            // the sanity checks' Malformed_Decl escapes Klexer4.model
+            Err(ParseFailure::Action(())) if g.raised => break,
             Err(ParseFailure::Action(()) | ParseFailure::Lex(LexError::Syntax(..))) => {
                 if lexer4::recovery(&mut lb).is_err() {
                     break;

@@ -7,7 +7,7 @@
 //! new agent per model), and compares every answer.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use kappa_grammar::driver::{parse_files_logged, Syntax};
+use kappa_grammar::driver::{parse_files_unchecked, Syntax};
 use kasa::kasa_mpi::{Agent, Outcome};
 use std::path::PathBuf;
 
@@ -43,13 +43,11 @@ const QUERIES: &[&str] = &[
 fn ast_json(file: &str, syntax: &str) -> String {
     let path = repo().join(file);
     let syntax = if syntax == "3" { Syntax::V3 } else { Syntax::V4 };
-    let c = parse_files_logged(
-        syntax,
-        &[path.to_str().unwrap().to_string()],
-        |f| std::fs::read(f).map_err(|e| e.to_string()),
-        &mut |_| (),
-    )
-    .unwrap_or_else(|_| panic!("{file} does not parse"));
+    // the agent gets the AST as JSON, unchecked: the counter model is
+    // rejected by the syntax-4 parser's checks since upstream 9eab3046a
+    // (UB-157)
+    let c = parse_files_unchecked(syntax, &[path.to_str().unwrap().to_string()])
+        .unwrap_or_else(|_| panic!("{file} does not parse"));
     kappa_grammar::ast::compil_to_json_string(&c)
 }
 

@@ -1154,12 +1154,12 @@ impl Graph {
             // first (OCaml tuples: right to left)
             let ast = get(&env.ast_rules, syntax_id.wrapping_sub(1))?;
             let pos = if unary {
-                match &ast.2 .0.r_un_rate {
+                match &ast.3 .0.r_un_rate {
                     None => return Err(KappaError::Failure("No unary rate to get position of".into())),
                     Some((k, _)) => k.1.clone(),
                 }
             } else {
-                ast.2 .0.r_rate.1.clone()
+                ast.3 .0.r_rate.1.clone()
             };
             // the rule `id / 2` of the activity slot `id` (2 * rule (+ 1)),
             // "Activity"/"Unary activity" (UB-21 fixed: OCaml printed the

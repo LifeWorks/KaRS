@@ -1160,11 +1160,11 @@ pub fn print_ast_rule(f: &mut Formatter, no_counters: bool, env: Option<&Model>,
         return Ok(());
     }
     match kappa_ds::error::get(&env.ast_rules, i - 1)? {
-        (Some((na, _)), _, _) => {
+        (_, Some((na, _)), _, _) => {
             f.print_string(na);
             Ok(())
         }
-        (None, _guard, (r, _)) => lkappa_pr::print_rule(
+        (_, None, _guard, (r, _)) => lkappa_pr::print_rule(
             no_counters,
             false,
             env.signatures(),

@@ -124,6 +124,7 @@ enum R {
     InternalState,
     Wld,
     Semi,
+    SharpBra,
     Blank,
     Eof,
     Any,
@@ -138,11 +139,13 @@ const FIXED: [Fixed; 6] = [
     (b"<>", || Token::Diff),
 ];
 
-const FIXED2: [Fixed; 16] = [
+const FIXED2: [Fixed; 18] = [
     (b"@", || Token::At),
     (b",", || Token::Comma),
     (b"(", || Token::OpPar),
     (b")", || Token::ClPar),
+    (b"[", || Token::OpBra),
+    (b"]", || Token::ClBra),
     (b"{", || Token::OpCur),
     (b"}", || Token::ClCur),
     (b"|", || Token::Pipe),
@@ -214,6 +217,7 @@ pub fn token(lb: &mut LexBuf) -> Result<Token, LexError> {
         }
         push((s.first() == Some(&b'?')).then_some(1), R::Wld);
         push((s.first() == Some(&b'_')).then_some(1), R::Semi);
+        push(s.starts_with(b"#[").then_some(2), R::SharpBra);
         push(s.first().is_some_and(|&c| is_blank(c)).then_some(1), R::Blank);
         push(s.is_empty().then_some(0), R::Eof);
         push((!s.is_empty()).then_some(1), R::Any);
@@ -303,12 +307,17 @@ pub fn token(lb: &mut LexBuf) -> Result<Token, LexError> {
                 b"obs" => Token::Obs,
                 b"def" => Token::Config,
                 b"token" => Token::Token,
+                b"guard_param" => Token::GuardParam,
+                b"working_set" => Token::WorkingSet,
+                b"conflict" => Token::Conflict,
+                b"sequential_bond" => Token::SequentialBond,
                 other => return Err(err(lb, &[b"Instruction \"", other, b"\" not recognized"])),
             },
             R::Lnk => Token::KappaLnk,
             R::InternalState => Token::KappaMrk(st(&lex[1..])),
             R::Wld => Token::KappaWld,
             R::Semi => Token::KappaSemi,
+            R::SharpBra => Token::SharpOpBra,
             R::Blank => continue,
             R::Eof => Token::Eof,
             R::Any => return Err(err(lb, &[b"invalid use of character ", &lex])),

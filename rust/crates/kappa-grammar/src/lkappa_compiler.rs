@@ -1404,7 +1404,7 @@ fn name_and_purify_rule(
     sigs: &Signatures,
     cm: &mut ContactMap,
     acc: AccRules,
-    (label_opt, guard, (ast_rule, r_pos)): &crate::ast::RuleDef<AstRule>,
+    (_, label_opt, guard, (ast_rule, r_pos)): &crate::ast::RuleDef<AstRule>,
 ) -> KResult<AccRules> {
     let (rule_names, rule_label) = give_rule_label(ast_rule.bidirectional, acc.rule_names, ast_rule, label_opt)?;
     let mut extra = acc.extra_vars;
@@ -2013,7 +2013,7 @@ fn translate_clte_into_cgte(mut c: ParsingCompil) -> KResult<ParsingCompil> {
             }
             Ok(())
         };
-        for (_, _, (r, _)) in &c.rules {
+        for (_, _, _, (r, _)) in &c.rules {
             fold_rule(&mut f, r)?;
         }
         for (_, e) in &c.variables {
@@ -2022,7 +2022,7 @@ fn translate_clte_into_cgte(mut c: ParsingCompil) -> KResult<ParsingCompil> {
         for e in &c.observables {
             fold_expr(&mut f, e)?;
         }
-        for (_, e, _) in &c.init {
+        for (_, (_, e, _)) in &c.init {
             fold_expr(&mut f, e)?;
         }
         for ((_, b1, mods, b2), _) in &c.perturbations {
@@ -2187,18 +2187,18 @@ fn translate_clte_into_cgte(mut c: ParsingCompil) -> KResult<ParsingCompil> {
         Ok(AstRule { rewrite, k_def, k_op, k_un, k_op_un, bidirectional })
     };
     let mut rules = Vec::with_capacity(c.rules.len());
-    for (n, g, (r, p)) in std::mem::take(&mut c.rules).into_iter().rev() {
-        rules.push((n, g, (map_rule_owned(r)?, p)));
+    for (id, n, g, (r, p)) in std::mem::take(&mut c.rules).into_iter().rev() {
+        rules.push((id, n, g, (map_rule_owned(r)?, p)));
     }
     rules.reverse();
     let mut init = Vec::with_capacity(c.init.len());
     // the (big) initial mixtures are moved, not copied
-    for (g, q, k) in std::mem::take(&mut c.init) {
+    for (ws_id, (g, q, k)) in std::mem::take(&mut c.init) {
         let k2 = match k {
             InitT::InitTok(_) => k,
             InitT::InitMix((m, p)) => InitT::InitMix((add_inverted_counter_to_init_mixture(&conv, m)?, p)),
         };
-        init.push((g, q, k2));
+        init.push((ws_id, (g, q, k2)));
     }
     let mut variables = Vec::with_capacity(c.variables.len());
     for (a, b) in c.variables.iter().rev() {
@@ -2272,17 +2272,17 @@ fn translate_clte_into_cgte(mut c: ParsingCompil) -> KResult<ParsingCompil> {
 
 /// `LKappa_compiler.compil_of_ast ~warning ~debug_mode:false ~syntax_version
 /// ~var_overwrite ast_compil`.
-type CompiledInit = crate::ast::InitStatement<RuleMixture, RawMixture, usize>;
+type CompiledInit = crate::ast::InitDef<RuleMixture, RawMixture, usize>;
 
 fn inits_of_ast(
     warning: &mut Warning,
     env: &Env,
     contact_map: &mut ContactMap,
-    inits: &[crate::ast::ParsingInitStatement],
+    inits: &[crate::ast::ParsingInitDef],
     guard_param_values: &BTreeMap<String, bool>,
 ) -> KResult<Vec<CompiledInit>> {
     let mut init = Vec::new();
-    for (guard, expr, ini) in inits {
+    for (ws_id, (guard, expr, ini)) in inits {
         if evaluate_guard_opt(guard, guard_param_values)? {
             let i2 = match ini {
                 InitT::InitMix((who, pos)) => InitT::InitMix((raw_mixture_of_ast(warning, env, contact_map, who)?, pos.clone())),
@@ -2298,7 +2298,7 @@ fn inits_of_ast(
                 ),
             };
             let e = alg_expr_of_ast(warning, env, None, expr)?;
-            init.push((guard.clone(), e, i2));
+            init.push((*ws_id, (guard.clone(), e, i2)));
         }
     }
     Ok(init)
@@ -2358,7 +2358,7 @@ pub fn init_of_ast(
     contact_map: &mut ContactMap,
     tok: &BTreeMap<String, usize>,
     algs: &BTreeMap<String, usize>,
-    inits: &[crate::ast::ParsingInitStatement],
+    inits: &[crate::ast::ParsingInitDef],
     guard_param_values: &BTreeMap<String, bool>,
 ) -> KResult<Vec<CompiledInit>> {
     let env = Env { sv: syntax_version, sigs, ci: counters_info, tok, algs };
@@ -2483,7 +2483,7 @@ pub fn compil_of_ast(
             let label = rule.label_opt.clone();
             let pos = rule.pos.clone();
             let r = assemble_rule(warning, &env, rule)?;
-            rules.push((label, guard, (r, pos)));
+            rules.push((None, label, guard, (r, pos)));
         }
     }
     rules.reverse();
@@ -2522,6 +2522,8 @@ pub fn compil_of_ast(
         signatures: ast_compil.signatures,
         configurations: ast_compil.configurations,
         guard_param_values: ast_compil.guard_param_values,
+        working_set_values: ast_compil.working_set_values,
+        nr_working_set_params: ast_compil.nr_working_set_params,
         conflicts,
         sequential_bonds,
     };

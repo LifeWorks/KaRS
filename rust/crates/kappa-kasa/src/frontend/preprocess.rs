@@ -1692,6 +1692,7 @@ fn check_freeness(
 }
 
 type CRuleDef = (
+    Option<i64>,
     Option<Annoted<String>>,
     Option<Guard<String>>,
     Annoted<ck::Rule<ck::Mixture>>,
@@ -1704,7 +1705,8 @@ pub fn translate_rule(
     handler: &KappaHandler,
     rule: &CRuleDef,
 ) -> (Errors, EnrichedRule) {
-    let (label, guard_string, (rule, position)) = rule;
+    // the working-set index is carried by KaSa from 17d on
+    let (_ws_id, label, guard_string, (rule, position)) = rule;
     let direction = rule.interprete_delta;
     let (error, c_rule_lhs, question_marks_l, delta_l) =
         translate_mixture(p, error, handler, false, None, &rule.lhs);
@@ -2174,7 +2176,7 @@ fn translate_init(
     p: &Parameters,
     error: Errors,
     handler: &KappaHandler,
-    (guard_string, (alg, _pos_alg), init_t): &kappa_grammar::ast::InitStatement<
+    (_ws_id, (guard_string, (alg, _pos_alg), init_t)): &kappa_grammar::ast::InitDef<
         ck::Mixture,
         ck::Mixture,
         String,
@@ -2274,7 +2276,7 @@ fn translate_perturb(
     for elt in modif.iter().rev() {
         let (e, eltp) = modif_map(
             &mut |error, x: &Annoted<ck::Rule<ck::Mixture>>| {
-                let (err, r) = translate_rule(p, error, handler, &(None, None, x.clone()));
+                let (err, r) = translate_rule(p, error, handler, &(None, None, None, x.clone()));
                 (err, (r.e_rule_c_rule, x.1.clone()))
             },
             &mut lift,

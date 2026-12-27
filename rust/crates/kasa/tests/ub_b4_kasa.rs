@@ -71,13 +71,15 @@ fn ub100_a_rule_with_an_undeclared_state_is_dead() {
 
 #[test]
 fn ub102_removed_counters_print_plus_infinity() {
-    let m = "%agent: A(c{=0 / += 5})
-'tick' . -> A(c{=0}) @ 1
-'inc' A(c{<=4}) -> A(c{+=1}) @ 1
-'r' A(c{>=2}) -> . @ 1
-%init: 1 A(c{=0})
+    // syntax 3: the syntax-4 parser rejects counter values in %init and in
+    // the rhs of a rule since upstream 9eab3046a (UB-157)
+    let m = "%agent: A(c:0+=5)
+'tick' -> A(c:0) @ 1
+'inc' A(c:<4) -> A(c += 1) @ 1
+'r' A(c:>2) -> @ 1
+%init: 1 A(c:0)
 ";
-    let r = kasa("ub102", m, &["--debugging-mode"]);
+    let r = kasa("ub102", m, &["-syntax", "V3", "--debugging-mode"]);
     assert!(r.ok, "{}", r.stderr);
     assert!(r.stdout.contains("([2 .. +oo[)"), "{}", r.stdout);
     assert!(!r.stdout.contains("-oo[)"), "{}", r.stdout);
@@ -122,14 +124,19 @@ fn ub107_unknown_agent_in_a_variable_does_not_abort() {
 
 #[test]
 fn ub118_octagon_matrices_are_printed_on_the_log() {
-    let m = "%agent: A(c{=0 / += 10}, d{=0 / += 10})
+    // syntax 3 (UB-157, see ub102 above)
+    let m = "%agent: A(c:0+=10, d:0+=10)
 %agent: B()
-'tick' . -> A(c{=0}, d{=0}) @ 1
-'inc' A(c{<=9}) -> A(c{+=1}) @ 1
-'incd' A(d{<=9}, c{>=1}) -> A(d{+=1}, c{-=1}) @ 1
-%init: 1 A(c{=0}, d{=0})
+'tick' -> A(c:0, d:0) @ 1
+'inc' A(c:<9) -> A(c += 1) @ 1
+'incd' A(d:<9, c:>1) -> A(d += 1, c += -1) @ 1
+%init: 1 A(c:0, d:0)
 ";
-    let r = kasa("ub118", m, &["--counters-accuracy", "octo", "--verbosity-level-for-reachability-analysis", "High"]);
+    let r = kasa(
+        "ub118",
+        m,
+        &["-syntax", "V3", "--counters-accuracy", "octo", "--verbosity-level-for-reachability-analysis", "High"],
+    );
     assert!(r.ok, "{}", r.stderr);
     assert!(!r.stdout.contains("<HR>") && !r.stdout.contains("<BR>"), "{}", r.stdout);
     assert!(r.stdout.contains("Counter_0: [|0;1|]"), "{}", r.stdout);
@@ -164,26 +171,31 @@ fn ub149_parallel_bonds_of_a_site_with_itself_are_not_added_twice() {
     assert!(r.stdout.contains("execution finished without any exception"), "{}", r.stdout);
 }
 
+// counter tests only in rule left-hand sides and edit-notation rules: the
+// syntax-4 parser rejects the others since upstream 9eab3046a (UB-157); the
+// counters left at their default (0) are omitted, and the last rule is in
+// edit notation (as an arrow rule it is a "Left hand side/right hand side
+// site mismatch" for the new checks)
 const UB125: &str = "%agent: A(a{on}, r{on off ph}, c{off u}, y, s1{=0 / +=2})
 %token: T_x
 %token: t1
 %token: t2
-%var: 'v0' |A(a{on}[.], r{ph}[2], c{off}[2], y[1]), A(r{off}[.], c[1], s1{>=1})|
+%var: 'v0' |A(a{on}[.], r{ph}[2], c{off}[2], y[1]), A(r{off}[.], c[1])|
 'r0' A(a{on}, r[.], c[.], s1{=1}) @ 0.0291074
 A(a{on/on}[.], r{ph}[.], y[.], s1{+=1}) | 0.00205673 T_x, -(20) t1 @ 0.00301134
-'r2' A(a[_], r[2], c{off}[1], y[1]), A(y[.], s1{=2}), A(c{#}[2]), . -> A(a[_], r[2], c{off}[1], y[1]), A(y[.], s1{+=0}), A(c{off}[2]), A(a{on}[.], y[.], s1{=0}) @ 0.0502456
+'r2' A(a[_], r[2], c{off}[1], y[1]), A(y[.], s1{=2}), A(c{#}[2]), . -> A(a[_], r[2], c{off}[1], y[1]), A(y[.], s1{+=0}), A(c{off}[2]), A(a{on}[.], y[.]) @ 0.0502456
 'r3' A(a{on}[.], y[1], s1{=cv}), A(a{on}[#], r{off}[.], c{#}[1], y[_]) -> A(a{on}[.], y[.], s1{-=1}), A(a{on}[#], r{off}[.], c{#}[.], y[_]) @ 0.00302917
-A(r[.]), A(r{#}[.], c, y[#]) -> A(r[101], s1{+=1}), A(r{#}[101], c, y[#]) @ 1.1 {0.0:3}
+A(r[./101], s1{+=1}), A(r{#}[./101], c, y[#]) @ 1.1 {0.0:3}
 %obs: 'o0' ([E] > 50 [?] [sqrt] (13) [:] (18.8))
-%obs: 'o1' |A(c[.]), A(y[.], s1{=2})|
-%init: 10 A(a{on}[.], c{u}[102], y[101], s1{=0}), A(a{on}[.], r{ph}[102], c{u}[.], y[.], s1{=0}), A(r{on}[.], c{u}[101], y[.], s1{=0})
+%obs: 'o1' |A(c[.]), A(y[.])|
+%init: 10 A(a{on}[.], c{u}[102], y[101]), A(a{on}[.], r{ph}[102], c{u}[.], y[.]), A(r{on}[.], c{u}[101], y[.])
 %init: 0.214 T_x
 %init: 15 t1
 %init: 0.0 t2
 %mod: |t2| < 10 do ($SNAPSHOT \"f\") repeat [false]
 %mod: [true] do $APPLY 18 . -> A(a{on}[.], r{ph}[.], c{u}[.], y[.]);
 %mod: alarm 1 ([E] = 50 || |T_x| = 10) do (t1 <- (5 ^ 0.0))
-%mod: alarm 1 do $ADD (1.04 - 4.36) A(r{ph}[102], c{off}[103]), A(r{on}[.], c{u}[101], y[103], s1{=2}), A(a{on}[.], r{ph}[101], c{off}[102], s1{=0});
+%mod: alarm 1 do $ADD (1.04 - 4.36) A(r{ph}[102], c{off}[103]), A(r{on}[.], c{u}[101], y[103]), A(a{on}[.], r{ph}[101], c{off}[102]);
 %mod: [E-] > 2000 do $STOP;
 %mod: [E] > 20000 do $STOP;
 %mod: alarm 150 do $STOP;

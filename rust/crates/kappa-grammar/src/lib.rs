@@ -20,3 +20,4 @@ pub mod eval;
 pub mod pipeline;
 pub mod parser4;
 pub mod parser3;
+pub mod v4_checks;

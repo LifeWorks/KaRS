@@ -246,7 +246,7 @@ fn prepare_lhs_rule(rhs: &[Agent], lhs: &[Agent]) -> KResult<Vec<Agent>> {
 fn prepare_counters(rules: &[RuleDef<Rule>]) -> KResult<Vec<RuleDef<Rule>>> {
     rules
         .iter()
-        .map(|(s, g, (r, a))| {
+        .map(|(ws, s, g, (r, a))| {
             let r2 = match &r.rewrite {
                 RuleContent::Edit(_) => r.clone(),
                 RuleContent::Arrow(content) => {
@@ -259,7 +259,7 @@ fn prepare_counters(rules: &[RuleDef<Rule>]) -> KResult<Vec<RuleDef<Rule>>> {
                     }
                 }
             };
-            Ok((s.clone(), g.clone(), (r2, a.clone())))
+            Ok((*ws, s.clone(), g.clone(), (r2, a.clone())))
         })
         .collect()
 }
@@ -467,7 +467,7 @@ fn update_pair_rate(values: &[CvarValue], r: &RateUnPair) -> KResult<RateUnPair>
 fn split_rule(
     warning: &mut Warning,
     signatures: &[AgentSig],
-    (rule_name, rule_guard, (rule, annot)): &RuleDef<Rule>,
+    (ws, rule_name, rule_guard, (rule, annot)): &RuleDef<Rule>,
 ) -> KResult<Vec<RuleDef<Rule>>> {
     let mix_lhs = match &rule.rewrite {
         RuleContent::Edit(c) => &c.mix,
@@ -509,6 +509,7 @@ fn split_rule(
             RuleContent::Arrow(c) => RuleContent::Arrow(ArrowNotation { lhs, ..c.clone() }),
         };
         out.push((
+            *ws,
             new_name,
             rule_guard.clone(),
             (Rule { rewrite, bidirectional: rule.bidirectional, k_def, k_un, k_op, k_op_un }, annot.clone()),
@@ -540,7 +541,7 @@ pub fn split_counter_variables_into_separate_rules(
             f.print_newline();
             f.print_string("ast rules");
             f.print_newline();
-            for (s, _, (r, _)) in &acc {
+            for (_, s, _, (r, _)) in &acc {
                 f.print_newline();
                 f.print_string(s.as_ref().map_or("", |(l, _)| l.as_str()));
                 f.print_string(" = ");

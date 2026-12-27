@@ -8,8 +8,8 @@
 
 use crate::ast::{
     ArrowNotation, Command, Counter, CounterTest, EditNotation, InitT, Instruction, Mixture, ModifExpr,
-    ParametricAgent, ParsingCompil, ParsingInstruction, AgentMod, RuleContent, RuleDef, Rule, Site,
-    VariableDef,
+    ParametricAgent, ParsingCompil, ParsingInitDef, ParsingInstruction, AgentMod, RuleContent, RuleDef, Rule,
+    Site, VariableDef,
 };
 use crate::driver::{other_failure, ParseOutcome};
 use crate::engine::{yyparse_env, Act, Env, Grammar, ParseFailure, Tables};
@@ -18,6 +18,7 @@ use crate::parser4::{bug, bx, null_rule, port, syntax, Raised, A, R, V};
 use crate::tables3;
 use crate::tokens3::Token;
 use kappa_ds::loc::Loc;
+use kappa_ds::logical_formulae::Formula;
 use kappa_ds::nbr::Nbr;
 use kappa_ds::operator::{BinAlgOp, BinBoolOp, CompareOp, StateAlgOp, UnAlgOp};
 use kappa_ds::operator_json::UnBoolOp;
@@ -49,6 +50,8 @@ pub const START_RULE: i64 = 1;
 #[derive(Debug, Clone)]
 pub enum Item {
     Rule(RuleDef<Rule>),
+    /// an `%init` of a working-set block
+    Init(ParsingInitDef),
     Variable(VariableDef<Mixture, String>),
     Instr(ParsingInstruction),
 }
@@ -77,13 +80,14 @@ pub fn apply(items: Vec<Item>, compil: ParsingCompil) -> ParsingCompil {
     for it in items.into_iter().rev() {
         match it {
             Item::Rule(x) => r.rules.push(x),
+            Item::Init(x) => r.init.push(x),
             Item::Variable(x) => r.variables.push(x),
             Item::Instr(i) => match i {
-                Instruction::Rule(label, guard, rule, _) => r.rules.push((label, guard, rule)),
+                Instruction::Rule(label, guard, rule, _) => r.rules.push((None, label, guard, rule)),
                 Instruction::Sig(ag) => r.signatures.push(ag),
                 Instruction::TokenSig(t) => r.tokens.push(t),
                 Instruction::VolSig(a, b, c) => r.volumes.push((a, b, c)),
-                Instruction::Init(x) => r.init.push(x),
+                Instruction::Init(x, _) => r.init.push((None, x)),
                 Instruction::Declare(v) => r.variables.push(v),
                 Instruction::Obs(v) => {
                     let ((lbl, pos), _) = &v;
@@ -105,9 +109,19 @@ pub fn apply(items: Vec<Item>, compil: ParsingCompil) -> ParsingCompil {
     r
 }
 
-/// `KappaParser.start_rule KappaLexer.token lexbuf compil`.
-pub(crate) fn start_rule(lb: &mut LexBuf, env: &mut Env<V>, compil: ParsingCompil) -> Result<ParsingCompil, ParseOutcome> {
-    match yyparse_env(&mut Parser3, START_RULE, lb, None, env) {
+/// `KappaParser.start_rule KappaLexer.token lexbuf compil`. `adding_init`
+/// counts the `print_endline "adding init"` of the working-set `%init`s
+/// (the caller prints them: they come out while the file is parsed).
+pub(crate) fn start_rule(
+    lb: &mut LexBuf,
+    env: &mut Env<V>,
+    compil: ParsingCompil,
+    adding_init: &mut usize,
+) -> Result<ParsingCompil, ParseOutcome> {
+    let mut p = Parser3::default();
+    let r = yyparse_env(&mut p, START_RULE, lb, None, env);
+    *adding_init += p.adding_init;
+    match r {
         Ok(v @ (V::Items(_) | V::RevItems(_))) => match v.items() {
             Ok(items) => Ok(apply(items, compil)),
             Err(_) => Err(ParseOutcome::Escaped("BUG start_rule value".into())),
@@ -121,7 +135,12 @@ pub(crate) fn start_rule(lb: &mut LexBuf, env: &mut Env<V>, compil: ParsingCompi
     }
 }
 
-pub struct Parser3;
+/// The syntax-3 grammar; `adding_init` counts the debugging prints of the
+/// working-set `%init`s (`print_endline "adding init"` in the grammar).
+#[derive(Default)]
+pub struct Parser3 {
+    pub(crate) adding_init: usize,
+}
 
 fn rule_keys() -> &'static [String] {
     static K: OnceLock<Vec<String>> = OnceLock::new();
@@ -205,12 +224,46 @@ impl Parser3 {
             "start_rule: LABEL rule_expression newline" => {
                 let (g, r) = rule_expr(env.take(2))?;
                 let l = (s!(1), rhs_pos(env, 1));
-                V::RevItems(rcons(Item::Rule((Some(l), g, r)), env.take(3).items_rev()?))
+                V::RevItems(rcons(Item::Rule((None, Some(l), g, r)), env.take(3).items_rev()?))
             }
             "start_rule: rule_expression newline" => {
                 let (g, r) = rule_expr(env.take(1))?;
-                V::RevItems(rcons(Item::Rule((None, g, r)), env.take(2).items_rev()?))
+                V::RevItems(rcons(Item::Rule((None, None, g, r)), env.take(2).items_rev()?))
             }
+            "start_rule: WORKING_SET OP_BRA working_set CL_BRA newline" => {
+                // `$3 ([],[])` runs when the line is reduced: one print per
+                // `%init`, and the labels' `rhs_pos 1`, evaluated inside the
+                // closures of `working_set`, is the position of this rule's
+                // `WORKING_SET` token
+                let mut ws_rev = env.take(3).items_rev()?;
+                self.adding_init += ws_rev.iter().filter(|i| matches!(i, Item::Init(_))).count();
+                let p1 = rhs_pos(env, 1);
+                for item in ws_rev.iter_mut() {
+                    if let Item::Rule((_, Some((_, l)), _, _)) = item {
+                        *l = p1.clone();
+                    }
+                }
+                let mut rest = env.take(5).items_rev()?;
+                rest.extend(ws_rev);
+                V::RevItems(rest)
+            }
+            "working_set_newline: NEWLINE working_set" => env.take(2),
+            "working_set_newline:" => V::RevItems(vec![]),
+            "working_set: working_set_newline" => env.take(1),
+            "working_set: LABEL rule_expression working_set_newline" => {
+                let (g, r) = rule_expr(env.take(2))?;
+                let l = (s!(1), rhs_pos(env, 1));
+                V::RevItems(rcons(Item::Rule((Some(1), Some(l), g, r)), env.take(3).items_rev()?))
+            }
+            "working_set: rule_expression working_set_newline" => {
+                let (g, r) = rule_expr(env.take(1))?;
+                V::RevItems(rcons(Item::Rule((Some(1), None, g, r)), env.take(2).items_rev()?))
+            }
+            "working_set: INIT init_with_guard working_set_newline" => {
+                let i = env.take(2).init_g()?;
+                V::RevItems(rcons(Item::Init((Some(1), i)), env.take(3).items_rev()?))
+            }
+            "working_set: INIT error" => return syntax("Malformed initial condition", add_pos(env)),
             "start_rule: LABEL EQUAL alg_expr newline" => {
                 let l = (s!(1), rhs_pos(env, 1));
                 let v = env.take(3).alg()?;
@@ -233,10 +286,7 @@ impl Parser3 {
                     add_pos(env),
                 )
             }
-            "instruction: INIT init_declaration" => match env.take(2) {
-                V::Init(bx) => { let (a, i) = *bx; V::Instr(Box::new(Instruction::Init((None, a, i)))) }
-                o => return bug("Init", &o),
-            },
+            "instruction: INIT init_with_guard" => V::Instr(Box::new(Instruction::Init(env.take(2).init_g()?, false))),
             "instruction: INIT error" => return syntax("Malformed initial condition", add_pos(env)),
             "instruction: LET variable_declaration" | "instruction: OBS variable_declaration" => {
                 let (i, v) = match env.take(2) {
@@ -261,6 +311,51 @@ impl Parser3 {
                 let n = (s!(2), rhs_pos(env, 2));
                 V::Instr(Box::new(Instruction::Config((n, env.take(3).ids()?))))
             }
+            "instruction: GUARD_PARAM ID boolean" => {
+                let n = (s!(2), rhs_pos(env, 2));
+                V::Instr(Box::new(Instruction::GuardParam(n, env.take(3).boolean()?)))
+            }
+            "instruction: CONFLICT ID ID ID" | "instruction: SEQUENTIAL_BOND ID ID ID" => {
+                let a = (s!(2), rhs_pos(env, 2));
+                let s1 = (s!(3), rhs_pos(env, 3));
+                let s2 = (s!(4), rhs_pos(env, 4));
+                V::Instr(Box::new(if key.starts_with("instruction: CONFLICT") {
+                    Instruction::Conflict(a, s1, s2)
+                } else {
+                    Instruction::SequentialBond(a, s1, s2)
+                }))
+            }
+
+            "init_with_guard: guard init_declaration" => {
+                let g = env.take(1).guard()?;
+                match env.take(2) {
+                    V::Init(bx) => { let (a, i) = *bx; V::InitG(Box::new((Some(g), a, i))) }
+                    o => return bug("Init", &o),
+                }
+            }
+            "init_with_guard: init_declaration" => match env.take(1) {
+                V::Init(bx) => { let (a, i) = *bx; V::InitG(Box::new((None, a, i))) }
+                o => return bug("Init", &o),
+            },
+
+            "small_guard_bool_expr: OP_PAR guard_bool_expr CL_PAR" => env.take(2),
+            "small_guard_bool_expr: TRUE" => V::Guard(Box::new(Formula::True)),
+            "small_guard_bool_expr: FALSE" => V::Guard(Box::new(Formula::False)),
+            "small_guard_bool_expr: ID" => {
+                let i = s!(1);
+                V::Guard(Box::new(Formula::P((i, rhs_pos(env, 1)))))
+            }
+            "small_guard_bool_expr: NOT small_guard_bool_expr" => V::Guard(Box::new(Formula::Not(bx(env.take(2).guard()?)))),
+            "guard_bool_expr_no_or: small_guard_bool_expr" | "guard_bool_expr: guard_bool_expr_no_or" => env.take(1),
+            "guard_bool_expr_no_or: small_guard_bool_expr AND guard_bool_expr_no_or" => {
+                V::Guard(Box::new(Formula::And(bx(env.take(1).guard()?), bx(env.take(3).guard()?))))
+            }
+            "guard_bool_expr: guard_bool_expr_no_or OR guard_bool_expr" => {
+                V::Guard(Box::new(Formula::Or(bx(env.take(1).guard()?), bx(env.take(3).guard()?))))
+            }
+            "guard: SHARP_OP_BRA guard_bool_expr CL_BRA" => env.take(2),
+            "rule_guard_and_content: guard rule_content" => V::GuardContent(Some(env.take(1).guard()?), bx(env.take(2))),
+            "rule_guard_and_content: rule_content" => V::GuardContent(None, bx(env.take(1))),
 
             "init_declaration: alg_expr non_empty_mixture" => {
                 let a = env.take(1).alg()?;
@@ -533,16 +628,20 @@ impl Parser3 {
                 V::Content(RuleContent::Edit(e), false)
             }
 
-            "rule_expression: rule_content birate" => {
+            "rule_expression: rule_guard_and_content birate" => {
                 let (k_def, k_un, k_op, k_op_un) = match env.take(2) {
                     V::Birate(bx) => { let (a, b, c, d) = *bx; (a, b, c, d) }
                     o => return bug("Birate", &o),
                 };
-                let (rewrite, bidirectional) = match env.take(1) {
-                    V::Content(r, b) => (r, b),
-                    o => return bug("Content", &o),
+                let (guard, rewrite, bidirectional) = match env.take(1) {
+                    V::GuardContent(g, c) => match *c {
+                        V::Content(r, b) => (g, r, b),
+                        o => return bug("Content", &o),
+                    },
+                    o => return bug("GuardContent", &o),
                 };
-                V::Rule(Box::new((None, (Rule { rewrite, bidirectional, k_def, k_un: k_un.map(Box::new), k_op, k_op_un: k_op_un.map(Box::new) }, add_pos(env)))))
+                let l = Loc::of_pos(&env.rhs_start_pos(1), &env.rhs_end_pos(2));
+                V::Rule(Box::new((guard, (Rule { rewrite, bidirectional, k_def, k_un: k_un.map(Box::new), k_op, k_op_un: k_op_un.map(Box::new) }, l))))
             }
 
             "arrow: KAPPA_RAR" => V::Bool(false),

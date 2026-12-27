@@ -25,6 +25,9 @@ pub enum ParseOutcome {
     Errors(Vec<(Vec<u8>, Loc)>),
     /// `ExceptionDefn.Internal_Error`
     InternalError(Vec<u8>, Loc),
+    /// `ExceptionDefn.Malformed_Decl` (the sanity checks of `Kparser4.model`,
+    /// which escape `Klexer4.compile` before its `done` line)
+    MalformedDecl(Vec<u8>, Loc),
     /// another exception escaped OCaml (its text, e.g. `int_of_string`)
     Escaped(String),
     /// OCaml would never terminate
@@ -56,6 +59,34 @@ fn parse_files_compil_with_stale(syntax: Syntax, files: &[String]) -> (Result<Pa
     parse_with(syntax, files, |f| std::fs::read(ocaml_compat::ostr::path(f)).map_err(|e| format!("Sys_error {f}: {e}")))
 }
 
+/// [`parse_files_compil`] without the sanity checks of the syntax-4 model
+/// (`Kparser4`'s header, `crate::v4_checks`): the AST that the agents
+/// receive as JSON (`SimulationLoad`, KaSaAgent `INIT`), which nobody
+/// checks. Upstream rejects every counter value of a `%init` and of a rule's
+/// right-hand side (UB-157); the compiler's counter code (UB-11, UB-12,
+/// UB-150) is still reachable through such ASTs, and its tests use this.
+pub fn parse_files_unchecked(syntax: Syntax, files: &[String]) -> Result<ParsingCompil, ParseOutcome> {
+    parse_with_checks(
+        syntax,
+        files,
+        |f| std::fs::read(ocaml_compat::ostr::path(f)).map_err(|e| format!("Sys_error {f}: {e}")),
+        false,
+    )
+    .0
+}
+
+/// [`parse_files_unchecked`] on in-memory sources `(file name, contents)`.
+pub fn parse_sources_unchecked(syntax: Syntax, sources: &[(String, Vec<u8>)]) -> Result<ParsingCompil, ParseOutcome> {
+    let names: Vec<String> = sources.iter().map(|(n, _)| n.clone()).collect();
+    parse_with_checks(
+        syntax,
+        &names,
+        |f| sources.iter().find(|(n, _)| n == f).map(|(_, s)| s.clone()).ok_or_else(|| format!("Sys_error {f}")),
+        false,
+    )
+    .0
+}
+
 /// [`parse_files_compil`] on in-memory sources `(file name, contents)`.
 pub fn parse_sources_compil(syntax: Syntax, sources: &[(String, Vec<u8>)]) -> Result<ParsingCompil, ParseOutcome> {
     let names: Vec<String> = sources.iter().map(|(n, _)| n.clone()).collect();
@@ -65,28 +96,51 @@ pub fn parse_sources_compil(syntax: Syntax, sources: &[(String, Vec<u8>)]) -> Re
     .0
 }
 
-/// `List.fold_left (Klexer4.compile Format.std_formatter) Ast.empty_compil
-/// files` (or `KappaLexer.compile`) with its logging: `log` receives the
-/// `Parsing f...` / `done` lines (in order, without newline), `read` opens
+/// `List.fold_left (Klexer4.compile Format.std_formatter ~all_rules_in_ws:false
+/// ~rules_in_ws:[]) Ast.empty_compil files` (or `KappaLexer.compile`) with
+/// its logging: `log` receives the `Parsing f...` / `done` lines (in order,
+/// without newline) and the `adding init` prints of syntax 3, `read` opens
 /// a file (`Err` is the text of the escaping exception, e.g. `Sys_error`).
 pub fn parse_files_logged(
     syntax: Syntax,
     files: &[String],
+    read: impl FnMut(&str) -> Result<Vec<u8>, String>,
+    log: &mut dyn FnMut(&str),
+) -> Result<ParsingCompil, ParseOutcome> {
+    get_ast_from_list_of_files(syntax, files, &[], &[], &[], read, log)
+}
+
+/// `Cli_init.get_ast_from_list_of_files ~current_chapter ~rules_in_ws
+/// ~removed_rules syntax_version files` with the logging of
+/// [`parse_files_logged`]: `files` compiled with `all_rules_in_ws` false,
+/// then `current_chapter` with it true, then the rules at the positions
+/// `removed_rules` (sorted) removed.
+pub fn get_ast_from_list_of_files(
+    syntax: Syntax,
+    files: &[String],
+    current_chapter: &[String],
+    rules_in_ws: &[i64],
+    removed_rules: &[i64],
     mut read: impl FnMut(&str) -> Result<Vec<u8>, String>,
     log: &mut dyn FnMut(&str),
 ) -> Result<ParsingCompil, ParseOutcome> {
     let mut env4: Env<V> = Env::new();
     let mut env3 = Env::new();
     let mut compil = empty_compil();
-    for f in files {
+    let all = files.iter().map(|f| (f, false)).chain(current_chapter.iter().map(|f| (f, true)));
+    for (f, all_rules_in_ws) in all {
         let src = read(f).map_err(ParseOutcome::Escaped)?;
         let mut lb = LexBuf::new(f, src);
         compil.filenames.insert(0, f.clone());
         log(&format!("Parsing {f}..."));
+        let mut adding_init = 0;
         let r = match syntax {
-            Syntax::V4 => model4(&mut lb, &mut env4, compil),
-            Syntax::V3 => crate::parser3::start_rule(&mut lb, &mut env3, compil),
+            Syntax::V4 => model4(&mut lb, &mut env4, all_rules_in_ws, rules_in_ws, compil),
+            Syntax::V3 => compile3(&mut lb, &mut env3, all_rules_in_ws, rules_in_ws, compil, &mut adding_init),
         };
+        for _ in 0..adding_init {
+            log("adding init");
+        }
         match r {
             Ok(c) => {
                 log("done");
@@ -101,13 +155,54 @@ pub fn parse_files_logged(
             }
         }
     }
+    let rules = std::mem::take(&mut compil.rules);
+    compil.rules = remove_rules(rules, removed_rules);
     Ok(compil)
+}
+
+/// `remove_rules 0 rules indexes_to_remove` of `Cli_init`: drop the rules
+/// whose positions are in `removed` (meant sorted ascending). As in OCaml,
+/// an index below the current position is dropped and still advances the
+/// position, without consuming the rule.
+fn remove_rules<T>(rules: Vec<T>, removed: &[i64]) -> Vec<T> {
+    if removed.is_empty() {
+        return rules;
+    }
+    let mut out = Vec::with_capacity(rules.len());
+    let mut rules = std::collections::VecDeque::from(rules);
+    let (mut current, mut idx) = (0i64, 0usize);
+    while let Some(r) = rules.pop_front() {
+        let Some(&i) = removed.get(idx) else {
+            out.push(r);
+            out.extend(rules);
+            break;
+        };
+        if current > i {
+            idx += 1;
+            rules.push_front(r);
+        } else if i == current {
+            idx += 1;
+        } else {
+            out.push(r);
+        }
+        current += 1;
+    }
+    out
 }
 
 fn parse_with(
     syntax: Syntax,
     files: &[String],
     read: impl Fn(&str) -> Result<Vec<u8>, String>,
+) -> (Result<ParsingCompil, ParseOutcome>, bool) {
+    parse_with_checks(syntax, files, read, true)
+}
+
+fn parse_with_checks(
+    syntax: Syntax,
+    files: &[String],
+    read: impl Fn(&str) -> Result<Vec<u8>, String>,
+    checks: bool,
 ) -> (Result<ParsingCompil, ParseOutcome>, bool) {
     let mut env4: Env<V> = Env::new();
     let mut env3 = Env::new();
@@ -120,8 +215,8 @@ fn parse_with(
         let mut lb = LexBuf::new(f, src);
         compil.filenames.insert(0, f.clone());
         let r = match syntax {
-            Syntax::V4 => model4(&mut lb, &mut env4, compil),
-            Syntax::V3 => crate::parser3::start_rule(&mut lb, &mut env3, compil),
+            Syntax::V4 => model4_with(&mut lb, &mut env4, false, &[], compil, checks),
+            Syntax::V3 => compile3(&mut lb, &mut env3, false, &[], compil, &mut 0),
         };
         match r {
             Ok(c) => compil = c,
@@ -141,10 +236,48 @@ pub(crate) fn other_failure<E: std::fmt::Debug>(f: ParseFailure<E>) -> ParseOutc
     }
 }
 
+/// `KappaLexer.compile` without the logging: `KappaParser.start_rule` on
+/// the compil without its rules and inits, then `Cst.compute_ws_values`
+/// appends the file's rules and inits to the former ones.
+fn compile3(
+    lb: &mut LexBuf,
+    env: &mut Env<V>,
+    all_rules_in_ws: bool,
+    rules_in_ws: &[i64],
+    mut compil: ParsingCompil,
+    adding_init: &mut usize,
+) -> Result<ParsingCompil, ParseOutcome> {
+    let rules = std::mem::take(&mut compil.rules);
+    let init = std::mem::take(&mut compil.init);
+    let mut out = crate::parser3::start_rule(lb, env, compil, adding_init)?;
+    let new_rules = std::mem::replace(&mut out.rules, rules);
+    let new_init = std::mem::replace(&mut out.init, init);
+    Ok(crate::cst::compute_ws_values(all_rules_in_ws, rules_in_ws, new_rules, new_init, out).0)
+}
+
 /// `Klexer4.model` (restart after each syntax error, skipping the rest of
-/// the line) then `Cst.append_to_ast_compil`.
-fn model4(lb: &mut LexBuf, env: &mut Env<V>, compil: ParsingCompil) -> Result<ParsingCompil, ParseOutcome> {
+/// the line) then `Cst.append_to_ast_compil`. A `Malformed_Decl` of the
+/// sanity checks escapes at once (the syntax errors collected are lost).
+fn model4(
+    lb: &mut LexBuf,
+    env: &mut Env<V>,
+    all_rules_in_ws: bool,
+    rules_in_ws: &[i64],
+    compil: ParsingCompil,
+) -> Result<ParsingCompil, ParseOutcome> {
+    model4_with(lb, env, all_rules_in_ws, rules_in_ws, compil, true)
+}
+
+fn model4_with(
+    lb: &mut LexBuf,
+    env: &mut Env<V>,
+    all_rules_in_ws: bool,
+    rules_in_ws: &[i64],
+    compil: ParsingCompil,
+    checks: bool,
+) -> Result<ParsingCompil, ParseOutcome> {
     let mut p = Parser4::default();
+    p.unchecked = !checks;
     let mut errs = Vec::new();
     // syntax errors raised at the end of the input: a second one means that
     // the recovery can make no progress, so the parse stops with the errors
@@ -153,11 +286,11 @@ fn model4(lb: &mut LexBuf, env: &mut Env<V>, compil: ParsingCompil) -> Result<Pa
     let mut errs_at_eof = 0;
     loop {
         match yyparse_env(&mut p, MODEL, lb, None, env) {
-            Ok(V::Model(n, instrs)) => {
+            Ok(V::Model(instrs)) => {
                 if !errs.is_empty() {
                     return Err(ParseOutcome::Errors(errs));
                 }
-                return Ok(append_to_ast_compil(n, instrs, compil));
+                return Ok(append_to_ast_compil(instrs, all_rules_in_ws, rules_in_ws, compil));
             }
             Ok(other) => return Err(ParseOutcome::Escaped(format!("BUG model value {other:?}"))),
             Err(ParseFailure::Action(Raised::Syntax(m, l)) | ParseFailure::Lex(LexError::Syntax(m, l))) => {
@@ -173,6 +306,7 @@ fn model4(lb: &mut LexBuf, env: &mut Env<V>, compil: ParsingCompil) -> Result<Pa
                 }
             }
             Err(ParseFailure::Action(Raised::Internal(m, l))) => return Err(ParseOutcome::InternalError(m, l)),
+            Err(ParseFailure::Action(Raised::Malformed(m, l))) => return Err(ParseOutcome::MalformedDecl(m, l)),
             Err(f) => return Err(other_failure(f)),
         }
     }
@@ -196,7 +330,7 @@ fn parse_entry(syntax: Syntax, entry: i64, text: &[u8]) -> Result<V, ParseOutcom
         let env = &mut *env.borrow_mut();
         let r = match syntax {
             Syntax::V4 => yyparse_env(&mut Parser4::default(), entry, &mut lb, None, env),
-            Syntax::V3 => yyparse_env(&mut crate::parser3::Parser3, entry, &mut lb, None, env),
+            Syntax::V3 => yyparse_env(&mut crate::parser3::Parser3::default(), entry, &mut lb, None, env),
         };
         match r {
             Ok(v) => Ok(v),

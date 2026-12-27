@@ -1341,8 +1341,9 @@ fn add_param_to_guard(
     }
 }
 
-/// `(label, guard, (rule, pos))`
+/// `(working_set_id, label, guard, (rule, pos))`
 type CkRuleDef = (
+    Option<i64>,
     Option<Annoted<String>>,
     Option<Guard<String>>,
     Annoted<CkRule>,
@@ -1383,24 +1384,24 @@ fn add_rules_with_conflicts_and_sequential(
             let (mut error, rules, mut i) = acc;
             let mut out: Vec<CkRuleDef> = Vec::new();
             // fold_left consing onto []: `out` is kept head last
-            for (id, guard, (rule, p)) in rules {
+            for (ws, id, guard, (rule, p)) in rules {
                 let (e, new_rule, was_changed, is_not_allowed) =
                     add_site_to_rule(parameters, error, agent, site1, site2, &rule);
                 error = e;
                 let guard_og_rule =
                     add_param_to_guard(&guard, agent, site1, site2, true, &p, guard_p_name);
                 if is_not_allowed {
-                    out.push((id, guard_og_rule, (rule, p)));
+                    out.push((ws, id, guard_og_rule, (rule, p)));
                 } else if was_changed {
                     let guard_new_rule =
                         add_param_to_guard(&guard, agent, site1, site2, false, &p, guard_p_name);
                     let renamed = rename_rule(&id, suffix, i);
                     // (og :: new :: rules): new pushed first (deeper)
-                    out.push((renamed, guard_new_rule, (new_rule, p.clone())));
-                    out.push((id, guard_og_rule, (rule, p)));
+                    out.push((ws, renamed, guard_new_rule, (new_rule, p.clone())));
+                    out.push((ws, id, guard_og_rule, (rule, p)));
                     i += 1;
                 } else {
-                    out.push((id, guard, (rule, p)));
+                    out.push((ws, id, guard, (rule, p)));
                 }
             }
             out.reverse();
@@ -1554,7 +1555,7 @@ pub fn translate_compil(
     }
     // rules (rules_rev: head = last)
     let mut rules_rev: Vec<CkRuleDef> = Vec::new(); // kept in order (head first = last pushed)
-    for (id, guard, (rule, p)) in &compil.rules {
+    for (ws, id, guard, (rule, p)) in &compil.rules {
         if let Some(id) = id {
             let (e, s) = check_freshness(parameters, error, "Label", &id.0, id_set);
             error = e;
@@ -1616,19 +1617,19 @@ pub fn translate_compil(
                 original_ast_no_rate: direct.original_ast_no_rate.clone(),
                 from_a_biderectional_rule: rule.bidirectional,
             };
-            rules_rev.push((id.clone(), guard.clone(), (direct, p.clone())));
-            rules_rev.push((id.clone(), guard.clone(), (reverse, p.clone())));
+            rules_rev.push((*ws, id.clone(), guard.clone(), (direct, p.clone())));
+            rules_rev.push((*ws, id.clone(), guard.clone(), (reverse, p.clone())));
         } else {
-            rules_rev.push((id.clone(), guard.clone(), (direct, p.clone())));
+            rules_rev.push((*ws, id.clone(), guard.clone(), (direct, p.clone())));
         }
     }
     // init
     let mut init = Vec::with_capacity(compil.init.len());
-    for (guard, alg_ex, init_t) in &compil.init {
+    for (ws, (guard, alg_ex, init_t)) in &compil.init {
         let (e, alg) = alg_with_pos_map(&mut rf, error, alg_ex);
         let (e, i) = refine_init_t(parameters, e, init_t);
         error = e;
-        init.push((guard.clone(), alg, i));
+        init.push((*ws, (guard.clone(), alg, i)));
     }
     // perturbations
     let mut perturbations = Vec::with_capacity(compil.perturbations.len());
@@ -1657,7 +1658,7 @@ pub fn translate_compil(
                     error = e;
                     if let Some(m3) = tr {
                         m2.push(ast::ModifExpr::Apply(a2, (m3.clone(), r.1.clone())));
-                        rules_rev.push((None, None, (m3, r.1.clone())));
+                        rules_rev.push((None, None, None, (m3, r.1.clone())));
                     }
                 }
                 ast::ModifExpr::Update(x, y) => {
@@ -1726,6 +1727,8 @@ pub fn translate_compil(
             tokens: compil.tokens.clone(),
             volumes: compil.volumes.clone(),
             guard_param_values: compil.guard_param_values.clone(),
+            working_set_values: compil.working_set_values.clone(),
+            nr_working_set_params: compil.nr_working_set_params,
             conflicts: compil.conflicts.clone(),
             sequential_bonds: compil.sequential_bonds.clone(),
         },

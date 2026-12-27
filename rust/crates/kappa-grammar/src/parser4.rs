@@ -61,6 +61,9 @@ pub enum Raised {
     Syntax(Vec<u8>, Loc),
     /// `ExceptionDefn.Internal_Error (msg, loc)`
     Internal(Vec<u8>, Loc),
+    /// `ExceptionDefn.Malformed_Decl (msg, loc)` (the sanity checks of
+    /// `model`, `crate::v4_checks`)
+    Malformed(Vec<u8>, Loc),
     /// a semantic value of an unexpected shape: a bug of this port
     Bug(String),
 }
@@ -119,7 +122,7 @@ pub enum V {
     Post(Box<Option<B>>),
     Pert(Box<PerturbationBody<Mixture, String, Rule>>),
     #[allow(clippy::vec_box)]
-    Model(i64, Vec<Box<ParsingInstruction>>),
+    Model(Vec<Box<ParsingInstruction>>),
     Cmd(Box<ParsingCommand>),
     /// syntax 3: a pattern (agent list)
     Agents(Vec<Agent>),
@@ -332,15 +335,17 @@ pub(crate) fn port(port_name: Annoted<String>, port_int: Internal, port_int_mod:
     }
 }
 
-/// The syntax-4 grammar with its global state (`nr_working_set_rules`,
-/// `internal_memory`), which survives the restarts of `Klexer4.model`.
+/// The syntax-4 grammar with its global state (`internal_memory`), which
+/// survives the restarts of `Klexer4.model`.
 #[derive(Default)]
 pub struct Parser4 {
-    nr_working_set_rules: i64,
     /// instructions in reverse order (OCaml's `internal_memory`)
     /// (boxed: an instruction is ~800 bytes, most of them rules)
     #[allow(clippy::vec_box)]
     internal_memory: Vec<Box<ParsingInstruction>>,
+    /// skip the sanity checks of `model` (`crate::v4_checks`): the AST an
+    /// agent receives as JSON is never checked (driver::parse_files_unchecked)
+    pub(crate) unchecked: bool,
 }
 
 fn rule_keys() -> &'static [String] {
@@ -370,15 +375,13 @@ impl Parser4 {
         self.internal_memory.push(Box::new(i));
     }
 
-    /// `output ()`: `(nr_working_set_rules, List.rev internal_memory)`,
-    /// i.e. the instructions in source order; resets the state.
+    /// `output ()`: `List.rev internal_memory`, i.e. the instructions in
+    /// source order; resets the state.
     /// The instructions stay boxed: `Cst.append_to_ast_compil` takes them
     /// boxed (no second, unboxed copy of the whole model).
     #[allow(clippy::vec_box)]
-    fn output(&mut self) -> (i64, Vec<Box<ParsingInstruction>>) {
-        let n = std::mem::take(&mut self.nr_working_set_rules);
-        let m = std::mem::take(&mut self.internal_memory);
-        (n, m)
+    fn output(&mut self) -> Vec<Box<ParsingInstruction>> {
+        std::mem::take(&mut self.internal_memory)
     }
 
     #[allow(clippy::too_many_lines, clippy::cognitive_complexity)]
@@ -1284,16 +1287,21 @@ impl Parser4 {
                 let l = (s!(1), rhs_pos(env, 1));
                 let (g, r) = rule(env.take(3))?;
                 self.add(Instruction::Rule(Some(l), g, r, true));
-                self.nr_working_set_rules += 1;
                 V::Unit
             }
             "working_set_rule: rule" => {
                 let (g, r) = rule(env.take(1))?;
                 self.add(Instruction::Rule(None, g, r, true));
-                self.nr_working_set_rules += 1;
                 V::Unit
             }
-            "working_set: working_set_rule working_set" | "working_set:" => V::Unit,
+            "working_set_init: INIT annoted init_with_guard" => {
+                let i = env.take(3).init_g()?;
+                self.add(Instruction::Init(i, true));
+                V::Unit
+            }
+            "working_set: working_set_init working_set" | "working_set: working_set_rule working_set" | "working_set:" => {
+                V::Unit
+            }
 
             "sentence: LABEL annoted rule" => {
                 let (g, r) = rule(env.take(3))?;
@@ -1346,7 +1354,7 @@ impl Parser4 {
             }
             "sentence: INIT annoted init_with_guard" => {
                 let i = env.take(3).init_g()?;
-                self.add(Instruction::Init(i));
+                self.add(Instruction::Init(i, false));
                 V::Unit
             }
             "sentence: PERT perturbation_declaration" => {
@@ -1381,11 +1389,17 @@ impl Parser4 {
             }
 
             "model_body: sentence model_body" => env.take(2),
-            "model_body: EOF" => {
-                let (n, l) = self.output();
-                V::Model(n, l)
+            "model_body: EOF" => V::Model(self.output()),
+            "model: annoted model_body" => {
+                let model = env.take(2);
+                let e = Loc::of_pos(&env.symbol_start_pos(), &env.rhs_end_pos(2));
+                if let V::Model(l) = &model {
+                    if !self.unchecked {
+                        crate::v4_checks::check_body(&e, l)?;
+                    }
+                }
+                model
             }
-            "model: annoted model_body" => env.take(2),
             "model: error" => return syntax("Incorrect beginning of sentence !!!", add_pos(env, 1)),
 
             "interactive_command: annoted RUN annoted SEMICOLON" => {

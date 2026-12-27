@@ -24,6 +24,9 @@ fn rust_response(syntax: Syntax, files: &[String]) -> (Value, bool) {
         ParseOutcome::InternalError(m, l) => {
             json!({"internal_error": [[esc_bytes(&m), esc_bytes(&ocaml_compat::ostr::to_bytes(&l.to_ocaml_string()))]]})
         }
+        ParseOutcome::MalformedDecl(m, l) => {
+            json!({"malformed_decl": [[esc_bytes(&m), esc_bytes(&ocaml_compat::ostr::to_bytes(&l.to_ocaml_string()))]]})
+        }
         ParseOutcome::Escaped(e) => json!({"escaped": e}),
         ParseOutcome::Diverges => json!({"diverges": true}),
     };
@@ -141,7 +144,7 @@ fn parse_matches_ocaml_on_test_invocations() {
         }
     }
     eprintln!("{n} invocations identical");
-    assert!(n >= 111, "expected all 111 KaSim invocations naming .ka files");
+    assert!(n >= 110, "expected all 110 KaSim invocations naming .ka files (upstream 9eab3046a; 111 before)");
 }
 
 #[test]

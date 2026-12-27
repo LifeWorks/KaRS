@@ -1,6 +1,6 @@
 # Upstream KappaTools bugs found during the Rust rewrite
 
-Status (end of the rewrite, 2026-12-25; updated 2026-12-26 (ub155, 2117e3d42)): **141 entries; 136 fixed in Rust, 0 open, 3 with nothing to fix, 2 not fixed by decision, UB-104 and UB-156 (ub104, 222fed15f).** Fixed: every entry whose row below says "fixed in Rust" (commits from 7c8b2aa5a to 08ed64bb9, listed in PLAN.md §11, "After Phase 10"; UB-155, UB-154 and UB-130 in batch ub155 (2117e3d42)). Nothing to fix: UB-30 (not a bug any more: its cause was UB-18), UB-37 (Rust already equivalent to the fix) and UB-69 (not a bug). Not fixed by decision (ub104, 222fed15f): UB-104 (re-rated None after an audit: `site_test_bound` is not lost, and the only arcs it hides start from rules that can never apply, so the upstream output is the sound one; KaSa and KaSim evidence in its entry) and UB-156 (Low, latent: wrong id offsets in the dead-quark products of the influence map, reachable only through a UB-104 fix). Fixed in batch ub155 (ub155, 2117e3d42): UB-155 (Medium; KaStor's canonical form of a story was empty whenever two causes tied, so non-isomorphic stories were merged; exact canonical form), UB-154 (Medium; found live on the `Fst` side: a non-parallel pair dropped, so an unsound "always parallel" line; KaSim evidence for every changed line) with UB-130 (Low). The GitHub issue of UB-104 (#89) can be closed as "won't fix" with the evidence of its entry (ub104, 222fed15f) (UB-156 is #141); #115 (UB-130), #139 (UB-154) and #140 (UB-155) are closed; every other issue is closed. Triaged 2026-12-22 (severity, affected outputs, Rust location, complete fix, fix order).
+Status (end of the rewrite, 2026-12-25; updated 2026-12-26 (ub155, 2117e3d42)): **141 entries; 136 fixed in Rust, 0 open, 3 with nothing to fix, 2 not fixed by decision, UB-104 and UB-156 (ub104, 222fed15f).** Fixed: every entry whose row below says "fixed in Rust" (commits from 7c8b2aa5a to 08ed64bb9, listed in PLAN.md §11, "After Phase 10"; UB-155, UB-154 and UB-130 in batch ub155 (2117e3d42)). Nothing to fix: UB-30 (not a bug any more: its cause was UB-18), UB-37 (Rust already equivalent to the fix) and UB-69 (not a bug). Not fixed by decision (ub104, 222fed15f): UB-104 (re-rated None after an audit: `site_test_bound` is not lost, and the only arcs it hides start from rules that can never apply, so the upstream output is the sound one; KaSa and KaSim evidence in its entry) and UB-156 (Low, latent: wrong id offsets in the dead-quark products of the influence map, reachable only through a UB-104 fix). Fixed in batch ub155 (ub155, 2117e3d42): UB-155 (Medium; KaStor's canonical form of a story was empty whenever two causes tied, so non-isomorphic stories were merged; exact canonical form), UB-154 (Medium; found live on the `Fst` side: a non-parallel pair dropped, so an unsound "always parallel" line; KaSim evidence for every changed line) with UB-130 (Low). The GitHub issue of UB-104 (#89) can be closed as "won't fix" with the evidence of its entry (ub104, 222fed15f) (UB-156 is #141); #115 (UB-130), #139 (UB-154) and #140 (UB-155) are closed; every other issue is closed. Triaged 2026-12-22 (severity, affected outputs, Rust location, complete fix, fix order). Added (17c, uncommitted): UB-157 (High), UB-158 (Low), UB-159 (Cosmetic), UB-160 (Low), new in upstream 9eab3046a, reproduced in Rust, not fixed (main session decides; not reported upstream).
 
 The rewrite first reproduced OCaml bit for bit (PLAN.md, decision 2), so
 the Rust port reproduced every bug below *on purpose*, and a differential
@@ -192,6 +192,10 @@ Counts: High 8, Medium 23, Low 102, Cosmetic 6, None 2 (UB-104 re-rated None and
 | UB-154 | Medium (live on the `Fst` side, ub155) | KaSa reachability, "Properties of pairs of bonds" (unsound "always parallel" property) | `kappa-reachability/parallel_bonds.rs ParallelBondsDomain::apply_gen` (pre-state test before the closure branch) | M | UB-130 (fixed together); parallel_bonds(130-132); found in batch b4 (b4, 18b3c5336); fixed in Rust (ub155, 2117e3d42) |
 | UB-156 | Low (latent) | KaSa influence map, only if the rules' dead quarks were visible (UB-104 fix): arcs to the wrong rule or variable, Medium/High refinement errors | `kappa-kasa/influence_map/influence_map.rs compute_influence_map` (dead-quark products) | S | UB-104 (reachable only through its fix); found in the UB-104 audit (ub104, 222fed15f); not fixed (latent) |
 | UB-155 | Medium | KaStor and KaSim/KaSimAgent story compression, every level (`cflow_*` files, `*_Summary.dat`: one class holds non-isomorphic stories, e.g. of different depths) | `kappa-cflow/dag.rs canonicalize` | M | UB-61/UB-62 (same story tables); found by the ListTable cross-check (wrap, d6796303b); fixed in Rust (ub155, 2117e3d42) |
+| UB-157 | High | KaSim, KaSa, KaDE, agents (syntax-4 files only): every counter value of a `%init`, `%var`, `%obs`, `%plot`, perturbation mixture or rule right-hand side is rejected ("Counter should not be tested in the rhs of a rule."); counter models no longer load, KaSim's own counter snapshots no longer read back | `kappa-grammar/v4_checks.rs check_counter_rhs` (reproduced) | S | UB-158, UB-160; new in upstream 9eab3046a (17c); not fixed (main session decides) |
+| UB-158 | Low | KaSa (and KaSaAgent's file parse) on a syntax-4 file that fails the new parser checks: uncaught `Malformed_Decl` (`Fatal error: exception Kappa_data_structures.ExceptionDefn.Malformed_Decl(_)`, exit 2), no message, no location | `kasa/export.rs get_ast_from_list_of_files` (reproduced) | S | UB-157; new in upstream 9eab3046a (17c); not fixed |
+| UB-159 | Cosmetic | KaSim, KaSa, KaDE with syntax 3: each `%init` of a `%working_set` block prints `adding init` on stdout (debug print) | `kappa-grammar/parser3.rs` (working_set INIT; logged by `driver::get_ast_from_list_of_files`) (reproduced) | S | new in upstream 9eab3046a (17c); not fixed |
+| UB-160 | Low | the syntax-4 parser checks of `%var`, `%obs`, `%init` expressions, `%conflict`, `%config`: located at the whole file (`File "m.ka", lines 1-N, characters 0-0:`) | `kappa-grammar/v4_checks.rs get_pos_sentence` (reproduced) | S | UB-157; new in upstream 9eab3046a (17c); not fixed |
 
 ## Proposed fix order
 
@@ -1999,6 +2003,47 @@ known diff).
 - **Fix:** offset `nrules` for the variable side of line 205, 0 for the rule side of lines 176 and 195; line 210 would need a meaning. Only useful together with a UB-104 fix, which is not made (every arc these products give starts from a rule that never applies).
 - **Status:** **not fixed (latent)** (ub104, 222fed15f); found in the UB-104 audit; filed as #141.
 - **Fix size:** S. **Depends on / group:** UB-104.
+
+## UB-157: the syntax-4 parser rejects every counter value outside a rule's left-hand side (High) (17c, uncommitted)
+
+- **Severity:** High: a regression of upstream 9eab3046a; no syntax-4 model with a counter value in a `%init` loads any more (KaSim, KaDE, KaSa, the agents' file parse), and KaSim's own snapshots of counter models are not re-readable.
+- **Affects:** every tool that parses syntax-4 files (`Klexer4.model`). Not syntax 3, not the ASTs that the agents receive as JSON (`SimulationLoad`, KaSaAgent `INIT`), which are never checked, and not edit-notation rules (`check_rule`: `Ast.Edit _ -> () (* TO DO *)`).
+- **OCaml:** `core/grammar/kparser4.mly` header, sanity checks run by the `model` action (`check_body`). `check_mixture` (used for `%init`, `%var`, `%obs`, `%plot`, `$ADD`/`$SNAPSHOT`/`$SPECIES_OF`/`$TRACK` mixtures and the expressions of perturbations) checks every agent with `check_agent_rhs`, whose counters go through `check_counter_rhs`: `if a.Ast.counter_test = None then () else fail_with_bad_counter_test loc`. A `%init` counter value `c{=4}` is a counter test (`counter_test = Some (CEQ 4)`, `kparser4.mly` `counter_test`), so `%init: 1 A(c{=4})` raises `Malformed_Decl "Counter should not be tested in the rhs of a rule."`, as do `%obs: |A(c{>=1})|` and an arrow rule whose right-hand side writes `c{=0}` for a created agent. `check_counter_lhs` also rejects any `+=` in a rule's left-hand side ("Counter should not be updated in the lhs of a rule."). Arrow rules with `c{+=1}` in the right-hand side pass, but `A(r[.]) -> A(r[1], s1{+=1})` is now a "Left hand side/right hand side site mismatch" (the counter is not mentioned on the left).
+- **Symptom:** 742 occurrences in the 17b gates (classes `compiler-checks`, `kasa-malformed-decl`), e.g. tests/integration/compiler/counters_* and kasa_preprocessing/counters, reachability_analysis/counters1..8; KaSim `File "m.ka", line 2, characters 9-17: Counter should not be tested in the rhs of a rule.`, exit 2; KaSa UB-158.
+- **Rust:** reproduced bit-exactly, `rust/crates/kappa-grammar/src/v4_checks.rs` (`check_counter_rhs`, `check_counter_lhs`). The counter code of the compiler (UB-11, UB-12, UB-150 fixes) is still reachable through syntax 3 and the agents' ASTs: the Rust tests now use `driver::parse_files_unchecked` / `pipeline::compile_ast` (ub11_counters.rs, ub_b6_grammar.rs, kasa agent_thread_state.rs) or syntax 3 (kasa ub_b4_kasa.rs ub102/ub118, kasim ub16_24_kasim.rs ub150; the UB-125 model was rewritten without counter values outside rule left-hand sides), and `ub157_counter_values_are_rejected_by_the_parser` pins the rejection.
+- **Fix:** `check_counter_rhs` should only reject counter tests in the right-hand side of rules (and accept `=v` values in mixtures that are not rules: `%init`, observables, `$ADD`), or the check should be dropped; a one-line oracle patch (`check_counter_rhs _ _ = ()`) restores the 17b behaviour. Not made: a behaviour decision for the main session.
+- **Status:** **not fixed (reproduced)** (17c, uncommitted).
+- **Fix size:** S. **Depends on / group:** UB-158, UB-160.
+
+## UB-158: KaSa dies on the `Malformed_Decl` of the syntax-4 parser checks (Low) (17c, uncommitted)
+
+- **Severity:** Low: bad message on invalid (or, with UB-157, valid) input.
+- **Affects:** KaSa (and KaSaAgent's parse of files) with syntax 4.
+- **OCaml:** `Cli_init.get_ast_from_list_of_files` lets the `Malformed_Decl` of `Klexer4.compile` (UB-157 and the other checks of `kparser4.mly`) escape; KaSa's main catches only `Syntax_Error`, so the process ends with `Fatal error: exception Kappa_data_structures.ExceptionDefn.Malformed_Decl(_)` (exit 2): no message, no location; the log stops after `Parsing m.ka...` (no `done`).
+- **Rust:** reproduced, `rust/crates/kasa/src/export.rs` `get_ast_from_list_of_files` (`ParseOutcome::MalformedDecl` -> `Fatal::Text`).
+- **Fix:** print the message and location as for `Syntax_Error` (`Pp.error`, exit 3).
+- **Status:** **not fixed (reproduced)** (17c, uncommitted).
+- **Fix size:** S. **Depends on / group:** UB-157.
+
+## UB-159: syntax 3 prints `adding init` for each `%init` of a working set (Cosmetic) (17c, uncommitted)
+
+- **Severity:** Cosmetic: a debug print on stdout.
+- **Affects:** every tool parsing syntax-3 files with a `%working_set` block holding `%init` lines.
+- **OCaml:** `core/grammar/kappaParser.mly`, rule `working_set: INIT init_with_guard working_set_newline`: `let () = print_endline "adding init" in` in the closure applied when the block is reduced; printed only when the whole file parses, before `done`.
+- **Rust:** reproduced, `rust/crates/kappa-grammar/src/parser3.rs` counts them, `driver::get_ast_from_list_of_files` logs the lines before `done`. The oracle (`dev/oracle/kappa_oracle.ml` `v3_start_rule`, `oracle_trace.ml`) sends stdout to /dev/null during a syntax-3 parse so that its JSON lines stay intact.
+- **Fix:** remove the print.
+- **Status:** **not fixed (reproduced)** (17c, uncommitted).
+- **Fix size:** S.
+
+## UB-160: the syntax-4 parser checks of unlocated sentences point at the whole file (Low) (17c, uncommitted)
+
+- **Severity:** Low: bad location.
+- **Affects:** the messages of the `kparser4.mly` checks (UB-157 and the others) for `%var`, `%obs`, the expression of `%init`, `%conflict`, `%sequential_bond`, `%config`, `%volume`.
+- **OCaml:** `get_pos_sentence` returns the position of the whole model (`e`, `Loc.of_pos (symbol_start_pos ()) (rhs_end_pos 2)` in the `model` action) for these sentences, and the checks of `%var`/`%obs` expressions use it, so KaSim prints `File "m.ka", lines 1-24, characters 0-0:`.
+- **Rust:** reproduced, `rust/crates/kappa-grammar/src/v4_checks.rs` `get_pos_sentence`.
+- **Fix:** locate `DECLARE`/`OBS` by their label, `INIT` by its mixture or expression.
+- **Status:** **not fixed (reproduced)** (17c, uncommitted).
+- **Fix size:** S. **Depends on / group:** UB-157.
 
 ## Not bugs (recorded so they are not "fixed" by mistake)
 

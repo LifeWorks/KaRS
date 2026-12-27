@@ -39,7 +39,7 @@ fn dump(p: &Parameters, error: Errors, c: &kappa_kasa::frontend::ckappa_sig::CkC
         print_newline(log);
     };
     let mut error = error;
-    for (label, g, (rule, pos)) in &c.rules {
+    for (_, label, g, (rule, pos)) in &c.rules {
         line(&format!(
             "rule {} prefix={} delta={} {} bidir={} guard={} pos={}",
             match label {
@@ -130,7 +130,7 @@ fn dump(p: &Parameters, error: Errors, c: &kappa_kasa::frontend::ckappa_sig::CkC
         error = print_alg(p, error, alg);
         print_newline(log);
     }
-    for (_g, (alg, _), init) in &c.init {
+    for (_, (_g, (alg, _), init)) in &c.init {
         lfprintf!(log, "init: ");
         error = print_alg(p, error, alg);
         lfprintf!(log, " ");

@@ -1,40 +1,13 @@
 # Expected differences of harness cargo_tests between the Rust port (base version)
 # and the new upstream oracle (dev/oracle/sync_expected/check.py; UPSTREAM_SYNC.md).
 # CASE<TAB>CLASS
-compare_ocaml::malformed_traces_match	new-corpus
-fuzz_regressions::fuzz_regressions_identical	compiler-checks
-integration_tier_a::integration_subset_matches_ocaml	compiler-checks
-lockstep_tier_a::tier_a_subset_traces_identical	compiler-checks
-messages_fuzz::kasim_messages_match_ocaml	compiler-checks
-non_utf8::non_utf8_names_match_ocaml	grammar
-oracle_ast_json::compil_json_roundtrip_matches_ocaml	grammar
-oracle_compile::compile_fuzz_matches_ocaml	grammar
-oracle_compile::compile_matches_ocaml_on_corpus	grammar
-oracle_compile::compile_matches_ocaml_on_test_invocations	grammar
-oracle_compile::compile_matches_ocaml_with_options	grammar
-oracle_engine::engine3_trace_matches_ocaml_on_corpus	grammar
-oracle_engine::engine4_trace_matches_ocaml_on_corpus	grammar
 oracle_frontend::frontend_vs_oracle_kasa_frontend	kasa-stage
 oracle_influence::<exit 124>	kasa-stage
-oracle_lexer::lexer3_fuzz_matches_ocaml	grammar
-oracle_lexer::lexer3_matches_ocaml_on_corpus	grammar
-oracle_lexer::lexer4_fuzz_matches_ocaml	grammar
-oracle_lexer::lexer4_matches_ocaml_on_corpus	grammar
-oracle_lkappa_compiler::lkappa_compiler_fuzz_matches_ocaml	grammar
-oracle_lkappa_compiler::lkappa_compiler_matches_ocaml_on_corpus	grammar
-oracle_lkappa_compiler::lkappa_compiler_matches_ocaml_on_test_invocations	grammar
-oracle_matching::matching_instances_expr_match_ocaml_on_corpus	grammar
 oracle_misc::graphs_matches	data-structures
 oracle_misc::hash_matches	line-shifts
 oracle_misc::union_find_nearly_inf	line-shifts
 oracle_misc::union_find_quick_nearly_inf	line-shifts
 oracle_mvbdu::mvbdu_vs_oracle_kasa_mvbdu	line-shifts
-oracle_params::profiling_vs_oracle	line-shifts
-oracle_parse::parse_fuzz_matches_ocaml	grammar
-oracle_parse::parse_matches_ocaml_on_corpus	grammar
-oracle_parse::parse_matches_ocaml_on_test_invocations	grammar
-oracle_printers::printers_match_ocaml_on_corpus	grammar
-oracle_printers::printers_match_ocaml_on_fuzz	grammar
 oracle_reachability::reachability_vs_oracle_kasa_reachability	kasa-stage
 oracle_setmap::map_wrapper_int_setmap	line-shifts
 oracle_storage::int_int_storage	data-structures
@@ -45,3 +18,5 @@ oracle_storage::nearly_inf_int_int_storage	data-structures
 oracle_storage::quick_key_list_int_storage	data-structures
 oracle_storage::quick_nearly_inf_imperatif	data-structures
 sanity_test::sanity_test_expected	kasa-stage
+# (17c, uncommitted) kept although it passed in the last 17c run (out4): the KaStor mutant segfault is intermittent (failed in out3, 1 of 40 runs)
+compare_ocaml::malformed_traces_match	new-corpus

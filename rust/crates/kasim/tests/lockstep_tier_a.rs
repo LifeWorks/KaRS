@@ -43,6 +43,21 @@ const TESTS: &[&str] = &[
     "simulation/distance2_unary_abbc",
 ];
 
+/// The tests whose model the syntax-4 sanity checks of upstream 9eab3046a
+/// reject (counter values in `%init` and rule right-hand sides, UB-157; a
+/// site twice in an agent): neither KaSim simulates them (17c)
+const REJECTED: &[&str] = &[
+    "simulation/counters_create",
+    "simulation/counters_deg",
+    "compiler/counters_everywhere",
+    "compiler/site_twice_in_agent",
+    "compiler/counters_perturbation",
+    "compiler/counters_syntax_errors",
+    "compiler/counters_init_pert",
+    "compiler/counters_smaller_than",
+    "compiler/counters_signature_with_contact_map",
+];
+
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap()
 }
@@ -181,6 +196,11 @@ fn compare(root: &Path, work: &Path, ocaml_bin: Option<&Path>, mixed: &Path, rol
         });
         let ocaml = String::from_utf8(oracle_client::golden::work_in(&v, &tdir)).unwrap();
         let (rust, log) = run(root, work, mixed, t, "rust", true);
+        if REJECTED.contains(t) && ocaml.lines().count() <= 1 {
+            assert!(rust.lines().count() <= 1, "{t}: rejected by the OCaml KaSim, simulated by the Rust one");
+            eprintln!("{t}: rejected by both (UB-157)");
+            continue;
+        }
         assert!(ocaml.lines().count() > 1, "{t}: the OCaml run simulated nothing");
         match trace_diff::compare(&ocaml, &rust) {
             trace_diff::Outcome::Identical { lines } => eprintln!("{t}: identical ({lines} lines)"),

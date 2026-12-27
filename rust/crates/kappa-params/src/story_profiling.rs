@@ -214,7 +214,7 @@ pub fn add_event(
         let (error, ()) = warn(
             parameters,
             error,
-            (FILE, 304),
+            (FILE, 336),
             "Inconsistent profiling information, add_event should not be called with a dummy event",
             Exn::Failure("Dummy event in add_event".into()),
             (),
@@ -249,7 +249,7 @@ pub fn close_event(
         let (error, ()) = warn(
             parameters,
             error,
-            (FILE, 347),
+            (FILE, 379),
             "Inconsistent profiling information, close_event should not be called with a dummy event",
             Exn::Failure("Dummy event in close_event".into()),
             (),
@@ -265,8 +265,12 @@ pub fn close_event(
             error = warn(
                 parameters,
                 error,
-                (FILE, 359),
-                "Inconsistent profiling information, depth should not be equal to 1 when closing an event",
+                (FILE, 391),
+                // the step kind in the message: upstream 9eab3046a (17c)
+                &format!(
+                    "Inconsistent profiling information, depth should not be equal to 1 when closing the event {}",
+                    string_of_step_kind(&step_kind)
+                ),
                 Exn::Failure("Depth=1 in close_event".into()),
                 (),
             )
@@ -276,7 +280,7 @@ pub fn close_event(
             return warn(
                 parameters,
                 error,
-                (FILE, 369),
+                (FILE, 403),
                 "Inconsistent profiling information, no current task when closing an event",
                 Exn::Failure("No current tasks in close_event".into()),
                 log_info,

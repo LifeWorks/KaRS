@@ -13,6 +13,32 @@ let esc_bytes s =
         Buffer.add_char b c)
     s;
   Buffer.contents b
+
+(* KappaLexer.compile without the logger and the exit: the rules and
+   initial states of the file get their working-set indices
+   (Cst.compute_ws_values) and are appended after those of the previous
+   files. The parser's "adding init" (print_endline of a %working_set block)
+   would break the JSON lines on stdout: stdout goes to /dev/null meanwhile
+   (17c). *)
+let v3_start_rule lexbuf compil =
+  flush stdout;
+  let saved = Unix.dup Unix.stdout in
+  let null = Unix.openfile "/dev/null" [ Unix.O_WRONLY ] 0 in
+  Unix.dup2 null Unix.stdout;
+  Unix.close null;
+  Fun.protect
+    ~finally:(fun () ->
+      flush stdout;
+      Unix.dup2 saved Unix.stdout;
+      Unix.close saved)
+    (fun () ->
+      let out = KappaParser.start_rule KappaLexer.token lexbuf { compil with Ast.rules = []; Ast.init = [] } in
+      let out, _, _ =
+        Cst.compute_ws_values ~all_rules_in_ws:false ~rules_in_ws:[] out.Ast.rules out.Ast.init
+          { out with Ast.rules = compil.Ast.rules; Ast.init = compil.Ast.init }
+      in
+      out)
+
 let to_int = Yojson.Basic.Util.to_int
 
 let to_float j =
@@ -226,7 +252,7 @@ let compile_env v4 files =
             (match err with e :: _ -> raise (ExceptionDefn.Syntax_Error e) | [] -> ());
             Cst.append_to_ast_compil out compil
           ) else
-            KappaParser.start_rule KappaLexer.token lexbuf compil
+            v3_start_rule lexbuf compil
         in
         close_in ic;
         out)
@@ -701,7 +727,7 @@ let handle req =
     let v4 = to_int (field "syntax" req) = 4 in
     let file = Yojson.Basic.Util.to_string (field "file" req) in
     let names_const, names_block =
-      if v4 then [|"EOF";"COMMA";"DOT";"OP_PAR";"CL_PAR";"OP_CUR";"CL_CUR";"OP_BRA";"CL_BRA";"AT";"SEMICOLON";"PLUS";"MINUS";"MULT";"DIV";"MOD";"MAX";"MIN";"SINUS";"COSINUS";"TAN";"POW";"ABS";"SQRT";"EXPONENT";"LOG";"OR";"AND";"NOT";"THEN";"ELSE";"DIFF";"EQUAL";"SMALLER";"GREATER";"TRUE";"FALSE";"INFINITY";"SHARP";"UNDERSCORE";"PIPE";"RAR";"LRAR";"LAR";"EMAX";"TMAX";"CPUTIME";"TIME";"EVENT";"NULL_EVENT";"COLON";"NEWLINE";"BACKSLASH";"SIGNATURE";"TOKEN";"INIT";"OBS";"PLOT";"PERT";"CONFIG";"APPLY";"DELETE";"INTRO";"SNAPSHOT";"STOP";"FLUX";"TRACK";"ASSIGN";"PRINTF";"PLOTENTRY";"SPECIES_OF";"DO";"REPEAT";"ALARM";"RUN";"LET";"GUARD_PARAM";"SHARP_OP_BRA";"IF";"CONFLICT";"WORKING_SET";"SEQUENTIAL_BOND"|], [|"INT";"FLOAT";"ID";"LABEL";"STRING";"SPACE";"COMMENT"|] else [|"EOF";"NEWLINE";"SEMICOLON";"COMMA";"DOT";"OP_PAR";"CL_PAR";"OP_CUR";"CL_CUR";"AT";"TYPE";"LAR";"CPUTIME";"EMAX";"TMAX";"PLOTENTRY";"DELETE";"INTRO";"TRACK";"DO";"SET";"REPEAT";"SPECIES_OF";"UNTIL";"LOG";"PLUS";"MULT";"MINUS";"MAX";"MIN";"DIV";"SINUS";"COSINUS";"TAN";"POW";"ABS";"MODULO";"SQRT";"EXPONENT";"INFINITY";"TIME";"EVENT";"NULL_EVENT";"PIPE";"EQUAL";"AND";"OR";"NOT";"GREATER";"SMALLER";"TRUE";"FALSE";"DIFF";"KAPPA_RAR";"KAPPA_LRAR";"KAPPA_LNK";"SIGNATURE";"INIT";"LET";"PLOT";"PERT";"OBS";"TOKEN";"CONFIG";"KAPPA_WLD";"KAPPA_SEMI";"FLUX";"ASSIGN";"PRINTF";"STOP";"SNAPSHOT";"RUN";"THEN";"ELSE";"ALARM";"APPLY"|], [|"INT";"ID";"KAPPA_MRK";"LABEL";"FLOAT";"STRING"|]
+      if v4 then [|"EOF";"COMMA";"DOT";"OP_PAR";"CL_PAR";"OP_CUR";"CL_CUR";"OP_BRA";"CL_BRA";"AT";"SEMICOLON";"PLUS";"MINUS";"MULT";"DIV";"MOD";"MAX";"MIN";"SINUS";"COSINUS";"TAN";"POW";"ABS";"SQRT";"EXPONENT";"LOG";"OR";"AND";"NOT";"THEN";"ELSE";"DIFF";"EQUAL";"SMALLER";"GREATER";"TRUE";"FALSE";"INFINITY";"SHARP";"UNDERSCORE";"PIPE";"RAR";"LRAR";"LAR";"EMAX";"TMAX";"CPUTIME";"TIME";"EVENT";"NULL_EVENT";"COLON";"NEWLINE";"BACKSLASH";"SIGNATURE";"TOKEN";"INIT";"OBS";"PLOT";"PERT";"CONFIG";"APPLY";"DELETE";"INTRO";"SNAPSHOT";"STOP";"FLUX";"TRACK";"ASSIGN";"PRINTF";"PLOTENTRY";"SPECIES_OF";"DO";"REPEAT";"ALARM";"RUN";"LET";"GUARD_PARAM";"SHARP_OP_BRA";"CONFLICT";"WORKING_SET";"SEQUENTIAL_BOND"|], [|"INT";"FLOAT";"ID";"LABEL";"STRING";"SPACE";"COMMENT"|] else [|"EOF";"NEWLINE";"SEMICOLON";"COMMA";"DOT";"OP_PAR";"CL_PAR";"OP_CUR";"CL_CUR";"AT";"TYPE";"LAR";"CPUTIME";"EMAX";"TMAX";"PLOTENTRY";"DELETE";"INTRO";"TRACK";"DO";"SET";"REPEAT";"SPECIES_OF";"UNTIL";"LOG";"PLUS";"MULT";"MINUS";"MAX";"MIN";"DIV";"SINUS";"COSINUS";"TAN";"POW";"ABS";"MODULO";"SQRT";"EXPONENT";"INFINITY";"TIME";"EVENT";"NULL_EVENT";"PIPE";"EQUAL";"AND";"OR";"NOT";"GREATER";"SMALLER";"TRUE";"FALSE";"DIFF";"KAPPA_RAR";"KAPPA_LRAR";"KAPPA_LNK";"SIGNATURE";"INIT";"LET";"PLOT";"PERT";"OBS";"TOKEN";"CONFIG";"KAPPA_WLD";"KAPPA_SEMI";"FLUX";"ASSIGN";"PRINTF";"STOP";"SNAPSHOT";"RUN";"THEN";"ELSE";"ALARM";"APPLY";"GUARD_PARAM";"SHARP_OP_BRA";"OP_BRA";"CL_BRA";"CONFLICT";"WORKING_SET";"SEQUENTIAL_BOND"|], [|"INT";"ID";"KAPPA_MRK";"LABEL";"FLOAT";"STRING"|]
     in
     let ic = open_in_bin file in
     let lexbuf = Lexing.from_channel ic in
@@ -770,7 +796,7 @@ let handle req =
                  if err <> [] then raise (Errors err);
                  Cst.append_to_ast_compil out compil
                ) else (
-                 try KappaParser.start_rule KappaLexer.token lexbuf compil
+                 try v3_start_rule lexbuf compil
                  with ExceptionDefn.Syntax_Error e -> raise (Errors [ e ])
                )
              in
@@ -789,7 +815,9 @@ let handle req =
     | Errors l -> `Assoc [ "errors", err_json l ]
     | ExceptionDefn.Syntax_Error e -> `Assoc [ "errors", err_json [ e ] ]
     | ExceptionDefn.Internal_Error (msg, loc) ->
-      `Assoc [ "internal_error", err_json [ (msg, loc) ] ])
+      `Assoc [ "internal_error", err_json [ (msg, loc) ] ]
+    | ExceptionDefn.Malformed_Decl (msg, loc) ->
+      `Assoc [ "malformed_decl", err_json [ (msg, loc) ] ])
   | `String "printers" ->
     (* Phase 5a: the model printers KaSim uses for its outputs, on the
        compile path of "compile". Each key holds the rendered text, or
@@ -822,7 +850,7 @@ let handle req =
                  (match err with e :: _ -> raise (ExceptionDefn.Syntax_Error e) | [] -> ());
                  Cst.append_to_ast_compil out compil
                ) else
-                 KappaParser.start_rule KappaLexer.token lexbuf compil
+                 v3_start_rule lexbuf compil
              in
              close_in ic;
              out)
@@ -985,7 +1013,7 @@ let handle req =
                  (match err with e :: _ -> raise (ExceptionDefn.Syntax_Error e) | [] -> ());
                  Cst.append_to_ast_compil out compil
                ) else
-                 KappaParser.start_rule KappaLexer.token lexbuf compil
+                 v3_start_rule lexbuf compil
              in
              close_in ic;
              out)
@@ -1096,7 +1124,7 @@ let handle req =
           let _, err = Klexer4.model lexbuf in
           `Int (List.length err)
         ) else (
-          let _ = KappaParser.start_rule KappaLexer.token lexbuf Ast.empty_compil in
+          let _ = v3_start_rule lexbuf Ast.empty_compil in
           `Int 0
         )
       with e -> `String (esc_bytes (Printexc.to_string e))

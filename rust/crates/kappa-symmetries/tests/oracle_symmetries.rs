@@ -226,7 +226,7 @@ fn run(results: &mut Vec<String>, file: &str, syntax: &str, rate: &str, trace: b
     let rules: Vec<&kappa_terms::primitives::ElementaryRule> = env.rules.iter().rev().collect();
     let mut cache = lkappa_auto::init_cache();
     for (i, r) in env.rules.iter().enumerate() {
-        let lr = &env.ast_rules.get(r.syntactic_rule.wrapping_sub(1)).ok_or("Invalid_argument(\"index out of bounds\")")?.2 .0;
+        let lr = &env.ast_rules.get(r.syntactic_rule.wrapping_sub(1)).ok_or("Invalid_argument(\"index out of bounds\")")?.3 .0;
         let h = lkappa_auto::cannonic_form(&mut cache, lr).map_err(e)?;
         let n: Vec<String> = [
             RateConvention::Common,

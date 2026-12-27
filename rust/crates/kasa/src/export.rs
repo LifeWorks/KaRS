@@ -179,6 +179,8 @@ fn get_ast_from_list_of_files(syntax: SyntaxVersion, files: &[String]) -> Result
             Fatal::Exit(3)
         }
         ParseOutcome::InternalError(..) => Fatal::Text("ExceptionDefn.Internal_Error(_)".into()),
+        // the sanity checks of the syntax-4 grammar: uncaught in KaSa (UB-158)
+        ParseOutcome::MalformedDecl(..) => Fatal::Text("Kappa_data_structures.ExceptionDefn.Malformed_Decl(_)".into()),
         ParseOutcome::Escaped(s) => match s.split_once('\u{0}') {
             Some(("Sys_error", m)) => Fatal::Exn(Exn::SysError(m.to_string())),
             _ if s.starts_with("Sys_error") => Fatal::Text(s),

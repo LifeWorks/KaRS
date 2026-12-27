@@ -625,6 +625,48 @@ pub fn to_triple_msg<A, B, C>(
     }
 }
 
+/// `JsonUtil.to_tuple4` with the default labels (`fourth` first).
+pub fn to_tuple4<A, B, C, D>(
+    j: &Json,
+    f1: impl FnOnce(&Json) -> JResult<A>,
+    f2: impl FnOnce(&Json) -> JResult<B>,
+    f3: impl FnOnce(&Json) -> JResult<C>,
+    f4: impl FnOnce(&Json) -> JResult<D>,
+) -> JResult<(A, B, C, D)> {
+    let msg = "Not a correct `tuple4`: couldn't import from json.";
+    match j {
+        Json::Assoc(l) if l.len() == 4 => catch_nf(
+            (|| {
+                let d = f4(assoc_nf(l, "fourth")?)?;
+                let c = f3(assoc_nf(l, "third")?)?;
+                let b = f2(assoc_nf(l, "second")?)?;
+                let a = f1(assoc_nf(l, "first")?)?;
+                Ok((a, b, c, d))
+            })(),
+            msg,
+            j,
+        ),
+        x => Err(type_error(msg, x)),
+    }
+}
+
+/// `JsonUtil.to_int ~error_msg`.
+pub fn to_int_msg(j: &Json, msg: &str) -> JResult<i64> {
+    match j {
+        Json::Int(i) => Ok(*i),
+        x => Err(type_error(msg, x)),
+    }
+}
+
+/// `JsonUtil.to_bool ~error_msg` (the strings "true"/"false").
+pub fn to_bool_msg(j: &Json, msg: &str) -> JResult<bool> {
+    match j {
+        Json::String(s) if s == "true" => Ok(true),
+        Json::String(s) if s == "false" => Ok(false),
+        x => Err(type_error(msg, x)),
+    }
+}
+
 /// `JsonUtil.of_map` over a `BTreeMap` (= `SetMap.Map.to_json`: ascending
 /// keys, `{"key":..,"value":..}` objects).
 pub fn of_map<K, V>(m: &BTreeMap<K, V>, fk: impl Fn(&K) -> Json, fv: impl Fn(&V) -> Json) -> Json {

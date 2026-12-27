@@ -219,7 +219,7 @@ pub type ParserEnv = kappa_grammar::engine::Env<kappa_grammar::parser4::V>;
 /// of the exception caught (`(compile, msg :: err)`).
 enum One {
     #[allow(clippy::vec_box)]
-    Ok(i64, Vec<Box<ParsingInstruction>>, Vec<(Vec<u8>, kappa_ds::loc::Loc)>),
+    Ok(Vec<Box<ParsingInstruction>>, Vec<(Vec<u8>, kappa_ds::loc::Loc)>),
     Caught(Vec<u8>, kappa_ds::loc::Loc),
 }
 
@@ -243,14 +243,14 @@ fn parse_one(env: &mut ParserEnv, id: &str, content: &str) -> One {
     };
     loop {
         match yyparse_env(&mut p, MODEL, &mut lb, None, env) {
-            Ok(V::Model(n, instrs)) => return One::Ok(n, instrs, errs),
+            Ok(V::Model(instrs)) => return One::Ok(instrs, errs),
             Ok(_) => return failure("BUG model value"),
             Err(ParseFailure::Action(Raised::Syntax(m, l)) | ParseFailure::Lex(LexError::Syntax(m, l))) => {
                 errs.push((m, l));
                 if lb.at_eof() {
                     errs_at_eof += 1;
                     if errs_at_eof > 1 {
-                        return One::Ok(0, Vec::new(), errs);
+                        return One::Ok(Vec::new(), errs);
                     }
                 }
                 match kappa_grammar::lexer4::recovery(&mut lb) {
@@ -259,7 +259,7 @@ fn parse_one(env: &mut ParserEnv, id: &str, content: &str) -> One {
                     Err(LexError::Syntax(m, l)) => return One::Caught(m, l),
                 }
             }
-            Err(ParseFailure::Action(Raised::Internal(m, l))) => return One::Caught(m, l),
+            Err(ParseFailure::Action(Raised::Internal(m, l) | Raised::Malformed(m, l))) => return One::Caught(m, l),
             Err(ParseFailure::Action(Raised::Bug(m))) => return failure(&m),
             Err(ParseFailure::ParseError) => {
                 return One::Caught(b"Stdlib.Parsing.Parse_error".to_vec(), kappa_ds::loc::Loc::dummy())
@@ -299,10 +299,12 @@ impl Catalog {
             // `compile` is only touched once the parse succeeded: a caught
             // exception returns it as it is (OCaml keeps the same value)
             match parse_one(env, x, content) {
-                One::Ok(n, instrs, mut e) => {
+                One::Ok(instrs, mut e) => {
                     e.append(err);
                     *err = e;
-                    kappa_grammar::cst::append_to_ast_compil(n, instrs, compile)
+                    // the working sets of the agents (Current/Patched files)
+                    // are not ported yet (17f): no rule is in a working set
+                    kappa_grammar::cst::append_to_ast_compil(instrs, false, &[], compile)
                 }
                 One::Caught(m, l) => {
                     err.insert(0, (m, l));

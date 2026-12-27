@@ -100,6 +100,7 @@ pub fn parse_failure(o: ParseOutcome) -> Failure {
     match o {
         ParseOutcome::Errors(l) => Failure::Syntax(l),
         ParseOutcome::InternalError(m, l) => Failure::Kappa(KappaError::InternalError(m, l)),
+        ParseOutcome::MalformedDecl(m, l) => Failure::Kappa(KappaError::MalformedDecl(m, l)),
         ParseOutcome::Escaped(s) if s.starts_with("Sys_error") => Failure::Exn(s),
         ParseOutcome::Escaped(s) if s == "Parse_error" => Failure::Exn("Stdlib.Parsing.Parse_error".into()),
         ParseOutcome::Escaped(s) => Failure::Kappa(KappaError::Failure(s)),

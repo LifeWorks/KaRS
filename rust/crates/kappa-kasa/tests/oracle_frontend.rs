@@ -121,7 +121,7 @@ fn dump_ckappa(p: &Parameters, mut error: Errors, compil: &CkCompil) -> Errors {
         loggers::print_string(&log, s);
         loggers::print_newline(&log);
     };
-    for (label, _guard, (rule, _)) in &compil.rules {
+    for (_, label, _guard, (rule, _)) in &compil.rules {
         line(&format!(
             "rule {} prefix={} delta={} {} bidir={}",
             label.as_ref().map(|(l, _)| l.as_str()).unwrap_or("_"),
@@ -159,7 +159,7 @@ fn dump_ckappa(p: &Parameters, mut error: Errors, compil: &CkCompil) -> Errors {
         error = print_ckappa::print_alg(p, error, alg);
         loggers::print_newline(&log);
     }
-    for (_guard, (alg, _), init) in &compil.init {
+    for (_, (_guard, (alg, _), init)) in &compil.init {
         loggers::print_string(&log, "init: ");
         error = print_ckappa::print_alg(p, error, alg);
         loggers::print_string(&log, " ");

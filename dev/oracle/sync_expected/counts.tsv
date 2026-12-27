@@ -1,6 +1,3 @@
 # Harnesses checked by count (unstable case names): HARNESS<TAB>MAX<TAB>CLASS
-agent_astfuzz	3953	grammar
-agent_malformed	24	agents
 agent_switchman	39	agents
-fuzz_regressions	20	compiler-checks
 switchman_rec	39	agents

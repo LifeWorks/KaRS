@@ -186,7 +186,7 @@ pub fn divide_rule_rate_by(cache: &mut Cache, env: &Model, rule_rate_convention:
         RateConvention::NoCorrection => 1,
         RateConvention::Biochemist | RateConvention::DivideByNbrOfAutosInLhs => {
             let i = rule.syntactic_rule.checked_sub(1).ok_or_else(KappaError::index_out_of_bounds)?;
-            let lkappa_rule = &env.ast_rules.get(i).ok_or_else(KappaError::index_out_of_bounds)?.2 .0;
+            let lkappa_rule = &env.ast_rules.get(i).ok_or_else(KappaError::index_out_of_bounds)?.3 .0;
             lkappa_auto::nauto(rule_rate_convention, &mut cache.rule_cache, lkappa_rule)?
         }
     };

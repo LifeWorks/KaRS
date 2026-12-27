@@ -548,7 +548,7 @@ fn n_cc(cache: &mut Cache, compil: &Compil, rule: &ElementaryRule) -> KResult<i6
 /// `Model.get_ast_rule env i`
 fn ast_rule(compil: &Compil, i: usize) -> KResult<&kappa_terms::lkappa::Rule> {
     let i = i.checked_sub(1).ok_or_else(KappaError::index_out_of_bounds)?;
-    Ok(&compil.environment.ast_rules.get(i).ok_or_else(KappaError::index_out_of_bounds)?.2 .0)
+    Ok(&compil.environment.ast_rules.get(i).ok_or_else(KappaError::index_out_of_bounds)?.3 .0)
 }
 
 /// `valid_modes cache compil rule`

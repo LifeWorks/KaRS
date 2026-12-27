@@ -20,7 +20,8 @@ use kappa_sitegraph::signature::Signatures;
 use std::rc::Rc;
 
 /// `Model.rule_with_label_and_guard`.
-pub type RuleWithLabelAndGuard = (Option<Annoted<String>>, Option<Guard<String>>, Annoted<Rule>);
+/// `Model.rule_with_label_and_guard`: working-set index, label, guard, rule.
+pub type RuleWithLabelAndGuard = (Option<i64>, Option<Annoted<String>>, Option<Guard<String>>, Annoted<Rule>);
 
 /// `Model.t`.
 #[derive(Debug, Clone)]
@@ -152,7 +153,7 @@ impl Model {
                 Json::List(
                     self.ast_rules
                         .iter()
-                        .map(|(n, guard, (r, _))| {
+                        .map(|(_, n, guard, (r, _))| {
                             Json::List(vec![
                                 match n {
                                     None => Json::Null,
@@ -241,11 +242,11 @@ impl Model {
                         Json::List(p) => match p.as_slice() {
                             [Json::Null, r] => {
                                 let (guard, rule) = lkappa::rule_of_json(names, r)?;
-                                Ok((None, guard, (rule, Loc::dummy())))
+                                Ok((None, None, guard, (rule, Loc::dummy())))
                             }
                             [Json::String(n), r] => {
                                 let (guard, rule) = lkappa::rule_of_json(names, r)?;
-                                Ok((Some((n.clone(), Loc::dummy())), guard, (rule, Loc::dummy())))
+                                Ok((None, Some((n.clone(), Loc::dummy())), guard, (rule, Loc::dummy())))
                             }
                             _ => Err(nf()),
                         },
@@ -371,11 +372,11 @@ pub fn print_ast_rule(f: &mut Formatter, no_counters: bool, env: Option<&Model>,
         return Ok(());
     }
     match kappa_ds::error::get(&env.ast_rules, i - 1)? {
-        (Some((na, _)), _, _) => {
+        (_, Some((na, _)), _, _) => {
             f.print_string(na);
             Ok(())
         }
-        (None, guard, (r, _)) => {
+        (_, None, guard, (r, _)) => {
             let pt = |f: &mut Formatter, t: &usize| print_token(f, Some(env), *t);
             let pv = |f: &mut Formatter, t: &usize| print_alg(f, Some(env), *t);
             lkappa::print_rule(f, no_counters, false, env.signatures(), env.counters_info(), &pt, &pv, guard, r)
@@ -470,7 +471,7 @@ pub fn print_kappa(
         None => {
             let pt = |f: &mut Formatter, t: &usize| print_token(f, Some(env), *t);
             let pv = |f: &mut Formatter, t: &usize| print_alg(f, Some(env), *t);
-            pp_array(f, &env.ast_rules, &space, Some(&space), &mut |f, _, (na, guard, (e, _))| {
+            pp_array(f, &env.ast_rules, &space, Some(&space), &mut |f, _, (_, na, guard, (e, _))| {
                 if let Some((na, _)) = na {
                     f.print_string(format!("'{na}' "));
                 }

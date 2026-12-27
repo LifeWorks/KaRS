@@ -10,7 +10,8 @@
   kappa-library.mixtures
   kappa-library.terms
   kappa-library.runtime
-  kappa_grammar)
+  kappa_grammar
+  unix)
  (flags
   (:standard
    -w

@@ -346,7 +346,7 @@ fn compile_matches_ocaml_on_test_invocations() {
             }
         }
         eprintln!("{n} invocations; {:?}", c.stats);
-        assert!(n >= 111);
+        assert!(n >= 110); // 110 in upstream 9eab3046a (111 before)
     });
 }
 

@@ -799,10 +799,10 @@ fn scan_nothing(_parameters: &Parameters, remanent: Remanent, _mixture: &Mixture
 pub fn scan_initial_states(
     parameters: &Parameters,
     remanent: Remanent,
-    init: &[kappa_grammar::ast::InitStatement<Mixture, Mixture, String>],
+    init: &[kappa_grammar::ast::InitDef<Mixture, Mixture, String>],
 ) -> Remanent {
     let mut remanent = remanent;
-    for (guard, _alg, init_t) in init {
+    for (_, (guard, _alg, init_t)) in init {
         remanent = scan_guard(parameters, remanent, guard.as_ref());
         // scan_alg: nothing
         match init_t {
@@ -873,7 +873,7 @@ fn scan_rules(
         loggers::print_newline(get_logger(parameters));
     }
     let mut remanent = a;
-    for (_, guard, (rule, _)) in b {
+    for (_, _, guard, (rule, _)) in b {
         let rem = scan_mixt(parameters, remanent, &rule.lhs);
         let rem = scan_mixture(parameters, rem, &rule.rhs);
         remanent = scan_guard(parameters, rem, guard.as_ref());

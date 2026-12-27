@@ -67,8 +67,29 @@ let compile_env v4 files =
             let out, err = Klexer4.model lexbuf in
             (match err with e :: _ -> raise (ExceptionDefn.Syntax_Error e) | [] -> ());
             Cst.append_to_ast_compil out compil
-          ) else
-            KappaParser.start_rule KappaLexer.token lexbuf compil
+          ) else (
+            (* KappaLexer.compile: working-set indices, rules and initial
+               states after those of the previous files; the parser's
+               "adding init" kept off stdout (17c) *)
+            flush stdout;
+            let saved = Unix.dup Unix.stdout in
+            let null = Unix.openfile "/dev/null" [ Unix.O_WRONLY ] 0 in
+            Unix.dup2 null Unix.stdout;
+            Unix.close null;
+            Fun.protect
+              ~finally:(fun () ->
+                flush stdout;
+                Unix.dup2 saved Unix.stdout;
+                Unix.close saved)
+              (fun () ->
+                let out =
+                  KappaParser.start_rule KappaLexer.token lexbuf { compil with Ast.rules = []; Ast.init = [] }
+                in
+                let out, _, _ =
+                  Cst.compute_ws_values ~all_rules_in_ws:false ~rules_in_ws:[] out.Ast.rules out.Ast.init
+                    { out with Ast.rules = compil.Ast.rules; Ast.init = compil.Ast.init }
+                in
+                out))
         in
         close_in ic;
         out)

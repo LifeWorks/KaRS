@@ -327,9 +327,9 @@ fn cflows_of_label(
     (label, pos): &Annoted<String>,
     rev_effects: &mut Vec<Modification>,
 ) -> KResult<PreEnv> {
-    let found_rule = refs.rules.iter().find(|(l, _, _)| matches!(l, Some((l, _)) if l == label));
+    let found_rule = refs.rules.iter().find(|(_, l, _, _)| matches!(l, Some((l, _)) if l == label));
     let mix = match found_rule {
-        Some((_, _, (rule, _))) => lkappa::to_maintained(&rule.r_mix),
+        Some((_, _, _, (rule, _))) => lkappa::to_maintained(&rule.r_mix),
         None => match refs.algs.iter().find(|((l, _), _)| l == label) {
             Some((_, (AlgExpr::KappaInstance(mix), _))) => mix.clone(),
             _ => {
@@ -514,12 +514,12 @@ pub fn compile_inits(
     rescale: Option<f64>,
     cm: &ContactMap,
     env: &Model,
-    inits: &[crate::ast::InitStatement<RuleMixture, kappa_terms::raw_mixture::RawMixture, usize>],
+    inits: &[crate::ast::InitDef<RuleMixture, kappa_terms::raw_mixture::RawMixture, usize>],
 ) -> KResult<Vec<Init>> {
     let mut preenv = PreEnv::empty(env.domain.sig_decl.clone(), env.domain.counters_info.clone());
     let get_alg = |i: usize| env.get_alg(i);
     let mut out = Vec::with_capacity(inits.len());
-    for (_guard, alg, init_t) in inits.iter().rev() {
+    for (_, (_guard, alg, init_t)) in inits.iter().rev() {
         if has_mix_vd(&get_alg, &alg.0)? {
             return Err(KappaError::malformed("Initial quantities cannot depend on a number of occurence", &alg.1));
         }
@@ -596,7 +596,7 @@ pub fn compile(
     sharing: SharingLevel,
     debug_mode: bool,
     compile_mode_on: bool,
-    overwrite_init: Option<&[crate::ast::InitStatement<RuleMixture, kappa_terms::raw_mixture::RawMixture, usize>]>,
+    overwrite_init: Option<&[crate::ast::InitDef<RuleMixture, kappa_terms::raw_mixture::RawMixture, usize>]>,
     overwrite_t0: Option<f64>,
     rescale_init: Option<f64>,
     sigs: Rc<Signatures>,
@@ -629,7 +629,7 @@ fn compile_inner(
     log: &mut Log,
     sharing: SharingLevel,
     debug_mode: bool,
-    overwrite_init: Option<&[crate::ast::InitStatement<RuleMixture, kappa_terms::raw_mixture::RawMixture, usize>]>,
+    overwrite_init: Option<&[crate::ast::InitDef<RuleMixture, kappa_terms::raw_mixture::RawMixture, usize>]>,
     overwrite_t0: Option<f64>,
     rescale_init: Option<f64>,
     sigs: Rc<Signatures>,
@@ -656,7 +656,7 @@ fn compile_inner(
     log("\t -rules");
     let mut origin = Some(RevDep::Rule(0));
     let mut compiled_rules = Vec::new();
-    for (syntax_ref, (_, _guard, (rule, _))) in result.rules.iter().enumerate() {
+    for (syntax_ref, (_, _, _guard, (rule, _))) in result.rules.iter().enumerate() {
         let dmach = origin.map(|o| (o, &mut deps));
         let (env2, origin2, cr) = rules_of_ast(dm, warning, dmach, cm, preenv, syntax_ref + 1, rule)?;
         preenv = env2;

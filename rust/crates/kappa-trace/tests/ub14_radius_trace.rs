@@ -28,7 +28,7 @@ fn radius_trace_is_readable() {
     let (env, steps) =
         fold_trace_file::<usize, TraceError>(f, |_, n, _| Ok(n + 1), |_| Ok(0)).unwrap_or_else(|e| panic!("{}", e.to_ocaml()));
     assert!(steps > 0);
-    let (label, _, (rule, _)) = &env.ast_rules[0];
+    let (_, label, _, (rule, _)) = &env.ast_rules[0];
     assert_eq!(label.as_ref().map(|l| l.0.as_str()), Some("b"));
     let (_, radius) = rule.r_un_rate.as_ref().expect("unary rate");
     let (_, loc) = radius.as_ref().expect("radius");

@@ -7,13 +7,19 @@
 //! minimum was the first `=` value seen; it is now the smallest. Elsewhere
 //! the values below the minimum are located errors. The OCaml side of the
 //! fix is dev/oracle/known_diffs/UB-11.patch.
+//!
+//! Since upstream 9eab3046a (17c) the syntax-4 parser rejects every counter
+//! value of a `%init` and of a rule's right-hand side ("Counter should not
+//! be tested in the rhs of a rule.", UB-157): these models only reach the
+//! compiler as ASTs that nobody checks (the agents' JSON), so the tests
+//! parse them with `parse_files_unchecked`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test helpers
 
 use kappa_ds::error::KappaError;
 use kappa_grammar::ast::InitT;
-use kappa_grammar::driver::Syntax;
-use kappa_grammar::pipeline::{compile, Options, Stages};
+use kappa_grammar::driver::{parse_files_unchecked, Syntax};
+use kappa_grammar::pipeline::{compile, compile_ast, Options, Stages};
 
 fn write(name: &str, src: &str) -> String {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -25,8 +31,23 @@ fn write(name: &str, src: &str) -> String {
     p.to_string_lossy().to_string()
 }
 
+/// the compile path on the unchecked AST of `files`
+fn compile_unchecked(files: &[String]) -> Stages {
+    let ast = parse_files_unchecked(Syntax::V4, files).unwrap_or_else(|o| panic!("does not parse: {o:?}"));
+    compile_ast(ast, &Options::new(Syntax::V4))
+}
+
 fn run(src: &str) -> Stages {
-    compile(&[write("t.ka", src)], &Options::new(Syntax::V4))
+    compile_unchecked(&[write("t.ka", src)])
+}
+
+#[test]
+fn ub157_counter_values_are_rejected_by_the_parser() {
+    let st = compile(&[write("t.ka", "%init: 1 A(c{=4})\n")], &Options::new(Syntax::V4));
+    let (m, from, to) = malformed(&st);
+    assert_eq!(m, "Counter should not be tested in the rhs of a rule.");
+    // the whole %init mixture
+    assert_eq!((from, to), ((1, 9), (1, 17)));
 }
 
 /// The number of agents of each `%init` mixture (the counter agents
@@ -39,7 +60,7 @@ fn init_sizes(st: &Stages) -> Vec<usize> {
     d.result
         .init
         .iter()
-        .map(|(_, _, i)| match i {
+        .map(|(_, (_, _, i))| match i {
             InitT::InitMix(m) => m.0.len(),
             InitT::InitTok(_) => 0,
         })
@@ -96,10 +117,7 @@ fn ub11_corpus_snapshots_compile() {
         "counters_signature_with_contact_map",
     ] {
         let f = root.join(format!("ub11_{d}.ka.txt"));
-        let st = compile(
-            &[f.to_string_lossy().to_string()],
-            &Options::new(Syntax::V4),
-        );
+        let st = compile_unchecked(&[f.to_string_lossy().to_string()]);
         assert!(st.error.is_none(), "{d}: {:?}", st.error);
         assert!(st.model_batch.is_some(), "{d}");
     }

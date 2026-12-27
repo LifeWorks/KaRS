@@ -21,14 +21,19 @@ HERE=$(cd "$(dirname "$0")" && pwd); R=$(cd "$HERE/../../.." && pwd)
 mkdir -p "$SYNC_V"; read -r -a H <<< "${SYNC_HOSTS:-}"
 Q=$R/dev/hpc/qrun.sh
 h() { [ -n "${H[$1]:-}" ] && echo "-H ${H[$1]}"; }
+# qrun.sh does not pass the environment to the job: the settings go on the
+# command line (17c, uncommitted)
+E=(env "SYNC_V=$SYNC_V" "KNOWN_DIFFS_PATCHED_BIN=$KNOWN_DIFFS_PATCHED_BIN")
+[ -n "${CARGO_TARGET_DIR:-}" ] && E+=("CARGO_TARGET_DIR=$CARGO_TARGET_DIR")
+[ -n "${KAPPY_PYTHON:-}" ] && E+=("KAPPY_PYTHON=$KAPPY_PYTHON")
 cd "$R"
 # shellcheck disable=SC2046
-$Q -n 8 -m 32gb -t 00:58:00 -N sync-build $(h 0) -b -- "$HERE/gate/build.sh" || { echo "part A failed"; exit 2; }
+$Q -n 8 -m 32gb -t 00:58:00 -N sync-build $(h 0) -b -- "${E[@]}" "$HERE/gate/build.sh" || { echo "part A failed"; exit 2; }
 ids=()
 for p in "testsA 48 128gb 1" "testsB 16 64gb 2" "rest1 48 128gb 3" "rest2 48 128gb 4" "rest3 48 128gb 5"; do
   set -- $p
   # shellcheck disable=SC2046
-  ids+=("$($Q -n "$2" -m "$3" -t 00:58:00 -N "sync-$1" $(h "$4") -- "$HERE/gate/$1.sh" | awk '{print $1}')")
+  ids+=("$($Q -n "$2" -m "$3" -t 00:58:00 -N "sync-$1" $(h "$4") -- "${E[@]}" "$HERE/gate/$1.sh" | awk '{print $1}')")
 done
 echo "jobs: ${ids[*]}"
 while :; do
