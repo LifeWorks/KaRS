@@ -2064,7 +2064,7 @@ rename, close), the workspace and preferences saved in the platform's
 config dir and reopened at start, a layered layout for contact and
 influence maps beyond 15 nodes, the influence map's filter, the flux map
 as the old UI's chord diagram; kittest scenarios for each; GUI.md §11.
-**Step 15e-egui done (15e-egui, uncommitted)**: the browser build. The
+**Step 15e-egui done (15e-egui, 2508b2533)**: the browser build. The
 same app compiled to `wasm32-unknown-unknown` in eframe's web runner
 (WebGPU, WebGL 2 fallback), each project's engine (KaSim, KaSa, KaStor
 through `kappa-gui-core`) in a Web Worker behind the same

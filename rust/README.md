@@ -232,7 +232,7 @@ Status (13, a2cbf9958).
   `cargo clippy --workspace --all-targets -- -D warnings` and
   `cargo test --release --workspace` with `KAPPA_ORACLE=none` (and, on
   Linux x86_64, clippy of the GUI's engine crates for
-  `wasm32-unknown-unknown`; (15e-egui, uncommitted)), on Linux
+  `wasm32-unknown-unknown`; (15e-egui, 2508b2533)), on Linux
   x86_64 (`ubuntu-latest`), Linux aarch64 (`ubuntu-24.04-arm`), macOS
   arm64 (`macos-15`; `macos-latest` jobs were not picked up for lack of runner capacity in December 2026) and Windows x86_64 (`windows-latest`). The tests
   are built optimised but without the release profile's fat LTO
@@ -560,7 +560,7 @@ same requests as JSON (`POST /api`). Tests run the app headless
 the build commands: [`docs/rust-rewrite/GUI.md`](../docs/rust-rewrite/GUI.md).
 CI: `.github/workflows/gui.yml` (Linux, macOS, Windows).
 
-The same app also runs in a browser (15e-egui, uncommitted):
+The same app also runs in a browser (15e-egui, 2508b2533):
 `rust/gui/web/build.sh` compiles it to `wasm32-unknown-unknown` (eframe's
 web runner, WebGPU or WebGL) with the engine in Web Workers, into a
 static site (`web/dist`; GUI.md §7). For it, the engine crates

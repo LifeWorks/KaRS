@@ -21,7 +21,7 @@ preferences; the §8 gaps of 15c (layered layout of big contact and
 influence maps, the influence map's filter, the flux map as a chord
 diagram) (§6, §11).
 
-Step **15e-egui (15e-egui, uncommitted)**: the browser build. The same
+Step **15e-egui (15e-egui, 2508b2533)**: the browser build. The same
 app compiled to `wasm32-unknown-unknown` runs in eframe's web runner
 (wgpu: WebGPU, WebGL 2 where there is none), and the engine (KaSim,
 KaSa, KaStor through `kappa-gui-core`) runs in the browser too, one Web
@@ -59,7 +59,7 @@ engine crates on wasm32) and 375673 (15a-egui):
 | headless UI tests | `egui_kittest` runs the app without a window or GPU (accessibility tree only) |
 | image snapshots | wgpu on Mesa's lavapipe (`/usr/share/vulkan/icd.d/lvp_icd.x86_64.json`, Mesa 26.1.1) renders on every node: `egui_kittest` snapshots work (375683) |
 | the real binary | `xvfb-run` is installed: `kappa-gui abc.ka` opens its window on Xvfb (wgpu through X11), loads and compiles the model, and runs until killed (375683, 375686; screenshot taken with ImageMagick `import`) |
-| the engine crates on wasm32 | 15a: every crate depended on `ocaml-compat`, whose `src/sys.rs` did not compile for wasm32 (libc `time`, `tm`, `strerror`), and `mimalloc`'s C build failed for wasm32; fixed in 15e-egui (15e-egui, uncommitted) (§4): `cargo clippy --target wasm32-unknown-unknown --lib` of the 14 engine crates the GUI uses is clean |
+| the engine crates on wasm32 | 15a: every crate depended on `ocaml-compat`, whose `src/sys.rs` did not compile for wasm32 (libc `time`, `tm`, `strerror`), and `mimalloc`'s C build failed for wasm32; fixed in 15e-egui (15e-egui, 2508b2533) (§4): `cargo clippy --target wasm32-unknown-unknown --lib` of the 14 engine crates the GUI uses is clean |
 | headless Chromium (15e) | Playwright 1.66.1's Chromium (runs/11/p15/pw-browsers) in the 15a apptainer image (the hosts lack Chromium's libraries); no WebGPU adapter there, so eframe falls back to WebGL 2 (SwiftShader) |
 
 ## 3. Crate layout and the engine
@@ -209,7 +209,7 @@ choice, colours, SVG export), `main.rs` (`kappa-gui [MODEL.ka]`).
 Accessibility: every input widget has a name (kittest checks it whenever
 the UI settles), so screen readers and the tests find them by label.
 
-**Browser build (15e-egui, uncommitted)**: `kappa-gui-app` compiles to
+**Browser build (15e-egui, 2508b2533)**: `kappa-gui-app` compiles to
 `wasm32-unknown-unknown`; `kappa-gui-web` (a cdylib) starts it with
 eframe's `WebRunner` on the page's canvas (`index.html`), with the wgpu
 renderer of the desktop app (WebGPU; WebGL 2 where the browser has no
@@ -327,7 +327,7 @@ Playwright tests (`tests/playwright/procedure.spec.ts`).
 | layered layout of big contact/influence maps | (Cytoscape/d3 in the old UI) | 15d | done (15d-egui, 999c13108): beyond 15 nodes, a deterministic layered layout (cycle breaking, longest-path layers, barycentre sweeps) |
 | influence map filter | subtab_influences | 15d | done (15d-egui, 999c13108): Rules, Variables, Activations, Inhibitions shown (the map drawn and its SVG; the DOT export stays KaSa's whole map) |
 | flux map as a chord diagram | flux.js | 15d | done (15d-egui, 999c13108): the old d3 chord (rules checked, all but the first; self influence; correction none/hits/time; Toggle rules); the table stays (Table) |
-| in-browser engine (wasm) | web workers | 15e | done (15e-egui, uncommitted): the app in eframe's web runner (WebGPU/WebGL), each project's engine (KaSim, KaSa, KaStor) in a Web Worker; downloads, file chooser, fetch, `?model=URL`, workspace in `localStorage` (§4, §12) |
+| in-browser engine (wasm) | web workers | 15e | done (15e-egui, 2508b2533): the app in eframe's web runner (WebGPU/WebGL), each project's engine (KaSim, KaSa, KaStor) in a Web Worker; downloads, file chooser, fetch, `?model=URL`, workspace in `localStorage` (§4, §12) |
 | remote engines (KaMoHa/switchman protocol) | runtime_processes | 15f | |
 | desktop packaging (deb/AppImage/dmg/msi), CI release | Electron | 15f | |
 
@@ -434,7 +434,7 @@ Playwright tests (`tests/playwright/procedure.spec.ts`).
   the UI) and `stories_15d.png`; the `*_15c.png` images are no longer
   used and were removed.
 
-- **15e-egui (15e-egui, uncommitted)**: `core/tests/wasm.rs` runs the
+- **15e-egui (15e-egui, 2508b2533)**: `core/tests/wasm.rs` runs the
   engine compiled to wasm32 under Node.js (`wasm-bindgen-test-runner`):
   the plot of abc.ka for seed 1 (101 lines) is the KaSim CLI's
   (`refs/web/abc_seed1_cli.csv`) and seed 42's is not; KaStor's weak
@@ -505,7 +505,7 @@ from the old `procedure.spec.ts`.
 - **15d, stories and workspace**: done in 15d-egui (15d-egui, 999c13108) (§11).
   Left: the "non weakly reversible" KaSa preference of the old UI
   (not an option of the ported KaSa agent requests).
-- **15e, engine in the browser**: done (15e-egui, uncommitted) (§4, §12).
+- **15e, engine in the browser**: done (15e-egui, 2508b2533) (§4, §12).
   Left: the browser's own limits (no CPU time: slices are wall-clock;
   memory and nested-call limits of the browser's wasm engine); KaSa's
   OCaml exceptions reset the worker instead of answering an error.
@@ -590,7 +590,7 @@ in the job's directory, so no workspace file in the user's config).
 
 ## 12. Results of 15e-egui
 
-(15e-egui, uncommitted) PBS jobs on n023: 375764–375768 (the engine
+(15e-egui, 2508b2533) PBS jobs on n023: 375764–375768 (the engine
 crates on wasm32: clippy errors fixed one crate at a time), 375769–375770
 (`wasm-bindgen-cli` 0.2.131 installed in `runs/11/p15e/tools`, the GUI
 on wasm32, the first site, `refs/web/` written), 375772–375775 (the
