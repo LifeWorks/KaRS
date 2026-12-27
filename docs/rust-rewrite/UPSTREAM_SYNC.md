@@ -320,4 +320,143 @@ step (17b), merged into `main` once the full gate is green and `b8-v1` is
 recorded. When later upstream versions arrive, the same branch can be
 reused (merge, rebase the patches, port).
 
+## Phase 17b oracle and tooling (17b, uncommitted)
+
+Done in the worktree of the `sync-upstream` branch (from `rust-rewrite`
+`233064bf2`). Nothing is committed yet: the staged index is the pure merge,
+and the 17b edits below are unstaged, so they can be committed in two
+steps (merge first, tooling second).
+
+**Merge.** `git merge --no-commit --no-ff upstream/master` (`9eab3046a`)
+merged cleanly, with no conflicts. The only file changed on both sides
+since `7f8fd869c` is `kappy/kappa_std.py`. Git combined the rewrite's
+binary lookup (`candidate_bin_dirs`, `find_agent_bin`) with upstream's
+new methods (`project_parse(force)`, `file_set_current_chapter`,
+`update_file`, `analyses_conditionally_dead_rules`, working-set and
+enable/disable rule calls). The merged index has 779 files changed,
++87248/−92002. Against `upstream/master`, only the rewrite's own files
+differ: `rust/`, `dev/oracle/`, `docs/rust-rewrite/`, the Rust/GUI/kappy
+workflows, the kappy packaging, the README, `.ocamlformat-ignore`, and the
+lockstep instrumentation in `core/` (`lockstep.ml`, `random_tree.ml`,
+`generic_rule_interpreter.ml`, `rule_interpreter.mli`,
+`state_interpreter.ml`, `edges.ml`), which upstream did not touch.
+Upstream's `ci.yml` (OCaml 4.14.2 only, nightly deploy steps) is taken
+as is.
+
+**The 19 `dev/oracle` executables build** (PBS 376074: `dune build
+@install` and `@dev/oracle/all @dev/oracle/kade/all`, exit 0). API fixes:
+
+- `kappa_oracle`: `compil_rule` is now a 4-tuple and `init` is
+  `(int option * init_statement)`. The JSON output keeps its old format.
+- `oracle_kasa_ast` and `oracle_kasa_f2`:
+  `Cli_init.get_ast_from_list_of_files` now takes `~current_chapter`,
+  `~rules_in_ws` and `~removed_rules` (all `[]`). `agent_position` is now
+  `(Loc.t * ast_origin option) list`.
+- `oracle_kasa_influence`: the three labels come from the
+  `Remanent_parameters` getters.
+- `oracle_kasa_f1` and `oracle_kasa_frontend`: the field is renamed
+  `from_a_bidirectional_rule`, plus the new rule and init tuples.
+- `oracle_kasa_json`: `Export_to_json.get_constraint_list`.
+- `oracle_kasa_reachability`: the old copy of KaSa's main is replaced. It
+  now runs the new `KaSaUtil.KaSaUtil (Export_to_KaSa)` functor (Get_option,
+  init, symmetries, `print_analysis_result`, which returns the state),
+  then calls `dump_oracle`. The functor is applied to a local, unsealed
+  copy of `Export_to_KaSa`'s structure, because `export_to_KaSa.mli` makes
+  the state abstract.
+
+**Patch rebase.** The 9 patches that 17a found failing now apply, and the
+full patched oracle builds on the merged tree (`build_patched.sh`,
+PBS 376075, 95 patches, exit 0). `known_diffs.py validate` and `selftest`
+pass. Every edit keeps the patch line-neutral where `__POS__` follows,
+except UB-144 (`kfiles.ml` has no `__POS__`).
+
+| UB | Result |
+|---|---|
+| UB-41 | Upstream fixed the `blit`/`sub` bounds. Only the `size < 0` guard and the `Array.sub` of length `size + 1` remain, plus the UB-42..45 hunks. |
+| UB-46 | `Set.minus` hunk moved to the new line 349 of `dynamic_contact_map_domain.ml`. |
+| UB-105 | The 4 `filter_influence_high` hunks were re-applied with the new indentation (34/34 hunks, the quark part 23/23). |
+| UB-115 | The `site_covering_classes` part is fixed upstream. The `aux error tl potential_supersets` fix and the dump through `Loggers` remain. |
+| UB-120 | Hunk moved to line 1309 (`site_type'_y`). |
+| UB-128 | Only the `KaSaUtil.ml` state threading of the backdoor remains. The `agents_domain` hunk (UB-126) and the `parallel_bonds_domain` hunk (UB-131) are fixed upstream and were dropped. The old second `parallel_bonds` hunk would now be wrong, and the oracle hunk is gone. |
+| UB-133 | Fixed upstream by `38ade7404` (`smash_map` no longer logs the stale error). The patch is deleted and `oracle_patch` is removed from `UB-133.json`. **Correction to 17a**, which had listed it as not fixed. |
+| UB-144 | `check_slot` put with `catalog.ast := Empty`. |
+| UB-154 | Ported to the new parallel-bonds domain: the values are now mvbdus over the first variable, so the fix goes through `add_first_variable_to_mvbdu`. The UB-130 hunk stays (still not fixed upstream). |
+
+The fuzz-applied patches (UB-3, UB-121, UB-129, UB-134) were read and
+are correct. The registry entries and UPSTREAM_BUGS.md carry a
+"(17b, uncommitted)" status for UB-41, 115, 126, 128, 130, 131, 133 and
+154.
+
+### Expected differences (17b)
+
+The Rust port stays at the base version until 17c–17f, so every gate run
+against the new oracle shows differences. `dev/oracle/sync_expected/`
+lists them:
+
+- `HARNESS.tsv` has one `CASE<TAB>CLASS` line per expected difference.
+- `counts.tsv` is for harnesses whose case names change between runs
+  (fuzz and recorded sessions). Each line is `HARNESS<TAB>MAX<TAB>CLASS`.
+- `check.py OUT` reads a gate run's output directory and prints, per
+  harness, "expected diff / unexpected diff / now same". It exits 1 on
+  any unexpected difference.
+  - `--record` writes the lists from a run, using the heuristics in
+    `classify.py`.
+  - `--prune` drops the cases that now agree.
+- Each port step must keep "unexpected diff 0" and prune the cases it
+  fixes. 17g is done when the lists are empty.
+- `gates.sh` runs the whole gate on PBS: part A builds, then the scripts
+  in `gate/` run (B1 cargo tests, B2 `oracle_influence`, C1 integration,
+  kasa cli, kade and upstream `.ref`, C2 kasa agent, lockstep against a
+  reference re-recorded with the new patched KaSim, kamoha and agents
+  cli, C3 the agent stack and switchman). It then runs `check.py`.
+  Settings: `SYNC_V`, `KNOWN_DIFFS_PATCHED_BIN`, `CARGO_TARGET_DIR`,
+  `KAPPY_PYTHON` and `SYNC_HOSTS`.
+
+Classes and the step expected to remove them:
+
+| Class | Step | Cases (17b run) |
+|---|---|---|
+| grammar (new AST/JSON, V4 sanity checks, working sets, lexer) | 17c | 5896 |
+| compiler-checks (counter tested in rhs, lhs/rhs site and agent mismatch, mod-component check) | 17c | 724 |
+| kasa-malformed-decl | 17c | 20 |
+| line-shifts (`__POS__` lines of moved upstream modules) | 17c–17d | 6 |
+| data-structures (`int_storage`, `graphs`) | 17c–17d | 8 |
+| kasa-output | 17d | 73 |
+| kasa-stage (sanity, reachability, frontend, influence oracles) | 17d | 4 |
+| kade-upstream-fix | 17d | 15 |
+| agents (kamoha `ProjectParse` force, switchman, kappy) | 17f | 4950 |
+| new-corpus | 17g | 1 |
+
+Most of the count is in the agents and grammar classes: 3467 kamoha
+cases, 1413 switchman cases, 1489 kasa-agent streams and 430 direct-agent
+streams. The Rust agents cannot read the new AST JSON. The 724
+compiler-checks cases are mostly kade (668 cases, where the new compiler
+rejects models that Rust still accepts).
+
+Gate run on the merged tree with the current Rust code (all on PBS):
+
+- build: 376076 (release, clippy 0 warnings, 127 test executables).
+- B1: 376080 (291 passed, 43 failed, all listed).
+- B2: 376081 (`oracle_influence` timed out, exit 124, listed as
+  kasa-stage).
+- C1: 376082 (integ 145/14, integ_all 228/49, kasa cli 84/56, kade
+  1936 SAME / 684 DIFF / 69 KNOWN, upstream `.ref` 277/0).
+- C2: 376087, with the lockstep compare rerun as 376091 (49 OK,
+  8 DIVERGED, all counters models).
+- C3: 376084.
+- The final `check.py` run (376118) reports **expected diff 11697,
+  unexpected diff 0**. `validate` and `selftest` pass.
+
+Findings for later steps:
+
+- The new OCaml V3 lexer raises `Invalid_argument` (index out of bounds)
+  in `oracle_lexer`. This is a candidate upstream bug for 17c triage.
+- The new OCaml KaSaAgent reports an uncaught `Exit` at `preprocess.ml`
+  line 1370 and a `SetMap` "already elt" on some INIT streams. Patched and
+  unpatched builds behave the same way (probe 376114), so this comes from
+  upstream, not from the patches.
+- The `compare_ocaml` KaStor mutant 38 segfaults in the old OCaml too
+  (probe 376090). The new upstream corpus only changed which trace gets
+  mutated.
+
 Last synced upstream commit: `7f8fd869c` (the rewrite's base).

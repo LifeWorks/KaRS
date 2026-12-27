@@ -1,20 +1,17 @@
 --- a/core/KaSa_rep/more_datastructures/int_storage.ml
 +++ b/core/KaSa_rep/more_datastructures/int_storage.ml
-@@ -144,10 +144,10 @@
-     let error, dimension = dimension parameters error array in
-     if dimension < size then (
+@@ -166,8 +166,8 @@ module Int_storage_imperatif :
        let error, array' = create parameters error size in
--      let _ = Array.blit array.array 0 array'.array 0 dimension in
-+      let _ = Array.blit array.array 0 array'.array 0 (dimension + 1) (* UB-41 *) in
+       let _ = Array.blit array.array 0 array'.array 0 (dimension + 1) in
        error, array'
 -    ) else
--      error, { array = Array.sub array.array 0 size; size }
+-      error, { array = Array.sub array.array 0 (size + 1); size }
 +    ) else if size < 0 then create parameters error size (* UB-41: logged *)
-+    else error, { array = Array.sub array.array 0 (size + 1) (* UB-41 *); size }
++    else error, { array = Array.sub array.array 0 (size + 1); size }
  
    let set parameters error key value array =
      if key > array.size || key < 0 then (
-@@ -335,15 +335,15 @@
+@@ -393,15 +393,15 @@ module Int_storage_imperatif :
      aux 0 (error, init)
  
    let fold2 parameter error f g h t1 t2 init =
@@ -34,7 +31,7 @@
          | Some x1, None -> aux (k + 1) (f parameter error k x1 sol)
          | None, Some x2 -> aux (k + 1) (g parameter error k x2 sol)
          | Some x1, Some x2 -> aux (k + 1) (h parameter error k x1 x2 sol)
-@@ -647,8 +647,8 @@
+@@ -763,8 +763,8 @@ functor
          error, { new_array with basic = new_basic }
  
        let free parameters error key array =
@@ -45,7 +42,7 @@
  
        let get parameters error key array =
          Basic.get parameters error key array.basic
-@@ -706,7 +706,7 @@
+@@ -853,7 +853,7 @@ functor
                else
                  error, false)
          in
@@ -54,7 +51,7 @@
  
        let free_all parameter error t =
          let error, t =
-@@ -724,7 +724,7 @@
+@@ -871,7 +871,7 @@ functor
            | head :: tail ->
              let output_opt =
                try
@@ -63,7 +60,7 @@
                  let b = snd output in
                  match im with
                  | None -> Some (invalid_arg parameters error __POS__ Exit b)
-@@ -735,7 +735,7 @@
+@@ -882,7 +882,7 @@ functor
              | None -> output
              | Some output -> aux tail output)
          in

@@ -76,7 +76,7 @@ let queries parameters error handler =
         Handler.translate_agent ~ml_pos:(Some ("f2", 1, 0, 0)) ~message:"msg" parameters e handler a_);
     q (pa ^ " info_of_agent") (fun e ->
         let e, (n, l, k) = Handler.info_of_agent parameters e handler (Obj.magic 0) a_ in
-        e, Printf.sprintf "%s %s [%s]" n (Ckappa_sig.string_of_agent_name k) (String.concat "; " (List.map Loc.to_string l)));
+        e, Printf.sprintf "%s %s [%s]" n (Ckappa_sig.string_of_agent_name k) (String.concat "; " (List.map (fun (l, _) -> Loc.to_string l) l)));
     let e, last = (try Handler.last_site_of_agent parameters !error handler a_ with _ -> !error, si (-2)) in
     let () = error := e in
     let last = Ckappa_sig.int_of_site_name last in
@@ -154,7 +154,8 @@ let () =
     det (Remanent_parameters.get_parameters ~called_from:Remanent_parameters_sig.KaSa ())
   in
   let syntax_version = Remanent_parameters.get_syntax_version parameters in
-  let compil = Cli_init.get_ast_from_list_of_files syntax_version files in
+  let compil = Cli_init.get_ast_from_list_of_files ~current_chapter:[] ~rules_in_ws:[]
+      ~removed_rules:[] syntax_version files in
   let error = Exception.empty_exceptions_caught_and_uncaught in
   let log = Remanent_parameters.get_logger parameters in
   let r =

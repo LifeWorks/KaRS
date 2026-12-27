@@ -6,6 +6,7 @@
 let () =
   let syntax = if Sys.argv.(1) = "3" then Ast.V3 else Ast.V4 in
   let files = List.tl (List.tl (Array.to_list Sys.argv)) in
-  let compil = Cli_init.get_ast_from_list_of_files syntax files in
+  let compil = Cli_init.get_ast_from_list_of_files ~current_chapter:[] ~rules_in_ws:[]
+      ~removed_rules:[] syntax files in
   let () = Format.pp_print_flush Format.std_formatter () in
   print_string (Yojson.Basic.to_string (Ast.compil_to_json compil))

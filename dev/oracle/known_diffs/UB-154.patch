@@ -1,6 +1,6 @@
 --- a/core/KaSa_rep/reachability_analysis/parallel_bonds.ml
 +++ b/core/KaSa_rep/reachability_analysis/parallel_bonds.ml
-@@ -994,7 +994,7 @@
+@@ -1060,7 +1060,7 @@ module Domain = struct
                                pre_state2, pre_state2'
                              | Snd ->
                                let _, _, _, _, pre_state1, _ = x' in
@@ -9,24 +9,21 @@
                                pre_state1, pre_state1'
                            in
                            (*check if the pre_state_other and pre_state_other'
-@@ -1004,7 +1004,7 @@
+@@ -1070,7 +1070,7 @@ module Domain = struct
                            if
                              not
                                (pre_state_other = state_unspecified
 -                              && pre_state_other' = state_unspecified')
 +                              && true) (* UB-154: the first agent's other site decides; the second's below *)
-                           then (
-                             (* Not the good states *)
-                             let new_value =
-@@ -1118,9 +1118,9 @@
-                                 ( error,
-                                   dynamic,
-                                   precondition,
--                                  Usual_domains.Val true )
-+                                  (if pre_state_other' = state_unspecified' then Usual_domains.Val true else Usual_domains.Undefined) ) (* UB-154: proven same partner: impossible *)
-                               else
--                                error, dynamic, precondition, Usual_domains.Any
-+                                error, dynamic, precondition, (if pre_state_other' = state_unspecified' then Usual_domains.Any else Usual_domains.Val false) (* UB-154: not bound back: non-parallel *)
+                           then
+                             ( (* VERIFIER ICI !!!! *)
+ 
+@@ -1187,7 +1187,7 @@ module Domain = struct
+ 
+                               error, dynamic, precondition, bool
                              in
-                             let new_value =
-                               Usual_domains.lub value update_value
+-                            let bdu_handler = get_mvbdu_handler dynamic in
++                            let bdu_handler = get_mvbdu_handler dynamic in let error, bdu_handler, update_value = if pre_state_other' = state_unspecified' then error, bdu_handler, update_value else add_first_variable_to_mvbdu parameters bdu_handler error false update_value (* UB-154: not bound back: non-parallel (Val false), or impossible (Undefined) when the closure proves the same partner *) in
+                             let error, bdu_handler, update_value =
+                               Ckappa_sig.Views_bdu.mvbdu_and parameters
+                                 bdu_handler error update_value g

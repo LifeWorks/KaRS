@@ -81,7 +81,7 @@ let dump_ckappa parameters error (compil : _ Ckappa_sig.compil) =
   in
   let error =
     List.fold_left
-      (fun error (label, _guard, (rule, _)) ->
+      (fun error (_, label, _guard, (rule, _)) ->
         let () =
           line
             (Printf.sprintf "rule %s prefix=%i delta=%i %s bidir=%b"
@@ -90,7 +90,7 @@ let dump_ckappa parameters error (compil : _ Ckappa_sig.compil) =
                (match rule.Ckappa_sig.interprete_delta with
                | Ckappa_sig.Direct -> "Direct"
                | Ckappa_sig.Reverse -> "Reverse")
-               rule.Ckappa_sig.from_a_biderectional_rule)
+               rule.Ckappa_sig.from_a_bidirectional_rule)
         in
         let () = line ("ast: " ^ rule.Ckappa_sig.ast) in
         let () = line ("ast_no_rate: " ^ rule.Ckappa_sig.ast_no_rate) in
@@ -134,7 +134,7 @@ let dump_ckappa parameters error (compil : _ Ckappa_sig.compil) =
       error compil.Ast.observables
   in
   List.fold_left
-    (fun error (_guard, (alg, _), init) ->
+    (fun error (_, (_guard, (alg, _), init)) ->
       let () = Loggers.fprintf log "init: " in
       let error = Print_ckappa.print_alg parameters error alg in
       let () = Loggers.fprintf log " " in
@@ -207,7 +207,8 @@ let frontend req =
   let outcome =
     match
       run "parse" (fun () ->
-          Cli_init.get_ast_from_list_of_files syntax_version files)
+          Cli_init.get_ast_from_list_of_files ~current_chapter:[] ~rules_in_ws:[]
+      ~removed_rules:[] syntax_version files)
     with
     | Error e -> Some e
     | Ok compil -> (

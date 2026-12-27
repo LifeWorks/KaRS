@@ -1,6 +1,6 @@
 --- a/core/KaSa_rep/influence_map/algebraic_construction.ml
 +++ b/core/KaSa_rep/influence_map/algebraic_construction.ml
-@@ -270,7 +270,7 @@
+@@ -270,7 +270,7 @@ let check ~allow_dead_agent parameters error handler mixture1 mixture2 (i, j) =
      Exception.warn parameters error __POS__ ~message:"Missing rule" Exit None
    | Some (_, inj1, inj2) -> check_agent error [ i, j ] (inj1, inj2)
  
@@ -9,7 +9,7 @@
  
  let is_shift_required bool rule =
    match rule.Cckappa_sig.e_rule_initial_direction with
-@@ -292,19 +292,19 @@
+@@ -292,19 +292,19 @@ let shift_agent_id bool rule id =
  let filter_influence parameters error handler compilation map bool =
    let nrules = Handler.nrules parameters error handler in
    let allow_dead_agent = true in
@@ -38,7 +38,7 @@
    in
    let get_lhs r = r.Cckappa_sig.e_rule_c_rule.Cckappa_sig.rule_lhs in
    let get_rhs r = r.Cckappa_sig.e_rule_c_rule.Cckappa_sig.rule_rhs in
-@@ -315,7 +315,7 @@
+@@ -315,7 +315,7 @@ let filter_influence parameters error handler compilation map bool =
        get_lhs
    in
  
@@ -47,7 +47,7 @@
      let updt_pos ((x : Ckappa_sig.c_agent_id), (y : Ckappa_sig.c_agent_id)) =
        ( shift_agent_id bool rule1 x,
          match rule2_opt with
-@@ -324,7 +324,7 @@
+@@ -324,7 +324,7 @@ let filter_influence parameters error handler compilation map bool =
      in
      check ~allow_dead_agent parameters error handler (get_bool rule1) mixt
        (updt_pos pos)
@@ -56,7 +56,7 @@
    Ckappa_sig.PairRule_setmap.Map.fold
      (fun (a, b) couple (error, map') ->
        try
-@@ -357,7 +357,7 @@
+@@ -357,7 +357,7 @@ let filter_influence parameters error handler compilation map bool =
                    Exit ()
                in
                raise (Pass error)
@@ -65,7 +65,7 @@
            ) else (
              let error, var =
                Ckappa_sig.Rule_nearly_Inf_Int_storage_Imperatif.get parameters
-@@ -374,7 +374,7 @@
+@@ -374,7 +374,7 @@ let filter_influence parameters error handler compilation map bool =
                in
                raise (Pass error)
              | Some v ->
@@ -74,7 +74,7 @@
                error, mixt, None
            )
          in
-@@ -384,7 +384,7 @@
+@@ -384,7 +384,7 @@ let filter_influence parameters error handler compilation map bool =
                Quark_type.Labels.filter_couple parameters error handler
                  (fun error a b ->
                    match
@@ -83,7 +83,7 @@
                        ( Ckappa_sig.agent_id_of_int a,
                          Ckappa_sig.agent_id_of_int b )
                    with
-@@ -408,19 +408,19 @@
+@@ -408,19 +408,19 @@ let filter_influence_high maybe_reachable parameters handler error compilation
    let dynamic_ref = ref dynamic in
    let nrules = Handler.nrules parameters error handler in
    let allow_dead_agent = false in
@@ -114,7 +114,7 @@
    in
    let get_lhs r = r.Cckappa_sig.e_rule_c_rule.Cckappa_sig.rule_lhs in
    let get_rhs r = r.Cckappa_sig.e_rule_c_rule.Cckappa_sig.rule_rhs in
-@@ -431,7 +431,7 @@
+@@ -431,7 +431,7 @@ let filter_influence_high maybe_reachable parameters handler error compilation
        get_lhs
    in
  
@@ -123,7 +123,7 @@
      let updt_pos ((x : Ckappa_sig.c_agent_id), (y : Ckappa_sig.c_agent_id)) =
        ( shift_agent_id bool rule1 x,
          match rule2_opt with
-@@ -442,7 +442,7 @@
+@@ -442,7 +442,7 @@ let filter_influence_high maybe_reachable parameters handler error compilation
        check ~allow_dead_agent parameters error handler (get_bool rule1) mixt
          (updt_pos pos)
      with False error -> error, None
@@ -131,50 +131,50 @@
 +  in let check_influence_rule_mixts error rule1 (composite, mixts) rule2_opt pos = let rec aux error = function [] -> error, None | (mixt, flip) :: q -> let error, same_type = if composite then (let error, t1 = agent_type_of parameters error ((if bool <> flip then get_rhs else get_lhs) rule1) (shift_agent_id (bool <> flip) rule1 (fst pos)) in let error, t2 = agent_type_of parameters error mixt (snd pos) in error, t1 <> None && t1 = t2) else error, true in if not same_type then aux error q else (match check_influence_rule_mixt error rule1 (mixt, flip) rule2_opt pos with error, None -> aux error q | output -> output) in aux error mixts in
    Ckappa_sig.PairRule_setmap.Map.fold
      (fun (a, b) couple ((error, dynamic), map') ->
-       try
-@@ -475,7 +475,7 @@
-                   Exit ()
+       let error, enabled_a =
+@@ -488,7 +488,7 @@ let filter_influence_high maybe_reachable parameters handler error compilation
+                     Exit ()
+                 in
+                 raise (Pass error)
+-              | Some r -> error, get_lhs r, Some r
++              | Some r -> error, (false, [ get_lhs r, false ]), Some r
+             ) else (
+               let error, var =
+                 Ckappa_sig.Rule_nearly_Inf_Int_storage_Imperatif.get parameters
+@@ -505,7 +505,7 @@ let filter_influence_high maybe_reachable parameters handler error compilation
+                 in
+                 raise (Pass error)
+               | Some v ->
+-                let error, var = get_var v in
++                let error, var = get_var error v in
+                 error, var, None
+             )
+           in
+@@ -514,9 +514,9 @@ let filter_influence_high maybe_reachable parameters handler error compilation
+               let (error, dynamic), couple' =
+                 Quark_type.Labels.filter_couple parameters (error, dynamic)
+                   handler
+-                  (fun (error, dynamic) a b ->
+-                    match
+-                      check_influence_rule_mixt error r1 mixt rule2_opt
++                  (fun (error, dynamic) a b -> let composite, mixts = mixt in let rec aux (error, dynamic) = function [] -> (error, dynamic), false | (mixt, flip) :: q -> let get_bool = if flip then (if bool <> flip then get_rhs else get_lhs) else get_bool in (fun (((error, dynamic), bool) as output) -> if bool then output else aux (error, dynamic) q)
++                    (match
++                      check_influence_rule_mixts error r1 (composite, [ mixt, flip ]) rule2_opt
+                         ( Ckappa_sig.agent_id_of_int a,
+                           Ckappa_sig.agent_id_of_int b )
+                     with
+@@ -624,7 +624,7 @@ let filter_influence_high maybe_reachable parameters handler error compilation
+                         ) else
+                           error
+                       in
+-                      (error, dynamic), bool)
++                      (error, dynamic), bool) in aux (error, dynamic) mixts)
+                   couple
                in
-               raise (Pass error)
--            | Some r -> error, get_lhs r, Some r
-+            | Some r -> error, (false, [ get_lhs r, false ]), Some r
-           ) else (
-             let error, var =
-               Ckappa_sig.Rule_nearly_Inf_Int_storage_Imperatif.get parameters
-@@ -492,7 +492,7 @@
-               in
-               raise (Pass error)
-             | Some v ->
--              let error, var = get_var v in
-+              let error, var = get_var error v in
-               error, var, None
-           )
-         in
-@@ -501,9 +501,9 @@
-             let (error, dynamic), couple' =
-               Quark_type.Labels.filter_couple parameters (error, dynamic)
-                 handler
--                (fun (error, dynamic) a b ->
--                  match
--                    check_influence_rule_mixt error r1 mixt rule2_opt
-+                (fun (error, dynamic) a b -> let composite, mixts = mixt in let rec aux (error, dynamic) = function [] -> (error, dynamic), false | (mixt, flip) :: q -> let get_bool = if flip then (if bool <> flip then get_rhs else get_lhs) else get_bool in (fun (((error, dynamic), bool) as output) -> if bool then output else aux (error, dynamic) q)
-+                  (match
-+                    check_influence_rule_mixts error r1 (composite, [ mixt, flip ]) rule2_opt
-                       ( Ckappa_sig.agent_id_of_int a,
-                         Ckappa_sig.agent_id_of_int b )
-                   with
-@@ -610,7 +610,7 @@
-                       ) else
-                         error
-                     in
--                    (error, dynamic), bool)
-+                    (error, dynamic), bool) in aux (error, dynamic) mixts)
-                 couple
-             in
-             (error, dynamic), couple'
+               (error, dynamic), couple'
 --- a/core/KaSa_rep/influence_map/quark.ml
 +++ b/core/KaSa_rep/influence_map/quark.ml
-@@ -824,30 +824,30 @@
+@@ -824,30 +824,30 @@ let scan_mixture_in_var bool parameter error handler var_id mixture quarks =
  
  let scan_pos_mixture = scan_mixture_in_var true
  let scan_neg_mixture = scan_mixture_in_var false

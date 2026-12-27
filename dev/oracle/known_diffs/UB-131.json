@@ -2,7 +2,7 @@
   "ub": "UB-131",
   "status": "fixed",
   "commit": "",
-  "summary": "Parallel_bonds.apply_rule read the mvbdu handler before apply_gen Fst/Snd (which update it in dynamic) and wrote that stale handler back after the add_value_and_event folds: the dictionary entries made by apply_gen were lost while the memo tables kept them (UB-116). Fixed: the handler is read after the two apply_gen calls, right before the first fold. Its OCaml change is part of UB-128.patch (parallel_bonds.ml, line-neutral); Rust kappa-reachability parallel_bonds.rs apply_rule. Part of the patched KaSa (patched_kasa), strict.",
+  "summary": "Parallel_bonds.apply_rule read the mvbdu handler before apply_gen Fst/Snd (which update it in dynamic) and wrote that stale handler back after the add_value_and_event folds: the dictionary entries made by apply_gen were lost while the memo tables kept them (UB-116). Fixed: the handler is read after the two apply_gen calls, right before the first fold. Its OCaml change is part of UB-128.patch (parallel_bonds.ml, line-neutral); Rust kappa-reachability parallel_bonds.rs apply_rule. Part of the patched KaSa (patched_kasa), strict. Phase 17b (17b, uncommitted): fixed upstream in 9eab3046a (apply_rule reads the handler after apply_gen); its hunks are gone from UB-128.patch.",
   "oracle_patch": "",
   "patched_kasa": true,
   "patched_oracle": {

@@ -1,6 +1,6 @@
 --- a/core/KaSa_rep/more_datastructures/map_wrapper.ml
 +++ b/core/KaSa_rep/more_datastructures/map_wrapper.ml
-@@ -767,7 +767,7 @@
+@@ -814,7 +814,7 @@ module Proj2 (A : S_with_logs) (B : S_with_logs) (C : S_with_logs) :
            MC.find_default_without_logs parameter error identity_elt key_c submap
          in
          let error, submap =
@@ -9,7 +9,7 @@
              (merge parameter error find_default data_a)
              submap
          in
-@@ -789,7 +789,7 @@
+@@ -836,7 +836,7 @@ module Proj2 (A : S_with_logs) (B : S_with_logs) (C : S_with_logs) :
          let handler, mvbdu_handler, data' =
            merge parameter handler mvbdu_handler find_default data_a
          in
@@ -20,16 +20,16 @@
          in
 --- a/core/KaSa_rep/reachability_analysis/dynamic_contact_map_domain.ml
 +++ b/core/KaSa_rep/reachability_analysis/dynamic_contact_map_domain.ml
-@@ -323,7 +323,7 @@
-     let set_after = get_contact_map_dynamic dynamic in
-     (*------------------------------------------------------*)
-     let error, set_diff =
--      Ckappa_sig.PairAgentSiteState_map_and_set.Set.diff parameter error
-+      Ckappa_sig.PairAgentSiteState_map_and_set.Set.minus parameter error (* UB-47 *)
-         set_after set_before
-     in
-     let error, event_list = collect_events static error set_diff [] in
-@@ -460,7 +460,7 @@
+@@ -346,7 +346,7 @@ module Domain = struct
+       let set_after = get_contact_map_dynamic dynamic in
+       (*------------------------------------------------------*)
+       let error, set_diff =
+-        Ckappa_sig.PairAgentSiteState_map_and_set.Set.diff parameter error
++        Ckappa_sig.PairAgentSiteState_map_and_set.Set.minus parameter error (* UB-47 *)
+           set_after set_before
+       in
+       let error, event_list = collect_events static error set_diff [] in
+@@ -484,7 +484,7 @@ module Domain = struct
      (*------------------------------------------------------*)
      let new_contact_map = get_contact_map_dynamic dynamic in
      let error', map_diff =
@@ -40,7 +40,7 @@
      let error =
 --- a/core/dataStructures/setMap.ml
 +++ b/core/dataStructures/setMap.ml
-@@ -945,7 +945,7 @@
+@@ -988,7 +988,7 @@ module Make (Ord : OrderedType) : S with type elt = Ord.t = struct
  
      let rec diff_with_logs warn parameters error set1 set2 =
        match set1, set2 with
@@ -49,7 +49,7 @@
        | _, Private.Empty -> error, set1
        | Private.Node (left1, value1, right1, _, _), _ ->
          let error, triple2 =
-@@ -1477,10 +1477,10 @@
+@@ -1537,10 +1537,10 @@ module Make (Ord : OrderedType) : S with type elt = Ord.t = struct
        else
          ( warn parameters error "setMap.ml"
              (Some
@@ -63,7 +63,7 @@
                 "Try to remove an association that is not defined in Map.remove"),
            map )
  
-@@ -1922,7 +1922,7 @@
+@@ -1993,7 +1993,7 @@ module Make (Ord : OrderedType) : S with type elt = Ord.t = struct
          let error, data' =
            match data2 with
            | None -> f parameters error data1

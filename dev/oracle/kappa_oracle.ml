@@ -123,7 +123,7 @@ let compiled_compil_to_json (c : (_, _, _, _, _, _) Ast.compil) =
       "variables", JsonUtil.of_list (JsonUtil.of_pair (Loc.string_annoted_to_json ~filenames) alg) c.Ast.variables;
       ( "rules",
         JsonUtil.of_list
-          (fun (lab, guard, (r, pos)) ->
+          (fun (_, lab, guard, (r, pos)) ->
             `List
               [
                 JsonUtil.of_option (Loc.string_annoted_to_json ~filenames) lab;
@@ -134,7 +134,7 @@ let compiled_compil_to_json (c : (_, _, _, _, _, _) Ast.compil) =
       "observables", JsonUtil.of_list alg c.Ast.observables;
       ( "init",
         JsonUtil.of_list
-          (fun (guard, a, i) ->
+          (fun (_, (guard, a, i)) ->
             `List
               [
                 LKappa.string_guard_option_to_json ~filenames guard;

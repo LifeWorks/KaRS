@@ -185,7 +185,14 @@ let influence req =
       let handler, c_compil =
         run "frontend" (fun () ->
             let compil =
-              Cli_init.get_ast_from_list_of_files syntax_version files
+              Cli_init.get_ast_from_list_of_files
+                ~current_chapter:
+                  (Remanent_parameters.get_current_chapter parameters)
+                ~rules_in_ws:
+                  (Remanent_parameters.get_rules_in_working_set parameters)
+                ~removed_rules:
+                  (Remanent_parameters.get_rules_to_remove parameters)
+                syntax_version files
             in
             let e, refined =
               Prepreprocess.translate_compil parameters !error compil

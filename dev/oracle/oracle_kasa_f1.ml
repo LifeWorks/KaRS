@@ -24,7 +24,7 @@ let dump_ckappa parameters error (compil : _ Ckappa_sig.compil) =
   in
   let error =
     List.fold_left
-      (fun error (label, g, (rule, pos)) ->
+      (fun error (_, label, g, (rule, pos)) ->
         let () =
           line
             (Printf.sprintf "rule %s prefix=%i delta=%i %s bidir=%b guard=%s pos=%s"
@@ -33,7 +33,7 @@ let dump_ckappa parameters error (compil : _ Ckappa_sig.compil) =
                (match rule.Ckappa_sig.interprete_delta with
                | Ckappa_sig.Direct -> "Direct"
                | Ckappa_sig.Reverse -> "Reverse")
-               rule.Ckappa_sig.from_a_biderectional_rule
+               rule.Ckappa_sig.from_a_bidirectional_rule
                (match g with None -> "_" | Some g -> guard g)
                (Loc.to_string pos ^ "/" ^ Loc.to_string rule.Ckappa_sig.position))
         in
@@ -122,7 +122,7 @@ let dump_ckappa parameters error (compil : _ Ckappa_sig.compil) =
   in
   let error =
     List.fold_left
-      (fun error (_guard, (alg, _), init) ->
+      (fun error (_, (_guard, (alg, _), init)) ->
         let () = Loggers.fprintf log "init: " in
         let error = Print_ckappa.print_alg parameters error alg in
         let () = Loggers.fprintf log " " in
@@ -195,7 +195,8 @@ let () =
       ()
   in
   let syntax_version = Remanent_parameters.get_syntax_version parameters in
-  let compil = Cli_init.get_ast_from_list_of_files syntax_version files in
+  let compil = Cli_init.get_ast_from_list_of_files ~current_chapter:[] ~rules_in_ws:[]
+      ~removed_rules:[] syntax_version files in
   let error = Exception.empty_exceptions_caught_and_uncaught in
   let r =
     try

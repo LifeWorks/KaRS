@@ -1,0 +1,10 @@
+# Expected differences of harness agent_kappy between the Rust port (base version)
+# and the new upstream oracle (dev/oracle/sync_expected/check.py; UPSTREAM_SYNC.md).
+# CASE<TAB>CLASS
+<nose run FAILED (errors=6)>	agents
+test_export_snapshot (test_std.StdClientTest)	agents
+test_incremental_static_analyses (test_std.StdClientTest)	agents
+test_incremental_update_not_current_file (test_std.StdClientTest)	agents
+test_parsing_consistency (test_std.StdClientTest)	agents
+test_run_simulation (test_std.StdClientTest)	agents
+test_static_analyses (test_std.StdClientTest)	agents

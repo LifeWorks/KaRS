@@ -2,7 +2,7 @@
   "ub": "UB-126",
   "status": "fixed",
   "commit": "",
-  "summary": "Agents_domain.print_dead_agent dropped the dynamic information updated by is_true_mvbdu in its first fold (each element restarted from the same handler) and returned only the error after the second fold (fst), and print returned the dynamic information it was given: later prints and --debugging-mode traces resumed from the pre-print mvbdu handler while the memo tables kept the print's entries (UB-116). Fixed: both folds thread dynamic, print_dead_agent returns error, dynamic and print returns it. Its OCaml change is part of UB-128.patch (agents_domain.ml, line-neutral); Rust kappa-reachability agents_domain.rs print_dead_agent / print. Part of the patched KaSa (patched_kasa), strict.",
+  "summary": "Agents_domain.print_dead_agent dropped the dynamic information updated by is_true_mvbdu in its first fold (each element restarted from the same handler) and returned only the error after the second fold (fst), and print returned the dynamic information it was given: later prints and --debugging-mode traces resumed from the pre-print mvbdu handler while the memo tables kept the print's entries (UB-116). Fixed: both folds thread dynamic, print_dead_agent returns error, dynamic and print returns it. Its OCaml change is part of UB-128.patch (agents_domain.ml, line-neutral); Rust kappa-reachability agents_domain.rs print_dead_agent / print. Part of the patched KaSa (patched_kasa), strict. Phase 17b (17b, uncommitted): fixed upstream in 9eab3046a (print_dead_agent threads dynamic; add_event_list uses or_mvbdu); its hunks are gone from UB-128.patch.",
   "oracle_patch": "",
   "patched_kasa": true,
   "patched_oracle": {

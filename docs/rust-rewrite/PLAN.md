@@ -2117,7 +2117,7 @@ kappy wheels and the GUI are Rust. How to sync with upstream:
 happen on the user's explicit request. Merging `rust-rewrite` into `main`
 is the user's decision.
 
-### Phase 17: sync with upstream (17a survey done; port to start)
+### Phase 17: sync with upstream (17a, 17b done; 17c next)
 Upstream `master` (`9eab3046a`, 2026-12-23) is 449 commits ahead of the
 base `7f8fd869c`: mostly incremental / parametric KaSa, grammar changes
 (syntax V4 sanity checks, bidirectional rules), new term modules, GUI and
@@ -2142,3 +2142,19 @@ compiler, 17d KaSa output, 17e incremental KaSa (`KaSaIncremental`), 17f
 agents/GUI/kappy, 17g golden set `b8-v1` and gates; about 6 units of the
 rewrite's phases. Recommended branch: a long-lived `sync-upstream` branch
 with its own gates, merged into `main` when green (the user decides).
+
+**17b, oracle and tooling — done (17b, uncommitted).** UPSTREAM_SYNC.md
+"Phase 17b oracle and tooling":
+
+- In the `sync-upstream` worktree, upstream merged cleanly (staged, not
+  committed).
+- All 19 `dev/oracle` executables build again (PBS 376074).
+- The 9 failing patches are rebased. UB-133 is dropped as fixed upstream,
+  and the UB-126/131 hunks are dropped from UB-128. The full patched
+  oracle builds with 95 patches (PBS 376075).
+- `dev/oracle/sync_expected/` lists the differences expected between Rust
+  at the base version and the new oracle, by class and port step, with
+  `check.py` and `gates.sh`. The first gate run lists 11697 expected
+  differences with 0 unexpected (PBS 376076–376118).
+- Next: 17c (grammar, AST, compiler), which should remove the grammar and
+  compiler-checks classes.

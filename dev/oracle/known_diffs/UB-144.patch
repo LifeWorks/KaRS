@@ -1,7 +1,7 @@
 --- a/core/grammar/kfiles.ml
 +++ b/core/grammar/kfiles.ml
-@@ -47,17 +47,27 @@
-     ast = ref None;
+@@ -54,17 +54,27 @@ let create () =
+     current_ws = ref None;
    }
  
 +(* UB-144: no negative position; UB-145: no side effect before the checks *)
@@ -26,7 +26,7 @@
 +  | Result.Ok () ->
 +    let () = Hashtbl.replace catalog.elements id { rank; content } in
      let () = Mods.DynArray.set catalog.index rank (Some id) in
-     let () = catalog.ast := None in
+     let () = catalog.ast := Empty in
      Result.Ok ()
 -  | Some aie ->
 -    Result.Error
@@ -35,7 +35,7 @@
  
  let file_create ~position ~id ~content catalog =
    if Hashtbl.mem catalog.elements id then
-@@ -71,8 +81,11 @@
+@@ -78,8 +88,11 @@ let file_move ~position ~id catalog =
    | [] -> Result.Error ("Missing file \"" ^ id ^ "\" in the catalog")
    | _ :: _ :: _ -> Result.Error "File catalog has serious problems"
    | [ { rank; content } ] ->

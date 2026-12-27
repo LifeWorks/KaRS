@@ -1,33 +1,33 @@
 --- a/core/KaSa_rep/reachability_analysis/covering_classes_main.ml
 +++ b/core/KaSa_rep/reachability_analysis/covering_classes_main.ml
-@@ -392,7 +392,7 @@
+@@ -467,7 +467,7 @@ let clean_classes ?patch parameters error covering_classes modified_map
            | error, None -> error, Covering_classes_type.CV_map_and_set.Set.empty
            | error, Some set -> error, set
          in
 -        let rec aux to_visit potential_supersets =
 +        let rec aux error to_visit potential_supersets (* UB-115 *) =
            match to_visit with
-           | [] -> error, remanent
+           | [] -> error, bool, remanent, contrib
            | t' :: tl' ->
-@@ -426,7 +426,7 @@
+@@ -501,7 +501,7 @@ let clean_classes ?patch parameters error covering_classes modified_map
                in
-               error, result_covering_dic
+               error, true, result_covering_dic, covering_class :: contrib
              ) else
 -              aux tl' potential_superset
 +              aux error tl' potential_superset
          in
          (*-------------------------------------------------------------------*)
          (*check the beginning state of a superset*)
-@@ -439,7 +439,7 @@
+@@ -514,7 +514,7 @@ let clean_classes ?patch parameters error covering_classes modified_map
            in
-           error, result_covering_dic
+           error, true, result_covering_dic, contrib_elt :: contrib
          ) else
 -          aux tl potential_supersets)
 +          aux error tl potential_supersets)
-     (error, init_remanent) current_covering_classes
+     (error, false, init_remanent, [])
+     current_covering_classes
  
- (*-------------------------------------------------------------------------*)
-@@ -487,26 +487,26 @@
+@@ -613,26 +613,26 @@ let scan_rule_set_remanent ?patch ~modified_agents parameters error
          let number_cv = Covering_classes_type.int_of_cv_id get_number_cv + 1 in
          (*----------------------------------------------------------------*)
          (*print covering classes*)
@@ -36,7 +36,7 @@
            if Remanent_parameters.get_dump_site_dependencies parameters then (
              let parameters = Remanent_parameters.update_prefix parameters "" in
              let error, agent_string =
-               Handler.string_of_agent parameters error handler agent_type
+               Handler.string_of_agent parameters error kappa_handler agent_type
              in
 -            let _ =
 +            let error =
@@ -58,7 +58,7 @@
                        "Potential dependencies between sites:\n\
                         agent_type:%s:%s:covering_class_id:%i\n"
                        (Ckappa_sig.string_of_agent_name agent_type)
-@@ -523,11 +523,11 @@
+@@ -649,11 +649,11 @@ let scan_rule_set_remanent ?patch ~modified_agents parameters error
                          let () =
                            match site_type with
                            | Ckappa_sig.Site s ->
@@ -72,7 +72,7 @@
                                (Ckappa_sig.int_of_guard_parameter g)
                                site_string
                          in
-@@ -537,8 +537,8 @@
+@@ -663,8 +663,8 @@ let scan_rule_set_remanent ?patch ~modified_agents parameters error
                    error)
                  store_remanent_dic.Covering_classes_type.store_dic
              in
@@ -83,12 +83,3 @@
          in
          (*---------------------------------------------------------------*)
          (*store the covering classes after cleaning theirs duplicate classes*)
-@@ -602,7 +602,7 @@
-             (fun list_of_site_type ((), ()) cv_id (error, store_result) ->
-               (*get site_cv in value*)
-               List.fold_left
--                (fun (_error, store_result) site_type_cv ->
-+                (fun (error, store_result) site_type_cv (* UB-115 *) ->
-                   let error, store_result =
-                     Common_map.add_dependency_pair_sites_cv parameters error
-                       (agent_type_cv, site_type_cv)
