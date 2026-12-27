@@ -651,6 +651,12 @@ events and every float are unchanged.
   | KaSaAgent INIT + contact map + dead rules, `n_phos_sites_10` | 27.83 | 18.68 | 2692.1 | 1924.6 |
   | KaSimAgent session, `toy_Wnt` to 200k events (OCaml: patched) | 6.57 | 4.01 | 62.8 | ≤ 9.7 |
 
+  Re-measured on 2026-12-27 at fa24e7da9 (same node, script and OCaml
+  binaries; PBS 375896, `runs/11/s4b/`), after the KaStor story-form fix
+  (UB-155) and the KaSa parallel-bonds fix (UB-154): every Rust time and
+  peak is within run-to-run noise of the table (largest change KaSim
+  `minikai` 20.52 s → 21.03 s, +2.5%; KaStor `--weak`/`--strong` unchanged).
+
   Rust is faster on every case: from about equal (KaSa parsing
   `n_phos_sites_10`, 0.92×) to 16 times faster (KaDE `n_phos_sites_10`);
   KaSim is 1.6–2.3 times faster, KaStor 1.3–1.6 times. Rust uses less
