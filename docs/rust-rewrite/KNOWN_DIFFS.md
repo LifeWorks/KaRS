@@ -1278,7 +1278,7 @@ that the unpatched KaSim rejects. Justification: UPSTREAM_BUGS.md, UB-157.
 
 ### Patched fixes of Phase 17f (UB-165, UB-166)
 
-**Status: Fixed in Rust (17f, uncommitted); UB-166 in part (the local
+**Status: Fixed in Rust (17f, 7057a2bb6); UB-166 in part (the local
 influence map after a patch with fewer variables still dies, in the patched
 OCaml as in Rust: UPSTREAM_BUGS.md).** Both are in the model patches
 of upstream 9eab3046a (KaSaIncremental `update file`, KaSaAgent `PATCH`).

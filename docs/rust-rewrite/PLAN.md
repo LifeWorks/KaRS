@@ -2228,7 +2228,7 @@ UPSTREAM_SYNC.md "Phase 17d":
   `PATCH` requests in `kasa_agent_diff.py`; UB-165, UB-166 (reproduced),
   the UB-47 fix extended to `remove_rule_list`. The 24 `incremental`
   expected entries are gone.
-- 17f, agents (17f, uncommitted), UPSTREAM_SYNC.md "Phase 17f": KaMoHa
+- 17f, agents (17f, 7057a2bb6), UPSTREAM_SYNC.md "Phase 17f": KaMoHa
   working sets (`kfiles` AST states, `FileUpdateWS`, `ProjectParse` with
   `force`, `ProjectOverwriteAst`), the switchman's incremental
   `project_parse` (KaSa `PATCH`, then `ProjectOverwriteAst`), `PATCH`,

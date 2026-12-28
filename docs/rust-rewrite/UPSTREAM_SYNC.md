@@ -1082,7 +1082,7 @@ Settings as 17e with `SYNC_V=runs/17/e2/gates/out1`,
 | new-corpus | 17g | 1 (intermittent) | 1 (intermittent) |
 | agents | 17f | 4812 | 4812 |
 
-## Phase 17f agents, UB-165/UB-166, kappy, GUI (17f, uncommitted)
+## Phase 17f agents, UB-165/UB-166, kappy, GUI (17f, 7057a2bb6)
 
 Ported (bit-exact against the patched oracle `runs/17/f/patched-17f/bin`):
 
@@ -1162,7 +1162,7 @@ kappy wheel with the Rust agents (`build-wheel.sh --bin-dir`,
 `core/tests/incremental.rs` 3/3 (with the switchman), `app/tests/incremental.rs`
 1/1 (PBS 377521).
 
-### Gates (17f, uncommitted)
+### Gates (17f, 7057a2bb6)
 
 - Run 1 (`runs/17/f/gates/out1`, PBS 377527-377532): switchman compare 5
   DIFF (the Rust `enable_or_disable_rule` error flow above; fixed, then

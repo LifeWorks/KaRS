@@ -845,7 +845,7 @@ The main workspace (`rust/`) is unchanged.
   packages are made by the release workflow only (no such runners here):
   not run yet.
 
-## 16. Incremental analysis (17f, uncommitted)
+## 16. Incremental analysis (17f, 7057a2bb6)
 
 Upstream 9eab3046a added an incremental static analysis to the old UI:
 KaMoHa's working set (the current chapter: the file whose rules may be
