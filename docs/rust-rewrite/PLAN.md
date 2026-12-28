@@ -2308,3 +2308,33 @@ included), the internal `kappa-*` crates, the OCaml tree.
   `kappy.yml`; on Linux also next to kappy from PyPI);
   `dev/oracle/agent_compare.sh` step 4 and the recording scripts
   (`agent/collect.py`, `agent/sw_scen.py`) use `kars`.
+- **Verification** (PBS, scripts in `runs/18/scripts`, on 10ac0c5af):
+  sync gate on the main checkout against the 17g patched oracle
+  `runs/17/g/patched-17g/bin` (`runs/18/gates/out1`): build 378094
+  (release, clippy 0 warnings, 133 test binaries), testsA 378096 (132
+  binaries, 0 non-zero, 341 passed, `fuzz_regressions` 20/20), testsB
+  378097 (`oracle_influence` 2 passed, 3103 s), rest1 378098 (integration
+  159/0 and 277/0, kasa cli 140/0, kasa_incr 2851 cases 0 FAIL, kade
+  compare OK, upstream `.ref` 0), rest2 378099 (kasa agent SAME 1549,
+  lockstep 57 OK, kamoha 3901 + 3 UB-151, agents cli 80/82 + 2 known),
+  rest3 378100 (direct 446/446, switchman 39/39, python/tests with kars
+  14 passed, malformed 540/540, astfuzz 2000/2000 × 2, switchman compare
+  1532 + 1 SAME(timeout)); `check.py`: **0 unexpected, 0 expected**.
+  Workspace and GUI 378101 (`runs/18/final/w1`): workspace clippy
+  `-D warnings` and wasm32 clippy clean, `KAPPA_ORACLE=none cargo test
+  --workspace` 343 passed, 0 failed, 2 ignored (the 4 new: kars), the
+  tools' `--version` unchanged in form (`Kappa Simulator: <commit>`);
+  GUI clippy and wasm32 clippy clean, GUI tests 86 passed; pykars
+  platform and pure wheels built and tested in fresh venvs (Python 3.9;
+  14 passed / 3 passed), the README example run, and the platform wheel
+  installed next to the official `kappy` 4.1.2 from PyPI (Python 3.9 and
+  3.11; both import, `pip check` clean). Lint 378091 (actionlint,
+  shellcheck, py_compile; upstream kappy files identical to 9eab3046a).
+  GitHub CI on 10ac0c5af: rust 52393574113, pykars 52393574250 (with the
+  kappy-next-to-pykars step), gui 52393574035, ci 52393574078 (upstream's
+  kappy nosetests on the restored `kappy/`) green but for the macOS jobs,
+  cancelled for lack of runners.
+- **Left for the main session:** `gh repo rename` (LifeWorks/SimPheno →
+  LifeWorks/KaRS; then `git remote set-url origin
+  https://github.com/LifeWorks/KaRS.git`), and, if wanted, renaming the
+  local folder.
