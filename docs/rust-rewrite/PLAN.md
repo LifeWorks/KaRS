@@ -2211,7 +2211,7 @@ UPSTREAM_SYNC.md "Phase 17d":
   kasa-output 565 -> 0; kasa-stage 3 -> 1 (`oracle_influence` timeout: the n_phos_sites
   models now take hours in the oracle); gate run 4 unexpected 0.
   The incremental engine stays for 17e.
-- 17e, first part (17e, uncommitted), UPSTREAM_SYNC.md "Phase 17e":
+- 17e, first part (17e, 946ba9bdf), UPSTREAM_SYNC.md "Phase 17e":
   the Rust `KaSaIncremental` (command loop, enable / disable of rules and
   initial states, the working-set CLI options) with
   `Analyzer::enable_or_disable_rule`; KaSaAgent `WORKING_SET_ELEMENTS`,

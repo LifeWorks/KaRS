@@ -852,7 +852,7 @@ PBS 377036). The `n_phos_sites_9`/`_10` KaSa rows and KaMoHa
 `ProjectParse` are faster only because the models no longer parse as
 syntax 4 (above).
 
-## Phase 17e incremental KaSa, enable / disable part (17e, uncommitted)
+## Phase 17e incremental KaSa, enable / disable part (17e, 946ba9bdf)
 
 - **`KaSaIncremental`** (Rust binary of the `kasa` crate,
   `rust/crates/kasa/src/incremental.rs`, `incremental_main.rs`;

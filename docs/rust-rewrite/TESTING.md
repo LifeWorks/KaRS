@@ -104,7 +104,7 @@ changes.
 The scripts report the number of binaries with a non-zero exit and the
 total passed and failed. Last run: see "Last green run" below.
 
-Slow influence-map sets (17e, uncommitted). Since the upstream sync
+Slow influence-map sets (17e, 946ba9bdf). Since the upstream sync
 (9eab3046a), the influence-map oracle of the largest models takes hours:
 `n_phos_sites_6` to `_10` (the syntax 3 fallback) and the
 `incremental-KaSa` benchmark models (korkut, wnt). `oracle_influence`
@@ -140,7 +140,7 @@ step compares OCaml with Rust.
 | `integration_compare.sh $O $B OUT simulation compiler boolean_parameters cflows trace_analysis kade kasa_preprocessing` | The upstream integration tests, with the Rust KaSim and KaStor. Every output file, stdout, stderr and exit status, plus the `.ref` check ([INTEGRATION.md](INTEGRATION.md)). |
 | The same with `RUST_TOOLS="KaSim KaStor KaSa KaDE" KASA_KINDS="..."` and the KaSa kinds | The same, with every tool in Rust |
 | `kasa_cli_compare.sh $O $B OUT` | KaSa command lines: help, option errors, output files |
-| `kasa_incremental_compare.py --out OUT --rust $B/KaSaIncremental` | `KaSaIncremental`: the upstream `incremental` tests and random enable / disable / print scripts on the examples and kafuzz models (17e, uncommitted) |
+| `kasa_incremental_compare.py --out OUT --rust $B/KaSaIncremental` | `KaSaIncremental`: the upstream `incremental` tests and random enable / disable / print scripts on the examples and kafuzz models (17e, 946ba9bdf) |
 | `kade_compare.py --sources integration,cli,fuzz --fuzz 9810000:300` | The whole KaDE binary: integration commands, CLI cases (including Latin-1 and other non-UTF-8 names), 300 kafuzz models in every backend; the KaDE fixes through the hooks (`KNOWN(UB-n)`) |
 | informational: `integration_compare.sh $O $O OUT ...` without the patched oracle | The upstream `.ref` files against the **unpatched** OCaml (both sides OCaml): which `.ref` files the unpatched suite itself does not match (section "Upstream `.ref` files") |
 | `kasa_agent_compare.sh $O $B OUT 4 9610000:200` | KaSaAgent on the AST of every corpus model and on random request streams |
