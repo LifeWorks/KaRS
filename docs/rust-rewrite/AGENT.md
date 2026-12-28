@@ -144,8 +144,9 @@ PYTHON=<python with future and nose> dev/oracle/agent_compare.sh \
 3. *switchman*: kappy scenarios (`sw_scen.py`) are recorded at
    `KappaSwitchman`'s stdin and replayed through a `KappaSwitchman` next
    to each agent (`diff_sw.py`);
-4. `tests/kappy` with `KAPPY_DIR` pointing at a bin directory holding the
-   Rust `KaSimAgent`;
+4. `python/tests` (the pyKaRS module `kars`; `tests/kappy` with upstream's
+   kappy before Phase 18) with `KARS_DIR` pointing at a bin directory
+   holding the Rust `KaSimAgent`;
 5. *malformed*: ~140 requests that are not JSON, have the wrong JSON
    types, bad escapes, comments, several lines, unknown variants or
    missing fields, and 400 random byte-level mutants of valid requests,

@@ -1,4 +1,4 @@
-# Following upstream Kappa (KaSim / KappaTools) in the Rust port
+# Following upstream Kappa (KaSim / KappaTools) in KaRS, the Rust port
 
 The Rust port reproduces KappaTools at upstream commit `9eab3046a`
 (2026-12-23, KaSa `4.01 (incremental)`), merged and ported in Phase 17
@@ -25,7 +25,7 @@ since the base.
   new upstream version, and some may become unnecessary when upstream fixes
   the bug itself.
 
-The Rust tools are the product (README, releases, kappy wheels, GUI); the
+The Rust tools (KaRS) are the product (README, releases, pyKaRS wheels, GUI); the
 OCaml tree is the reference implementation. Phase 16 of PLAN.md is revised
 accordingly (OCaml kept as the reference; deleting it only on the user's
 explicit request).
@@ -68,8 +68,59 @@ explicit request).
    unless fixed through the known-diff mechanism).
 6. **Record a new golden set** (`b8-v1`, ...) from the new oracles
    (dev/oracle/golden.py), and archive it (see "Golden set storage").
-7. **Update this file** (last synced upstream commit), PLAN.md, TESTING.md
+7. **Carry kappy changes into kars** (Phase 18): see "pyKaRS and upstream
+   kappy" below.
+8. **Update this file** (last synced upstream commit), PLAN.md, TESTING.md
    and the README tables (S4 re-measure for the tools that changed).
+
+## pyKaRS and upstream kappy (Phase 18)
+
+pyKaRS (`pip install pykars`, `import kars`) is a copy of upstream's Python
+client kappy under its own name, so that it installs next to the official
+`kappy`. The layout keeps upstream merges free of conflicts:
+
+- **Upstream's files stay as upstream has them**: `kappy/` (with
+  `kappy/dummy.c`), `tests/kappy/`, `setup.py` and `MANIFEST.in` are
+  byte-identical to upstream `9eab3046a` (Phase 14 had changed them in place
+  and deleted `setup.py`, `MANIFEST.in` and `dummy.c`; Phase 18 restored
+  them). KaRS neither builds nor tests them (upstream's `ci.yml` still runs
+  `nosetests tests/kappy` with the OCaml build, as upstream does).
+- **pyKaRS lives in `python/`**, a directory upstream does not have:
+  `python/kars/` (the module), `python/tests/` (the tests, run against the
+  installed wheel and by `agent_compare.sh` against the Rust stack),
+  `python/pyproject.toml`, `python/hatch_build.py`, `python/README.md` and a
+  copy of `LGPL-LICENSE`. Its tools are `dev/pykars/` and
+  `.github/workflows/pykars.yml`.
+- **What kars changes relative to kappy** (re-apply when porting):
+  `import kars` / `kars.` in place of `kappy` in the tests; in
+  `kars/__init__.py` the docstring and `__version__` (from `_version.py`,
+  written by `hatch_build.py`); in `kars/kappa_common.py` `KARS_DIR`
+  (`$KARS_DIR`, else `$KAPPY_DIR`, else the package directory; `KAPPY_DIR`
+  kept as an alias) and `KASIM_DIR` two levels up (`python/kars`); in
+  `kars/kappa_std.py` `candidate_bin_dirs()` / `find_agent_bin()` (the
+  bundled `kars/bin` and `rust/target/release`; the Phase 14 change) and the
+  `KappaError` texts; `python/tests/util.py` has two more tests (17f,
+  `test_incremental_force_and_chapters`, `test_current_chapter_switch`).
+  `kars/kappa_graph.py` is kappy's, unchanged.
+
+On each sync, after the merge:
+
+```sh
+git diff OLD_UPSTREAM NEW_UPSTREAM -- kappy tests/kappy setup.py   # what upstream changed
+```
+
+Port every hunk of `kappy/*.py` to `python/kars/` (the same file names), and
+of `tests/kappy/` to `python/tests/` (with `kars` for `kappy`); new
+dependencies of kappy's `setup.py` go into `python/pyproject.toml`
+(`dependencies`). Then run `dev/pykars/build-wheel.sh` and
+`dev/pykars/test-wheel.sh` (TESTING.md §9) and `agent_compare.sh` (the gate,
+harness `agent_kappy`). A quick check that nothing was missed:
+
+```sh
+for f in kappa_common kappa_graph kappa_std __init__; do
+  diff <(sed 's/\bkappy\b/kars/g' kappy/$f.py) python/kars/$f.py
+done   # only the changes listed above may remain
+```
 
 ## Golden set storage
 
@@ -415,7 +466,8 @@ lists them:
   reference re-recorded with the new patched KaSim, kamoha and agents
   cli, C3 the agent stack and switchman). It then runs `check.py`.
   Settings: `SYNC_V`, `KNOWN_DIFFS_PATCHED_BIN`, `CARGO_TARGET_DIR`,
-  `KAPPY_PYTHON` and `SYNC_HOSTS`.
+  `KARS_PYTHON` (`KAPPY_PYTHON` before Phase 18, still read) and
+  `SYNC_HOSTS`.
 
 Classes and the step expected to remove them:
 

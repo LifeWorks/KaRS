@@ -1,4 +1,4 @@
-# Testing the Rust tools: the gate suite and the upstream-fix workflow
+# Testing KaRS (the Rust tools): the gate suite and the upstream-fix workflow
 
 This page is for people who change the Rust port. It covers four things:
 
@@ -1178,7 +1178,24 @@ not a gate, left in the working directory were removed: `KaDE
 n_phos_sites_10.ka -syntax 3 -d DIR` writes `./output/profiling.html`
 whatever `-d` says, and the OCaml KaDE does the same, job 374659).
 
-## 9. Phase 14: kappy wheels (14, 61f08fd19)
+## 9. pyKaRS wheels (Phase 14 as kappy, 14, 61f08fd19; renamed in Phase 18)
+
+**Since Phase 18** the wheel is `pykars` (module `kars`, sources in
+`python/`; rust/README.md, "pyKaRS") and the scripts are
+`dev/pykars/build-wheel.sh`, `dev/pykars/test-wheel.sh` and
+`dev/pykars/check_wheel.py`; the CI workflow is `pykars.yml`. The test is
+the one described below for kappy with these names: `kars/_version.py`,
+`kars/bin`, `KARS_DIR` and `KAPPY_DIR` both checked (kars reads
+`KAPPY_DIR` when `KARS_DIR` is unset), and `python/tests` (a copy of
+`tests/kappy` with `kars`, plus the 17f tests) run with pytest from
+`python/tests` (pytest puts that directory, not `python/`, on `sys.path`,
+so the installed `kars` is tested; `KASIM_DIR` points at the models).
+`WITH_KAPPY=REQ dev/pykars/test-wheel.sh ...` installs that kappy (e.g.
+`kappy` from PyPI) into the environment first; `pip check` must pass and
+`check_wheel.py` checks that `import kappy` still gives the official
+package from its own directory. The Phase 14 text and results below keep
+their names.
+
 
 **The wheel test.** `dev/kappy/test-wheel.sh WHEEL VENV [DATA]` creates a
 virtual environment, installs the wheel and pytest into it, and from a

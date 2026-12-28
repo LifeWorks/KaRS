@@ -1,6 +1,11 @@
-# KappaTools in Rust
+# KaRS: the Kappa tools in Rust
 
-This directory is a Rust port of the KappaTools command-line tools. The
+KaRS (repository https://github.com/LifeWorks/KaRS; named KaRS in Phase
+18, before that "the Rust port") is this directory: a Rust port of the
+KappaTools command-line tools. The tools keep their names (KaSim, KaSa,
+KaStor, KaDE, ...), command lines and output; `kars` is an entry point
+that lists them and runs them (`kars KaSim ARGS...`), and pyKaRS
+(`pip install pykars`, `import kars`) is the Python client. The
 OCaml sources it was ported from are in `core/`, at KappaTools 4.1.3,
 commit `7f8fd869c`; since Phase 17 (17g) the port follows upstream
 KappaTools `master` at commit `9eab3046a` (2026-12-23: incremental and
@@ -28,8 +33,8 @@ the oracle into golden files and removed every OCaml tool from the build;
 Phase 13 (13, a2cbf9958) adds `cargo install`, the `dist` profile,
 builds without git, the `KAPPA_ORACLE=none` test mode, Linux aarch64,
 macOS and Windows support, and the CI and release workflows; Phase 14
-(14, 61f08fd19) packages kappy as wheels that bundle the Rust agents
-(see "kappy").
+(14, 61f08fd19) packages kappy as wheels that bundle the Rust agents,
+renamed pyKaRS (module `kars`) in Phase 18 (see "pyKaRS").
 
 The plan, the test strategy and the full progress log are in
 [`docs/rust-rewrite/PLAN.md`](../docs/rust-rewrite/PLAN.md).
@@ -108,6 +113,7 @@ cargo install --locked --path crates/kasa --bin KaSa --bin KaSaAgent
 cargo install --locked --path crates/kade       # KaDE
 cargo install --locked --path crates/kamoha     # KaMoHa
 cargo install --locked --path crates/switchman  # KappaSwitchman (Linux, macOS)
+cargo install --locked --path crates/kars       # kars (optional entry point)
 ```
 
 The `--bin` options keep the test-only binaries of the `kasa` crate
@@ -133,7 +139,8 @@ original:
 | `KaSimAgent` | `kasim` | `core/agents/KaSimAgent.ml` | The simulation agent of `KappaSwitchman`: JSON messages on stdin and stdout. |
 | `KaSaAgent` | `kasa` | `core/agents/KaSaAgent.ml` | The static-analysis agent of `KappaSwitchman`. |
 | `KaMoHa` | `kamoha` | `core/agents/KaMoHa.ml` | The model-handler agent: file catalog, parsing, AST output. |
-| `KappaSwitchman` | `switchman` | `core/agents/KappaSwitchman.ml` | The front agent of kappy. Starts the other agents and routes requests to them. |
+| `KappaSwitchman` | `switchman` | `core/agents/KappaSwitchman.ml` | The front agent of kappy (and pyKaRS). Starts the other agents and routes requests to them. |
+| `kars` | `kars` | (none; Phase 18) | The entry point of KaRS: `kars` (or `kars --help`) prints the version and the tools with where each is, `kars --version` the version, and `kars TOOL ARGS...` runs TOOL (one of the binaries above, or `KaSaIncremental`; the name in any case, `kars kasim`) from the directory of `kars` with ARGS unchanged, its exit status being kars's (Unix: the tool replaces the `kars` process). The tools themselves are unchanged. |
 
 The build also writes some binaries that only the tests use:
 
@@ -178,7 +185,7 @@ a failed `exec` through a close-on-exec pipe, which has no Windows
 counterpart without a new process and I/O model. On Windows its binary
 only prints that it is not available and exits with code 2 (the
 `switchman` library is `#[cfg(unix)]`), and the release archive leaves it
-out, as does the Windows kappy wheel (see "kappy"); kappy's `KappaStd`
+out, as does the Windows pykars wheel (see "pyKaRS"); kars's `KappaStd`
 therefore needs Linux or macOS (the agents themselves can be driven
 directly). Other differences on Windows
 (`ocaml_compat::sys`):
@@ -250,22 +257,23 @@ Status (13, a2cbf9958).
   tag, for `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` (both
   on Ubuntu 22.04, for an older glibc), `aarch64-apple-darwin`,
   `x86_64-apple-darwin` and `x86_64-pc-windows-msvc`; packs each with this
-  README and `LGPL-LICENSE` into `kappa-tools-<tag>-<target>.tar.gz`
+  README and `LGPL-LICENSE` (and `kars`, Phase 18) into `kars-<tag>-<target>.tar.gz`
   (`.zip` on Windows) with a `.sha256` file; and creates a GitHub release
   named after the tag with the archives, their checksums and
   `SHA256SUMS`. It also packs the GUI for the same five targets
   (`rust/gui/packaging/package.sh`: Linux tar.gz and AppImage, macOS
-  zipped `Kappa.app`, Windows zip) and its static web site, and attaches
+  zipped `KaRS.app`, Windows zip) and its static web site, and attaches
   them to the same release ((15f-egui, ed7687af7); see "GUI").
-- `.github/workflows/kappy.yml` (14, 61f08fd19) runs on pushes and pull
-  requests that touch kappy (`kappy/`, `tests/kappy/`, `pyproject.toml`,
-  `hatch_build.py`, `dev/kappy/`, the workflow): it builds a platform
-  wheel with `dev/kappy/build-wheel.sh` (the `dist` profile without its
+- `.github/workflows/pykars.yml` (14, 61f08fd19, as `kappy.yml`;
+  renamed in Phase 18) runs on pushes and pull requests that touch
+  pyKaRS (`python/`, `dev/pykars/`, the workflow): it builds a platform
+  wheel with `dev/pykars/build-wheel.sh` (the `dist` profile without its
   fat LTO, to be quick), installs it into a new virtual environment and
-  runs `dev/kappy/test-wheel.sh` (tests/kappy against the installed
-  wheel), on Linux x86_64, macOS arm64 and Windows x86_64, plus the pure
-  wheel on Linux. The wheels stay workflow artifacts for 7 days. The
-  release workflow also builds a kappy wheel per target from the same
+  runs `dev/pykars/test-wheel.sh` (python/tests against the installed
+  wheel), on Linux x86_64, macOS arm64 and Windows x86_64, plus, on
+  Linux, the same wheel installed next to the official `kappy` from PyPI
+  and the pure wheel. The wheels stay workflow artifacts for 7 days. The
+  release workflow also builds a pykars wheel per target from the same
   binaries (on Linux rebuilt against glibc 2.17 with cargo-zigbuild, for
   a `manylinux2014` wheel), tests it where the runner can run it (not
   x86_64 macOS on the arm64 runner), builds the pure wheel, and attaches
@@ -422,27 +430,36 @@ open until then, were fixed in batch ub155 (ub155, 2117e3d42).)
 explains how the test gates still check the fixed tools strictly. The
 current state of every bug is in UPSTREAM_BUGS.md.
 
-## kappy
+## pyKaRS
 
-Status (14, 61f08fd19). The Python client `kappy` (`kappy/` at the top
-of the repository; `KappaStd` in `kappy/kappa_std.py`) starts
+Status (14, 61f08fd19; renamed in Phase 18). pyKaRS is the Python
+client of KaRS: the distribution `pykars`, the module `kars`
+(`python/kars`; `KappaStd` in `python/kars/kappa_std.py`). It is a copy of
+upstream's kappy (the top-level `kappy/`, kept exactly as upstream has it,
+so that upstream merges do not conflict) under its own name, so that it
+installs next to the official `kappy`: `import kars` replaces
+`import kappy`, the API is the same
+([UPSTREAM_SYNC.md](../docs/rust-rewrite/UPSTREAM_SYNC.md), "pyKaRS and
+upstream kappy", says how upstream kappy changes are carried over).
+Until Phase 18 the wheels were built from `kappy/` itself, as
+`kappy`. `KappaStd` starts
 `KappaSwitchman`, which starts `KaMoHa`, `KaSimAgent` and `KaSaAgent`
 from the directory of its own executable (`/proc/self/exe` on Linux;
-Linux and macOS only, see "Platforms"). kappy launches nothing else (the
+Linux and macOS only, see "Platforms"). kars launches nothing else (the
 switchman never starts `KaStor`, as upstream).
 
 ### Install from a wheel
 
-A platform wheel, `kappy-V-py3-none-PLAT.whl`, holds kappy and those four
-agents in `kappy/bin/`; nothing else is needed (no OCaml, no Rust, no
+A platform wheel, `pykars-V-py3-none-PLAT.whl`, holds kars and those four
+agents in `kars/bin/`; nothing else is needed (no OCaml, no Rust, no
 binary on `PATH`):
 
 ```sh
 python3 -m venv venv
-venv/bin/pip install kappy-4.1.3-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
-venv/bin/python -c 'import kappy; c = kappy.KappaStd()
+venv/bin/pip install pykars-4.1.3-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+venv/bin/python -c 'import kars; c = kars.KappaStd()
 c.add_model_string("%agent: A(x)\n%init: 10 A()\n"); c.project_parse()
-print(kappy.__version__, c.analyses_contact_map())'
+print(kars.__version__, c.analyses_contact_map())'
 ```
 
 The wheels have no Python dependency and work with any Python 3.8 or
@@ -453,40 +470,54 @@ later), macOS arm64 (11.0 or later) and x86_64 (10.12 or later), and
 Windows x86_64. **The Windows wheel has no `KappaSwitchman`** (it does
 not exist on Windows), only `KaMoHa`, `KaSimAgent` and `KaSaAgent`:
 `KappaStd` needs Linux or macOS and raises `KappaError` on Windows;
-`kappy`'s Python part (`KappaComplex`, `KappaSnapshot`, ...) works
-everywhere. The pure wheel `kappy-V-py3-none-any.whl` (also what
-`pip install .` or an sdist builds) is the Python code only, for other
+the Python part (`KappaComplex`, `KappaSnapshot`, ...) works
+everywhere. The pure wheel `pykars-V-py3-none-any.whl` (also what
+`pip install python/` or an sdist builds) is the Python code only, for other
 platforms or one's own binaries.
 
-Where `KappaStd` finds the binaries (`kappy/kappa_std.py`,
+Where `KappaStd` finds the binaries (`kars/kappa_std.py`,
 `candidate_bin_dirs()`), first match wins:
 
 1. `KappaStd(kappa_bin_path=DIR)`: DIR, no search;
-2. `KAPPY_DIR` (if set): `$KAPPY_DIR/bin`,
-   `$KAPPY_DIR/_build/install/default/bin`, `$KAPPY_DIR/_build/default/bin`;
-3. `kappy/bin`, the binaries bundled in the wheel;
-4. a source checkout, below `KASIM_DIR` (default: the directory above the
-   `kappy` package; `$KASIM_DIR` if set): `bin`,
+2. `KARS_DIR` (if set; else kappy's `KAPPY_DIR`, if set): `$KARS_DIR/bin`,
+   `$KARS_DIR/_build/install/default/bin`, `$KARS_DIR/_build/default/bin`;
+3. `kars/bin`, the binaries bundled in the wheel;
+4. a source checkout, below `KASIM_DIR` (default: the directory above
+   `python/kars`; `$KASIM_DIR` if set): `bin`,
    `_build/install/default/bin`, `_build/default/bin`, `rust/target/release`;
 5. the directory of a `KappaSwitchman` on `PATH`.
 
 A directory counts if it holds `KappaSwitchman`. With none, `KappaStd()`
 raises `KappaError` and lists where it looked (before Phase 14 it tried
-to run a missing `bin/KappaSwitchman`). `kappy.__version__` is the wheel
+to run a missing `bin/KappaSwitchman`). `kars.__version__` is the wheel
 version.
+
+**Next to the official kappy.** pyKaRS and `kappy` share no module, no
+file and no entry point, so `pip install kappy pykars` gives both, each
+with its own agents (kappy's OCaml ones, kars's Rust ones).
+`dev/pykars/test-wheel.sh` checks this with `WITH_KAPPY=kappy` (CI, on
+Linux). The one shared setting is `KAPPY_DIR`: kars reads it when
+`KARS_DIR` is unset, so set `KARS_DIR` when kappy's `KAPPY_DIR` points
+at OCaml binaries.
+
+**Migrating from kappy (the Phase 14 wheels).** `pip install pykars` in
+place of `pip install kappy`, `import kars` (or `import kars as kappy`) in
+place of `import kappy`; `KARS_DIR` in place of `KAPPY_DIR` (still read);
+the build variables are `KARS_BIN_DIR`, `KARS_TARGET`, `KARS_WHEEL_PLAT`
+and `KARS_VERSION` (the `KAPPY_*` names still work).
 
 ### Build a wheel locally
 
 ```sh
 python3 -m venv /tmp/wenv && /tmp/wenv/bin/pip install auditwheel patchelf
-PYTHON=/tmp/wenv/bin/python dev/kappy/build-wheel.sh          # -> build/wheels/kappy-...whl
-PYTHON=/tmp/wenv/bin/python dev/kappy/test-wheel.sh build/wheels/kappy-*-manylinux*.whl /tmp/kenv
+PYTHON=/tmp/wenv/bin/python dev/pykars/build-wheel.sh          # -> build/wheels/pykars-...whl
+PYTHON=/tmp/wenv/bin/python dev/pykars/test-wheel.sh build/wheels/pykars-*-manylinux*.whl /tmp/kenv
 ```
 
-`dev/kappy/build-wheel.sh` builds the four agents with the `dist` profile
+`dev/pykars/build-wheel.sh` builds the four agents with the `dist` profile
 (`cargo build --profile dist --target T --bin ...`), then the wheel with
-pip (`pip wheel`, build backend hatchling, fetched by pip), with
-`KAPPY_BIN_DIR` pointing at the binaries; on Linux, `auditwheel repair`
+pip (`pip wheel python/`, build backend hatchling, fetched by pip), with
+`KARS_BIN_DIR` pointing at the binaries; on Linux, `auditwheel repair`
 then gives it the most compatible manylinux tag the binaries allow (it
 only retags: the agents need only libc, libm and libgcc_s). Options:
 `--target T` (a Rust target triple; sets the platform tag), `--bin-dir
@@ -495,15 +526,21 @@ DIR` (binaries built elsewhere, e.g. `rust/target/T/dist`), `--glibc 2.17`
 ziglang cargo-zigbuild`; gives `manylinux2014`), `--plat TAG`,
 `--no-repair`, `--pure`, `--out DIR` (default `build/wheels`, ignored by
 git). A native build on a glibc 2.34+ system (RHEL 9, Ubuntu 22.04) is
-`manylinux_2_34`. `dev/kappy/test-wheel.sh WHEEL VENV [DATA]` installs a
-wheel into a new virtual environment and runs tests/kappy against it
-(docs/rust-rewrite/TESTING.md §9).
+`manylinux_2_34`. `dev/pykars/test-wheel.sh WHEEL VENV [DATA]` installs a
+wheel into a new virtual environment and runs python/tests against it
+(docs/rust-rewrite/TESTING.md §9; `WITH_KAPPY=REQ` installs that kappy
+first).
 
-**Packaging choices.** `pyproject.toml` with the hatchling backend and a
-build hook (`hatch_build.py`) replaces `setup.py` and `MANIFEST.in`
-(removed with `kappy/dummy.c`, the empty C extension that made setuptools
-write a platform wheel, and `dev/build_wheel.sh`/`dev/Dockerfile`, the
-OCaml manylinux build). The binaries are built by cargo first and put
+**Packaging choices.** `python/pyproject.toml` with the hatchling backend
+and a build hook (`python/hatch_build.py`) builds pyKaRS. Everything of
+pyKaRS is under `python/` (with its own `README.md` and a copy of
+`LGPL-LICENSE`, as hatchling takes no file from above the project
+directory), a directory upstream does not have; upstream's `setup.py`,
+`MANIFEST.in` and `kappy/` (with `kappy/dummy.c`, the empty C extension
+that made setuptools write a platform wheel) are upstream's, untouched
+and unused by KaRS (Phase 14 had replaced them in place; Phase 18
+restored them). (`dev/build_wheel.sh`/`dev/Dockerfile`, the OCaml
+manylinux build, are removed.) The binaries are built by cargo first and put
 into the wheel by the hook (`force_include`, platform tag `py3-none-PLAT`,
 `Root-Is-Purelib: false`), rather than by maturin with `bindings = "bin"`:
 maturin builds the binaries of one crate, and the four agents come from
@@ -513,14 +550,14 @@ it would build the tools a second time in the release workflow instead
 of reusing the binaries of the release archives. The cost is the
 two-step build, which `build-wheel.sh` hides.
 
-**Version.** Computed by `hatch_build.py`, first match wins:
-`KAPPY_VERSION`; `KAPPA_VERSION` without its leading `v` (the release
+**Version.** Computed by `python/hatch_build.py`, first match wins:
+`KARS_VERSION` (or `KAPPY_VERSION`); `KAPPA_VERSION` without its leading `v` (the release
 workflow sets it to the tag, so the wheel of `v4.1.3` is `4.1.3`, and the
 bundled binaries' `--version` says `v4.1.3`, DV-2); `git describe --tags
 --match 'v[0-9]*'` of the checkout (`v4.1.3` → `4.1.3`, 5 commits later
 `4.1.3.post5+g<sha>`, `.dirty` with local changes); the version an sdist
-recorded; else `fallback-version` of `pyproject.toml` (4.1.2, the version
-of the last `setup.py`) `+g<sha>`. The crate version (0.1.0) is not used.
+recorded; else `fallback-version` of `python/pyproject.toml` (4.1.2, the
+version of upstream's `setup.py`) `+g<sha>`. The crate version (0.1.0) is not used.
 
 ### Using the agents of a build directory
 
@@ -528,12 +565,12 @@ of the last `setup.py`) `+g<sha>`. The crate version (0.1.0) is not used.
 directly:
 
 ```python
-from kappy import KappaStd
+from kars import KappaStd
 client = KappaStd(kappa_bin_path="/path/to/repo/rust/target/release")
 ```
 
-You can also set the `KAPPY_DIR` environment variable to a directory with
-a `bin/` subdirectory that holds the binaries (`kappy/kappa_common.py`).
+You can also set the `KARS_DIR` environment variable to a directory with
+a `bin/` subdirectory that holds the binaries (`kars/kappa_common.py`).
 If you build a bin directory by hand, **copy** `KappaSwitchman` into it;
 do not symlink it. The agents are found next to the resolved executable.
 Symlinks for the agents themselves are fine.
@@ -582,12 +619,14 @@ can also be a `kappa-gui-server` (`--bind`, `--port`; CORS headers, so
 the browser build can use it too) or a `KappaSwitchman` started by the
 app (Project > Engine…; the switchman, Unix only, with `KaMoHa`,
 `KaSimAgent` and `KaSaAgent` next to it). The release workflow attaches
-GUI packages to each `v*` release: Linux `kappa-gui-VERSION-linux-ARCH.tar.gz`
+GUI packages to each `v*` release: Linux `kars-gui-VERSION-linux-ARCH.tar.gz`
 (unpack and run `install.sh`, or `./kappa-gui` in place) and
-`Kappa-VERSION-ARCH.AppImage`, macOS `kappa-gui-VERSION-macos-ARCH.zip`
-(`Kappa.app`, not signed: first start with right click > Open), Windows
-`kappa-gui-VERSION-windows-x86_64.zip`, and the static site
-`kappa-gui-web-VERSION.zip`. From source: `cargo install --path
+`KaRS-VERSION-ARCH.AppImage`, macOS `kars-gui-VERSION-macos-ARCH.zip`
+(`KaRS.app`, not signed: first start with right click > Open), Windows
+`kars-gui-VERSION-windows-x86_64.zip`, and the static site
+`kars-gui-web-VERSION.zip` (named `kappa-gui-*` and `Kappa` before Phase
+18; the binaries are still `kappa-gui` and `kappa-gui-server`, the window
+title and app id `KaRS` and `kars-gui`). From source: `cargo install --path
 rust/gui/app --locked`. Details: GUI.md §13, §14.
 
 ## Performance and memory

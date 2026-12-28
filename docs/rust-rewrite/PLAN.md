@@ -1,4 +1,9 @@
-# KappaTools → Rust: Rewrite Plan
+# KaRS (KappaTools → Rust): Rewrite Plan
+
+The Rust port is named **KaRS** since Phase 18 (repository
+https://github.com/LifeWorks/KaRS, formerly LifeWorks/SimPheno; Python
+client pyKaRS, `pip install pykars`, `import kars`). The phase records
+below keep the names of their time ("the Rust port", kappy).
 
 Status: plan v1 (2026-12-08); current status below (end of the rewrite, 2026-12-25) · Baseline: OCaml commit `7f8fd869c` (KappaTools 4.1.3)
 
@@ -2249,3 +2254,57 @@ UPSTREAM_SYNC.md "Phase 17d":
   0 unexpected and 0 expected differences (every class list empty); S4
   re-measured. Last synced upstream commit: `9eab3046a`. The branch
   `sync-upstream` can be merged into `main`.
+
+### Phase 18: rename to KaRS (18)
+
+User decision (2026-12-27/28): the Rust port is named **KaRS** (lowercase
+`kars`), the repository LifeWorks/SimPheno becomes LifeWorks/KaRS (the
+rename itself is done by the main session with `gh repo rename`; docs and
+CI already link to https://github.com/LifeWorks/KaRS, which GitHub
+redirects from the old name), and the Python package becomes pyKaRS.
+Scope: names and docs only. Unchanged on purpose: the tool binaries
+(KaSim, KaSa, KaStor, KaDE, KaMoHa, KaSaIncremental, KaSimAgent,
+KaSaAgent, KappaSwitchman), every byte of their output (version strings
+included), the internal `kappa-*` crates, the OCaml tree.
+
+- **Docs.** README.md ("KaRS, the Rust port", a "pyKaRS" section; the
+  upstream "Kappy" section restored to upstream's text), rust/README.md
+  ("KaRS: the Kappa tools in Rust", `kars` in the binaries table, section
+  "pyKaRS" with the migration note), the titles of PLAN.md, TESTING.md,
+  UPSTREAM_SYNC.md, UPSTREAM_BUGS.md, DEVIATIONS.md and GUI.md, GUI.md §14,
+  TESTING.md §9, AGENT.md (agent_compare step 4), UPSTREAM_ISSUES.tsv
+  (issue links to LifeWorks/KaRS). Phase records keep their names.
+- **GUI.** Window title and eframe app name `KaRS`, app id `kars-gui`
+  (Wayland), About box "KaRS GUI"; desktop entry
+  `rust/gui/packaging/kars-gui.desktop` (Name=KaRS, Icon/StartupWMClass
+  `kars-gui`); macOS bundle `KaRS.app` (`io.github.lifeworks.kars-gui`);
+  web page title `KaRS`; packages `kars-gui-VERSION-{linux,macos,windows}-ARCH`,
+  `KaRS-VERSION-ARCH.AppImage`, `kars-gui-web-VERSION.zip` (package.sh,
+  gui.yml, rust-release.yml). Kept: the binaries `kappa-gui` and
+  `kappa-gui-server`, the `kappa-gui-*` crates, the settings directory
+  `kappa-gui/` and `KAPPA_GUI_CONFIG_DIR` (existing workspaces load).
+- **`kars` entry point** (new crate `rust/crates/kars`, binary `kars`, no
+  dependency; its version comes from a copy of kappa-params' build.rs, so
+  it is the tools' `--version` string): `kars` / `kars --help` prints the
+  version and the tools with their paths, `kars --version` the version,
+  `kars TOOL ARGS...` runs TOOL (case-insensitive) from the directory of
+  `kars` (Unix: `exec`, elsewhere a child whose exit status is returned);
+  exit 2 for an unknown tool, 127 when TOOL is missing. Unit tests and
+  `tests/cli.rs` (a stand-in tool next to a copy of kars). It is in the
+  release archives, now `kars-<tag>-<target>`.
+- **pyKaRS** (distribution `pykars`, module `kars`): upstream's `kappy/`,
+  `tests/kappy/`, `setup.py` and `MANIFEST.in` are restored to upstream
+  `9eab3046a` byte for byte, and everything of pyKaRS moved to `python/`
+  (`kars/` a copy of the Phase 14 kappy with the KaRS changes,
+  `tests/`, `pyproject.toml`, `hatch_build.py`, `README.md`, a copy of
+  `LGPL-LICENSE`), so that upstream merges stay conflict-free and the
+  wheel installs next to the official kappy (UPSTREAM_SYNC.md, "pyKaRS and
+  upstream kappy", has the carry-over procedure). Environment:
+  `KARS_DIR` (else `KAPPY_DIR`), build variables `KARS_BIN_DIR`,
+  `KARS_TARGET`, `KARS_WHEEL_PLAT`, `KARS_VERSION` (the `KAPPY_*` names
+  still read); gate setting `KARS_PYTHON` (else `KAPPY_PYTHON`). Tools
+  `dev/pykars/` (was `dev/kappy/`; `test-wheel.sh` gained `WITH_KAPPY`
+  to install a kappy first) and `.github/workflows/pykars.yml` (was
+  `kappy.yml`; on Linux also next to kappy from PyPI);
+  `dev/oracle/agent_compare.sh` step 4 and the recording scripts
+  (`agent/collect.py`, `agent/sw_scen.py`) use `kars`.

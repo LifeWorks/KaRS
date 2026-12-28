@@ -93,17 +93,22 @@ binaries for MacOS, Windows and Debian derivatives (as Ubuntu). [Nightly
 builds](https://tools.kappalanguage.org/nightly-builds/) of the master branch
 are built for these platforms by the continuous integration tools.
 
-#### Rust port (recommended)
+#### KaRS, the Rust port (recommended)
 
-The tools are rewritten in Rust (KaSim, KaSa, KaStor, KaDE, the agents and
-a new desktop/browser GUI). It needs only a Rust toolchain
-([rustup](https://rustup.rs)):
+[KaRS](https://github.com/LifeWorks/KaRS) is the Kappa tools rewritten in
+Rust (KaSim, KaSa, KaStor, KaDE, the agents and a new desktop/browser GUI).
+The tools keep their names and command lines; `kars` lists them and runs
+any of them (`kars KaSim -i model.ka -l 100`). It needs only a Rust
+toolchain ([rustup](https://rustup.rs)):
 
- - `cd rust && cargo build --release` builds the command-line tools and
-   agents into `rust/target/release` (`--profile dist` writes stripped
-   binaries to `rust/target/dist`);
+ - `cd rust && cargo build --release` builds the command-line tools,
+   `kars` and the agents into `rust/target/release` (`--profile dist`
+   writes stripped binaries to `rust/target/dist`);
  - `cd rust/gui && cargo build --release -p kappa-gui-app` builds the GUI
-   (`kappa-gui`); `rust/gui/web/build.sh` builds its browser version.
+   (`kappa-gui`); `rust/gui/web/build.sh` builds its browser version;
+ - `pip install pykars` installs the Python client (`import kars`, the
+   kappy API, the Rust agents bundled), next to the official `kappy` if you
+   like: [pyKaRS](#pykars) below.
 
 They follow upstream KappaTools `master` at commit `9eab3046a`
 (2026-12-23; KaSa `4.01 (incremental)`). Their output matches the OCaml
@@ -138,17 +143,34 @@ you'll be only a `make all` away from getting Kappa binaries...
 
 You should be able to `pip install kappy`.
 
-- The platform _wheels_ bundle the agents kappy needs (the Rust port's
-  `KappaSwitchman`, `KaMoHa`, `KaSimAgent` and `KaSaAgent`): Linux
-  (x86_64, aarch64; glibc 2.17 or later), macOS (arm64, x86_64) and
-  Windows. `KappaStd` needs Linux or macOS: there is no `KappaSwitchman`
-  on Windows, where only kappy's Python part works.
+- Under MacOS and linux (and if you're not using a python version so
+  cutting edge that we haven't notice its release yet), _wheels_ that
+  contain the core binaries should be available.
+- For other platforms/python versions, you need to get kappa agents by
+  yourself thanks to the *opam* package manager by `opam install
+  kappa-binaries kappa-agents` (or use an externaly hosted REST API)
+- In order to develop in kappy and run all its tests, you need to
+  follow the "get your own build section" above as well as install
+  _requests_ (and _future_).
+
+### pyKaRS
+
+pyKaRS is kappy for KaRS, the Rust port: `pip install pykars`, then
+`import kars` where you had `import kappy` (same API). It shares no module
+with kappy, so both can be installed in the same environment.
+
+- The platform _wheels_ bundle the agents (the Rust `KappaSwitchman`,
+  `KaMoHa`, `KaSimAgent` and `KaSaAgent`): Linux (x86_64, aarch64; glibc
+  2.17 or later), macOS (arm64, x86_64) and Windows. `KappaStd` needs
+  Linux or macOS: there is no `KappaSwitchman` on Windows, where only the
+  Python part works.
 - On other platforms the pure wheel installs the Python code only: point
-  `KappaStd(kappa_bin_path=...)` (or `KAPPY_DIR`) at a directory with the
-  agents, e.g. `rust/target/release` of a `cargo build --release`.
-- Building and testing a wheel, and where kappy looks for the agents:
-  [rust/README.md](rust/README.md), "kappy". kappy has no Python
-  dependency; its tests need _pytest_.
+  `KappaStd(kappa_bin_path=...)` (or `KARS_DIR`; kappy's `KAPPY_DIR` is
+  read when it is unset) at a directory with the agents, e.g.
+  `rust/target/release` of a `cargo build --release`.
+- The sources are in [python/](python/README.md); building and testing a
+  wheel, and where kars looks for the agents: [rust/README.md](rust/README.md),
+  "pyKaRS". pyKaRS has no Python dependency; its tests need _pytest_.
 
 ## Usage
 

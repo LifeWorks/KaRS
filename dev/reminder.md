@@ -35,7 +35,8 @@ index 7b4e7fe2f..098cc735a 100644
  (flags (:standard -w @a
 
 ## Generate kappy wheels
-The wheels bundle the Rust agents now (pyproject.toml, hatch_build.py):
-$ dev/kappy/build-wheel.sh
-See rust/README.md, "kappy". (The OCaml manylinux docker build, dev/Dockerfile and
+KaRS builds pyKaRS wheels (pykars, module kars; python/pyproject.toml,
+python/hatch_build.py) with the Rust agents bundled:
+$ dev/pykars/build-wheel.sh
+See rust/README.md, "pyKaRS". (The OCaml manylinux docker build, dev/Dockerfile and
 dev/build_wheel.sh, which used setup.py, are gone.)

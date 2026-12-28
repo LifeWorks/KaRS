@@ -1,4 +1,4 @@
-# Intentional behaviour differences (Rust vs OCaml KaSim)
+# Intentional behaviour differences (KaRS, the Rust port, vs OCaml KaSim)
 
 Every difference between the Rust port and OCaml KaSim must be listed here
 with its rationale and how it is tested (PLAN.md §4, "Deviations log"). An

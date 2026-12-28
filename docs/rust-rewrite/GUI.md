@@ -1,4 +1,11 @@
-# The GUI in Rust (Phase 15): egui
+# The KaRS GUI (Phase 15): egui
+
+The GUI of KaRS, the Kappa tools in Rust (named KaRS in Phase 18: the
+window title and app id are `KaRS` and `kars-gui`, the packages
+`kars-gui-*`; the binaries stay `kappa-gui` and `kappa-gui-server`, the
+crates `kappa-gui-*`, the settings directory `kappa-gui/` and
+`KAPPA_GUI_CONFIG_DIR`, so existing workspaces are kept). §14 lists the
+packages with their Phase 18 names.
 
 Status: **step 15a-egui (15a-egui, 1cfcbc401)**: the user chose egui
 (2026-12-26) over the Tauri 2 + Leptos prototype of step 15a (commit
@@ -754,21 +761,23 @@ the two others, per project.
 
 `rust/gui/packaging/`: `icon.svg` (a site graph drawn as a K, made for
 the project; `make-icons.sh` renders `icon-256.png` and `icon-512.png`,
-which are kept in the repository), `kappa-gui.desktop`, `Info.plist.in`,
+which are kept in the repository), `kars-gui.desktop` (`kappa-gui.desktop`
+before Phase 18), `Info.plist.in`,
 and `package.sh`, which packs binaries already built (`cargo build
 --release -p kappa-gui-app -p kappa-gui-server`):
 
 | platform | output (`KAPPA_VERSION`, default the crates' version) | contents |
 |---|---|---|
-| Linux | `kappa-gui-VERSION-linux-ARCH.tar.gz` | `kappa-gui`, `kappa-gui-server`, `kappa-gui.desktop`, `kappa-gui.png`, `install.sh` (to `~/.local/bin` and the XDG menu and icon directories; `--uninstall`), README, licence |
-| Linux | `Kappa-VERSION-ARCH.AppImage` (`--appimage`, needs `appimagetool`) | the same binaries in an AppDir (`AppRun` starts `kappa-gui`); system libraries (X11/Wayland, Vulkan/GL) are the host's, as for the tar.gz |
-| macOS | `kappa-gui-VERSION-macos-ARCH.zip` | `Kappa.app` (`Info.plist`, the binary, an `.icns` made with `sips`/`iconutil`), `kappa-gui-server`, README, licence; **not signed or notarised**: first start with right click > Open, or `xattr -dr com.apple.quarantine Kappa.app` |
-| Windows | `kappa-gui-VERSION-windows-ARCH.zip` | `kappa-gui.exe` (no console window in release builds), `kappa-gui-server.exe`, README, licence; not signed (SmartScreen asks) |
-| browser | `kappa-gui-web-VERSION.zip` | the static site of `web/build.sh` (serve it over HTTP) |
+| Linux | `kars-gui-VERSION-linux-ARCH.tar.gz` | `kappa-gui`, `kappa-gui-server`, `kars-gui.desktop`, `kars-gui.png`, `install.sh` (to `~/.local/bin` and the XDG menu and icon directories; `--uninstall`), README, licence |
+| Linux | `KaRS-VERSION-ARCH.AppImage` (`--appimage`, needs `appimagetool`) | the same binaries in an AppDir (`AppRun` starts `kappa-gui`); system libraries (X11/Wayland, Vulkan/GL) are the host's, as for the tar.gz |
+| macOS | `kars-gui-VERSION-macos-ARCH.zip` | `KaRS.app` (`Info.plist`, the binary, an `.icns` made with `sips`/`iconutil`), `kappa-gui-server`, README, licence; **not signed or notarised**: first start with right click > Open, or `xattr -dr com.apple.quarantine KaRS.app` |
+| Windows | `kars-gui-VERSION-windows-ARCH.zip` | `kappa-gui.exe` (no console window in release builds), `kappa-gui-server.exe`, README, licence; not signed (SmartScreen asks) |
+| browser | `kars-gui-web-VERSION.zip` | the static site of `web/build.sh` (serve it over HTTP) |
 
 Each archive has a `.sha256`. The window has the icon (embedded,
-`kappa_gui_app::window_icon`) and the app id `kappa-gui` (the `.desktop`
-file's name, for Wayland). Not made: `.deb`, `.dmg`, `.msi` (the
+`kappa_gui_app::window_icon`), the title `KaRS` and the app id `kars-gui`
+(the `.desktop` file's name, for Wayland; `Kappa` and `kappa-gui` before
+Phase 18). Not made: `.deb`, `.dmg`, `.msi` (the
 archives above install the app on each system; `cargo-packager` and
 `cargo-bundle` are not installed here and would have to be built from
 source for them; signing needs certificates the project does not have).
@@ -784,16 +793,16 @@ source for them; signing needs certificates the project does not have).
   the Linux tar.gz and AppImage built on Ubuntu 22.04, the tar.gz
   installed in a scratch home, the installed app and the AppImage
   started on Xvfb with abc.ka (still running after 15 s), uploaded as
-  the artifact `kappa-gui-linux-package` (7 days).
+  the artifact `kars-gui-linux-package` (7 days).
 
 Installing:
 
 ```sh
 # Linux: unpack, then install for the current user (or run ./kappa-gui in place)
-tar -xzf kappa-gui-VERSION-linux-x86_64.tar.gz && kappa-gui-VERSION-linux-x86_64/install.sh
+tar -xzf kars-gui-VERSION-linux-x86_64.tar.gz && kars-gui-VERSION-linux-x86_64/install.sh
 # or the AppImage
-chmod +x Kappa-VERSION-x86_64.AppImage && ./Kappa-VERSION-x86_64.AppImage model.ka
-# macOS: unzip, move Kappa.app to /Applications, first start with right click > Open
+chmod +x KaRS-VERSION-x86_64.AppImage && ./KaRS-VERSION-x86_64.AppImage model.ka
+# macOS: unzip, move KaRS.app to /Applications, first start with right click > Open
 # Windows: unzip, run kappa-gui.exe
 # from source (any platform; Linux needs the gui.yml packages)
 cd rust/gui && cargo install --path app --locked     # kappa-gui in ~/.cargo/bin
