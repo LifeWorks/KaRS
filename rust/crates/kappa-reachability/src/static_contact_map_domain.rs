@@ -36,6 +36,45 @@ pub fn initialize(static_: &GlobalStatic, _dynamic: &mut GlobalDynamic, error: E
 }
 
 impl Domain for StaticContactMapDomain {
+    /// `initialize ?patch`: a "see a new bond" event for each new entry of
+    /// the dual relation (all of them when the former one is unknown)
+    /// (17e2, uncommitted)
+    fn patch(
+        &mut self,
+        static_: &GlobalStatic,
+        dynamic: &mut GlobalDynamic,
+        error: Errors,
+        new_elts: &kappa_kasa::frontend::diff::NewIndexs,
+        _modified_agents: &mut crate::analyzer_domain_sig::ModifiedAgents,
+    ) -> (Errors, Vec<Event>) {
+        match &new_elts.former_dual {
+            None => {
+                let (error, _, ev) = initialize(static_, dynamic, error);
+                (error, ev)
+            }
+            Some(former_dual) => {
+                let parameter = analyzer_headers::get_parameter(static_);
+                let kappa_handler = analyzer_headers::get_kappa_handler(static_);
+                let (error, event_list) = ok(S3::fold2(
+                    parameter,
+                    error,
+                    &mut |_, error, _, _, list: Vec<Event>| Ok((error, list)),
+                    &mut |_, error, (i, (j, k)), (i2, j2, k2): (CAgentName, CSiteName, CState), mut list: Vec<Event>| {
+                        list.push(Event::SeeANewBond(((i, j, k), (i2, j2, k2))));
+                        Ok((error, list))
+                    },
+                    &mut |_, error, _, _, _, list: Vec<Event>| Ok((error, list)),
+                    former_dual,
+                    &kappa_handler.dual,
+                    Vec::new(),
+                ));
+                let mut event_list = event_list;
+                event_list.reverse();
+                (error, event_list)
+            }
+        }
+    }
+
     crate::trivial_domain_methods!(
         complete_wake_up_relation,
         add_initial_state,

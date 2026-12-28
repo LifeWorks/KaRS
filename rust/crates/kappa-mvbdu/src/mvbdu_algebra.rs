@@ -897,6 +897,49 @@ pub fn monotonicaly_rename(
     }
 }
 
+// `project_keep_only` on a non-canonical mvbdu (the guard variables
+// definitely removed by a model patch, UB-165) can reach a call with the
+// arguments of a call in progress (`clean_head` makes no progress): the
+// same computation again, which upstream repeats until `Stack overflow`.
+// Past a depth no canonical mvbdu reaches, the calls in progress are
+// tracked and such a repetition raises `Stack_overflow`
+// (17e2, uncommitted)
+const PROJECT_KEEP_ONLY_TRACKED_DEPTH: usize = 4096;
+thread_local! {
+    static PROJECT_KEEP_ONLY_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static PROJECT_KEEP_ONLY_CALLS: std::cell::RefCell<std::collections::HashSet<(crate::mvbdu_sig::HashKey, crate::mvbdu_sig::HashKey)>> =
+        std::cell::RefCell::new(std::collections::HashSet::new());
+}
+
+/// a call of `project_keep_only` in progress (see above)
+struct KeepOnlyFrame(Option<(crate::mvbdu_sig::HashKey, crate::mvbdu_sig::HashKey)>);
+
+impl KeepOnlyFrame {
+    fn enter(key: (crate::mvbdu_sig::HashKey, crate::mvbdu_sig::HashKey)) -> KeepOnlyFrame {
+        let depth = PROJECT_KEEP_ONLY_DEPTH.with(|d| {
+            d.set(d.get() + 1);
+            d.get()
+        });
+        if depth <= PROJECT_KEEP_ONLY_TRACKED_DEPTH {
+            return KeepOnlyFrame(None);
+        }
+        if !PROJECT_KEEP_ONLY_CALLS.with(|c| c.borrow_mut().insert(key)) {
+            PROJECT_KEEP_ONLY_DEPTH.with(|d| d.set(d.get() - 1));
+            kappa_params::exception::raise(Exn::StackOverflow);
+        }
+        KeepOnlyFrame(Some(key))
+    }
+}
+
+impl Drop for KeepOnlyFrame {
+    fn drop(&mut self) {
+        PROJECT_KEEP_ONLY_DEPTH.with(|d| d.set(d.get() - 1));
+        if let Some(key) = self.0 {
+            PROJECT_KEEP_ONLY_CALLS.with(|c| c.borrow_mut().remove(&key));
+        }
+    }
+}
+
 /// `project_keep_only allocate memoized_fun bdu_true error parameters handler mvbdu_input list_input`
 pub fn project_keep_only(
     parameters: &Parameters,
@@ -909,6 +952,7 @@ pub fn project_keep_only(
     match list_get(parameters, error, handler, m, input.id, list.id) {
         (error, Some(o)) => (error, Some(o)),
         (error, None) => {
+            let _frame = KeepOnlyFrame::enter((input.id, list.id));
             let (error, output) = match &list.value {
                 ListCell::Empty => match &input.value {
                     Cell::Leaf(_) => (error, Some(input.clone())),

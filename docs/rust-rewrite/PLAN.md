@@ -2220,3 +2220,11 @@ UPSTREAM_SYNC.md "Phase 17d":
   `slow_influence.sh`). Remaining for 17e: model patches (`update file`,
   `PATCH`: `diff.ml` and the `?patch` path of the analyzer and of every
   domain); 12 `incremental` integration tests listed as expected.
+- 17e, second part (17e2, uncommitted), UPSTREAM_SYNC.md "Phase 17e part 2":
+  model patches (`update file` of `KaSaIncremental`, KaSaAgent `PATCH`):
+  `diff.ml`, the `rename_pos` / `remove_pos` helpers, the incremental token
+  scan, permanent removal and the `?patch` path of the analyzer and of
+  every domain; patch scenarios in `kasa_incremental_compare.py` and
+  `PATCH` requests in `kasa_agent_diff.py`; UB-165, UB-166 (reproduced),
+  the UB-47 fix extended to `remove_rule_list`. The 24 `incremental`
+  expected entries are gone.

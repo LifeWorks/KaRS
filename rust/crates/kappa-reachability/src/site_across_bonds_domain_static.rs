@@ -140,9 +140,47 @@ pub fn store_set(
     snd_list: &[ty::AgentSitesPStates],
     store_result: PairAgentSitesPStatesSet,
 ) -> (Errors, PairAgentSitesPStatesSet) {
+    store_set_patch(parameters, error, None, fst_list, snd_list, store_result)
+}
+
+/// `store_set ?patch:(_, next_site_per_agent)`: with a patch, only the
+/// pairs of tuples with a site that is new in its agent type
+/// (17e2, uncommitted)
+pub fn store_set_patch(
+    parameters: &Parameters,
+    error: Errors,
+    patch: Option<&kappa_kasa::frontend::ckappa_sig::NearlyInf<CSiteName>>,
+    fst_list: &[ty::AgentSitesPStates],
+    snd_list: &[ty::AgentSitesPStates],
+    store_result: PairAgentSitesPStatesSet,
+) -> (Errors, PairAgentSitesPStatesSet) {
+    use kappa_toolset::int_storage::{NearlyInfImperatif, Storage};
+    let last = |error: Errors, ag: CAgentName| -> (Errors, CSiteName) {
+        match patch {
+            None => (error, -1),
+            Some(map) => match kappa_kasa::ok(NearlyInfImperatif::get(parameters, error, ag, map)) {
+                (error, None) => (error, -1),
+                (error, Some(a)) => (error, a),
+            },
+        }
+    };
     fst_list.iter().fold((error, store_result), |(error, store_result), x| {
+        let (agx, sx, sx2, _, _) = *x;
+        let (error, lastsx) = last(error, agx);
+        let b1 = lastsx < sx || lastsx < sx2;
         snd_list.iter().fold((error, store_result), |(error, store_result), y| {
-            set::add_when_not_in(parameters, error, (*x, *y), &store_result)
+            let (agy, sy, sy2, _, _) = *y;
+            let (error, b1) = if !b1 {
+                let (error, lastsy) = last(error, agy);
+                (error, lastsy < sy || lastsy < sy2)
+            } else {
+                (error, b1)
+            };
+            if !b1 {
+                (error, store_result)
+            } else {
+                set::add_when_not_in(parameters, error, (*x, *y), &store_result)
+            }
         })
     })
 }
@@ -194,11 +232,23 @@ pub fn build_potential_tuple_pair_set(
     bonds_set: &PairAgentsSiteStateSet,
     views_map: &Views,
 ) -> (Errors, PairAgentSitesPStatesSet) {
+    build_potential_tuple_pair_set_patch(parameters, error, None, kappa_handler, bonds_set, views_map)
+}
+
+/// `build_potential_tuple_pair_set ?patch` (17e2, uncommitted)
+pub fn build_potential_tuple_pair_set_patch(
+    parameters: &Parameters,
+    error: Errors,
+    patch: Option<&kappa_kasa::frontend::ckappa_sig::NearlyInf<CSiteName>>,
+    kappa_handler: &KappaHandler,
+    bonds_set: &PairAgentsSiteStateSet,
+    views_map: &Views,
+) -> (Errors, PairAgentSitesPStatesSet) {
     bonds_set.fold(
         |(x, y), (error, store_result)| {
             let (error, fst_list) = collect_tuples(parameters, error, kappa_handler, x, views_map, Vec::new());
             let (error, snd_list) = collect_tuples(parameters, error, kappa_handler, y, views_map, Vec::new());
-            store_set(parameters, error, &fst_list, &snd_list, store_result)
+            store_set_patch(parameters, error, patch, &fst_list, &snd_list, store_result)
         },
         (error, PairAgentSitesPStatesSet::empty()),
     )

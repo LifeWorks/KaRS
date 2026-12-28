@@ -142,6 +142,10 @@ pub struct ViewsDomain {
     pub ranges: Option<Ranges>,
     pub separating_edges: Option<Bridges>,
     pub transition_system_length: Option<Vec<i64>>,
+    /// `patch_store_remanent_triple`: the triples of the classes added by
+    /// the last initialization (all of them, without a patch)
+    /// (17e2, uncommitted)
+    pub patch_store_remanent_triple: Option<RemanentTripleArray>,
 }
 
 // ---------------------------------------------------------------------------
@@ -507,7 +511,7 @@ pub fn initialize(static_: &GlobalStatic, dynamic: &mut GlobalDynamic, error: Er
     let handler_kappa = ah::get_kappa_handler(static_);
     ah::set_log_info(log_info, dynamic);
     let (error, init_bdu_analysis_static) = bdu_static_views::init_bdu_analysis_static(parameters, error);
-    let (error, (init_covering_class, _modified_agents, _start_cv, _patch_store_remanent_triple)) = {
+    let (error, (init_covering_class, _modified_agents, _start_cv, patch_store_remanent_triple)) = {
         let (error, modified_agents) = covering_classes_main::empty_modified_agents(parameters, error);
         covering_classes_main::scan_predicate_covering_classes(modified_agents, parameters, error, handler_kappa, compil)
     };
@@ -520,6 +524,7 @@ pub fn initialize(static_: &GlobalStatic, dynamic: &mut GlobalDynamic, error: Er
         ranges: None,
         separating_edges: None,
         transition_system_length: None,
+        patch_store_remanent_triple: None,
     };
     let error = scan_rule_set_static(static_, &mut domain, dynamic, error);
     let error = scan_rule_set_dynamic(static_, &mut domain, dynamic, error);
@@ -532,7 +537,91 @@ pub fn initialize(static_: &GlobalStatic, dynamic: &mut GlobalDynamic, error: Er
         log_info,
     );
     ah::set_log_info(log_info, dynamic);
+    domain.patch_store_remanent_triple = Some(patch_store_remanent_triple);
     (error, Box::new(domain), Vec::new())
+}
+
+impl ViewsDomain {
+    /// `initialize ?patch:(static, local, new_elts) ~modified_agents`: the
+    /// covering classes are extended (no class of a former agent type is
+    /// changed: only new ones are added), the static information is
+    /// computed for the new classes (former rules) and for the new rules;
+    /// the dynamic information is computed again (17e2, uncommitted)
+    fn patch_initialize(
+        &mut self,
+        static_: &GlobalStatic,
+        dynamic: &mut GlobalDynamic,
+        error: Errors,
+        new_elts: &kappa_kasa::frontend::diff::NewIndexs,
+        modified_agents: &mut crate::analyzer_domain_sig::ModifiedAgents,
+    ) -> (Errors, Vec<Event>) {
+        use kappa_params::story_profiling::{self, StepKind};
+        let parameters = ah::get_parameter(static_);
+        let log_info = ah::get_log_info(dynamic).clone();
+        let (error, log_info) = story_profiling::add_event(
+            parameters,
+            error,
+            StepKind::DomainInitialization(DOMAIN_NAME.to_string()),
+            None,
+            log_info,
+        );
+        ah::set_log_info(log_info, dynamic);
+        let compil = ah::get_cc_code(static_);
+        let handler_kappa = ah::get_kappa_handler(static_);
+        let (error, (covering_class, new_modified_agents, start_cv, patch_store_remanent_triple)) =
+            covering_classes_main::scan_predicate_covering_classes_patch(
+                Some((&self.domain_static_information_covering_class, new_elts)),
+                modified_agents.clone(),
+                parameters,
+                error,
+                handler_kappa,
+                compil,
+            );
+        *modified_agents = new_modified_agents;
+        self.domain_static_information = bdu_static_views::reset(&self.domain_static_information);
+        self.domain_static_information_covering_class = covering_class;
+        // `scan_rule_set_static ?start ~patch_store_remanent_triple ?start_cv
+        // ~modified_agents`
+        let kappa_handler = ah::get_kappa_handler(static_);
+        let handler_bdu = handler_of(dynamic);
+        let potential_side_effects = ah::get_potential_side_effects(static_);
+        let log_info = ah::get_log_info(dynamic).clone();
+        let guard_mvbdus = ah::get_guard_mvbdus(static_);
+        let scan_patch = bdu_static_views::ScanPatch {
+            start: new_elts.next_rule,
+            start_cv: start_cv.as_ref(),
+            modified_agents,
+        };
+        let (error, (handler_bdu, log_info, result)) = bdu_static_views::scan_rule_set_gen(
+            Some(&scan_patch),
+            parameters,
+            log_info,
+            handler_bdu,
+            error,
+            kappa_handler,
+            compil,
+            potential_side_effects,
+            self.get_remanent_triple(),
+            &patch_store_remanent_triple,
+            guard_mvbdus,
+            self.domain_static_information.clone(),
+        );
+        ah::set_log_info(log_info, dynamic);
+        ah::set_mvbdu_handler(handler_bdu, dynamic);
+        self.domain_static_information = result;
+        let error = scan_rule_set_dynamic(static_, self, dynamic, error);
+        let log_info = ah::get_log_info(dynamic).clone();
+        let (error, log_info) = story_profiling::close_event(
+            parameters,
+            error,
+            StepKind::DomainInitialization(DOMAIN_NAME.to_string()),
+            None,
+            log_info,
+        );
+        ah::set_log_info(log_info, dynamic);
+        self.patch_store_remanent_triple = Some(patch_store_remanent_triple);
+        (error, Vec::new())
+    }
 }
 
 /// `add_wake_up_common parameters error rule_id (agent_type, cv_id)
@@ -766,13 +855,17 @@ impl ViewsDomain {
     /// `build_init_restriction static dynamic error init_state`
     fn build_init_restriction(
         &mut self,
+        new_init: bool,
         static_: &GlobalStatic,
         dynamic: &mut GlobalDynamic,
         error: Errors,
         init_state: &InitialState,
     ) -> (Errors, Vec<Event>) {
         let parameters = ah::get_parameter(static_);
-        let store_remanent_triple = self.get_remanent_triple().clone();
+        let store_remanent_triple = match (new_init, &self.patch_store_remanent_triple) {
+            (true, _) | (_, None) => self.get_remanent_triple().clone(),
+            (_, Some(a)) => a.clone(),
+        };
         let nsites = ah::get_nsites(static_);
         let (error, event_list) = ok(QuickNearlyInfImperatif::fold(
             parameters,
@@ -2924,7 +3017,7 @@ impl Domain for ViewsDomain {
         let parameters = ah::get_parameter(static_);
         let store_list_of_site_type_in_covering_classes = self.get_list_of_site_type_in_covering_classes();
         let s = &self.domain_static_information;
-        let (error, wake_up) = s.store_modif_list_restriction_map.fold(
+        let (error, wake_up) = s.store_patch_modif_list_restriction_map.fold(
             (error, wake_up),
             &mut |&(_, agent_type, rule_id, cv_id), _, (error, wake_up)| {
                 add_wake_up_common(parameters, error, rule_id, (agent_type, cv_id), store_list_of_site_type_in_covering_classes, wake_up)
@@ -2949,7 +3042,44 @@ impl Domain for ViewsDomain {
         error: Errors,
         initial_state: &InitialState,
     ) -> (Errors, Vec<Event>) {
-        self.build_init_restriction(static_, dynamic, error, initial_state)
+        self.build_init_restriction(true, static_, dynamic, error, initial_state)
+    }
+
+    fn add_former_initial_state(
+        &mut self,
+        static_: &GlobalStatic,
+        dynamic: &mut GlobalDynamic,
+        error: Errors,
+        initial_state: &InitialState,
+        _modified_agents: Option<&crate::analyzer_domain_sig::ModifiedAgents>,
+    ) -> (Errors, Vec<Event>) {
+        self.build_init_restriction(false, static_, dynamic, error, initial_state)
+    }
+
+    fn patch(
+        &mut self,
+        static_: &GlobalStatic,
+        dynamic: &mut GlobalDynamic,
+        error: Errors,
+        new_elts: &kappa_kasa::frontend::diff::NewIndexs,
+        modified_agents: &mut crate::analyzer_domain_sig::ModifiedAgents,
+    ) -> (Errors, Vec<Event>) {
+        self.patch_initialize(static_, dynamic, error, new_elts, modified_agents)
+    }
+
+    fn map_mvbdu(
+        &mut self,
+        static_: &GlobalStatic,
+        dynamic: &mut GlobalDynamic,
+        error: Errors,
+        f: &mut crate::analyzer_domain_sig::MvbduMap<'_>,
+    ) -> Errors {
+        let parameters = ah::get_parameter(static_).clone();
+        let (error, handler, fixpoint_result) =
+            crate::analyzer_domain_sig::map_mvbdu_map(&parameters, error, handler_of(dynamic), &self.fixpoint_result, f);
+        ah::set_mvbdu_handler(handler, dynamic);
+        self.fixpoint_result = fixpoint_result;
+        error
     }
 
     fn is_enabled(

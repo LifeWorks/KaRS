@@ -33,9 +33,14 @@ pub struct SideEffectsDomain {
 /// `initialize`
 pub fn initialize(
     static_: &GlobalStatic,
-    _dynamic: &mut GlobalDynamic,
+    dynamic: &mut GlobalDynamic,
     error: Errors,
 ) -> (Errors, Box<dyn Domain>, Vec<Event>) {
+    let (error, init) = init_local(static_, dynamic, error);
+    (error, Box::new(SideEffectsDomain { local: init }), Vec::new())
+}
+
+fn init_local(static_: &GlobalStatic, _dynamic: &mut GlobalDynamic, error: Errors) -> (Errors, SideEffectsArray) {
     let kappa_handler = analyzer_headers::get_kappa_handler(static_);
     let parameters = analyzer_headers::get_parameter(static_);
     let nrules = handler::nrules(parameters, &error, kappa_handler);
@@ -66,10 +71,25 @@ pub fn initialize(
             },
         ))
     };
-    (error, Box::new(SideEffectsDomain { local: init }), Vec::new())
+    (error, init)
 }
 
 impl Domain for SideEffectsDomain {
+    /// `initialize ?patch`: the patch is ignored, the information is
+    /// computed again (17e2, uncommitted)
+    fn patch(
+        &mut self,
+        static_: &GlobalStatic,
+        dynamic: &mut GlobalDynamic,
+        error: Errors,
+        _new_elts: &kappa_kasa::frontend::diff::NewIndexs,
+        _modified_agents: &mut crate::analyzer_domain_sig::ModifiedAgents,
+    ) -> (Errors, Vec<Event>) {
+        let (error, local) = init_local(static_, dynamic, error);
+        self.local = local;
+        (error, Vec::new())
+    }
+
     fn complete_wake_up_relation(&self, _: &GlobalStatic, error: Errors, wake_up: SiteToRulesTmp) -> (Errors, SiteToRulesTmp) {
         (error, wake_up)
     }

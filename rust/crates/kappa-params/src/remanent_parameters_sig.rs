@@ -242,6 +242,8 @@ pub struct Parameters {
     pub profiler: Logger,
     pub compression_status: Logger,
     pub print_efficiency: bool,
+    /// `is_a_patch` (the model of an incremental patch) (17e2, uncommitted)
+    pub is_a_patch: bool,
     pub save_error_list: Rc<dyn Fn(&Errors)>,
     pub save_progress_bar: Rc<dyn Fn(ProgressBar)>,
     pub reset_progress_bar: Rc<dyn Fn()>,

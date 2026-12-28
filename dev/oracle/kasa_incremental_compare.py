@@ -13,7 +13,7 @@ stderr and every file left behind (masked as kasa_compare.py does: the
 "Analysis launched at" line, the version of "Kappa Static Analyzer (...)",
 the CPU times; profiling.html only by existence).
 
-Case sources (--sources, default all three):
+Case sources (--sources, default all four):
   integration  the READMEs of tests/integration/incremental/*
                (`cat command.txt | KaSaIncremental ARGS`), in a copy of the
                test directory
@@ -37,7 +37,16 @@ the input. Extra options in turn: none, --verbosity-level-for-reachability-analy
 Medium, --debugging-mode (small models only), --contact-map-accuracy-level
 High, --influence-map-accuracy-level High.
 
-"update file" (model patches) is part of the integration READMEs only.
+patch        (17e2, uncommitted) model patches: the syntax-4 models of the
+               examples and fuzz sources, each with K (--scripts) scripts
+               that interleave enable/disable/print commands with
+               "update file vI.ka as BASE" (vI.ka: an edited copy of the
+               model: rules, initial states and declarations removed,
+               modified, duplicated or added, sites added to former agent
+               types, new agent types), "update file vI.ka" (a file the
+               model does not have: everything is new), malformed "update"
+               commands; the extra options as above (--debugging-mode, the
+               debug dumps of the patches, on small models only)
 
 --ocaml defaults to the patched KaSaIncremental of $KNOWN_DIFFS_PATCHED_BIN
 when the patched-KaSa path is active (known_diffs/patched_bin.sh --kasa),
@@ -47,8 +56,9 @@ rust/target/release/KaSaIncremental ($CARGO_TARGET_DIR honoured).
 Live only: in golden replay mode (dev/oracle/golden.py) it prints a note
 and exits 0.
 
-Writes DIR/summary.txt ("OK ID", "FAIL ID: what", "SKIP ID: why", then a
-count line) and, per difference, DIR/diffs/ID/{ocaml,rust}/ with
+Writes DIR/summary.txt ("OK ID", "FAIL ID: what", "SKIP ID: why" (an OCaml
+timeout, or OCaml killed by SIGKILL, the OOM killer (17e2, uncommitted)),
+then a count line) and, per difference, DIR/diffs/ID/{ocaml,rust}/ with
 stdout/stderr/exit and the produced files. Exit status 1 when a case
 differs.
 """
@@ -153,6 +163,131 @@ def script(rng, text):
     return ("\n".join(cmds) + "\n").encode()
 
 
+RULE_RE = re.compile(r"(->|<->).*@")
+
+
+def edit_model(rng, text):
+    """an edited copy of a syntax-4 model: 1 to 4 random edits of whole lines"""
+    lines = text.split("\n")
+
+    def cont(i):  # a line continued by a backslash, or a continuation
+        return lines[i].rstrip().endswith("\\") or (i > 0 and lines[i - 1].rstrip().endswith("\\"))
+
+    def pick(pred):
+        idx = [i for i, l in enumerate(lines) if pred(l) and not cont(i)]
+        return rng.choice(idx) if idx else None
+
+    is_rule = lambda l: RULE_RE.search(l) and not l.lstrip().startswith(("%", "//", "#"))
+    is_init = lambda l: l.lstrip().startswith("%init")
+    is_agent = lambda l: re.match(r"\s*%agent:\s*\w+\(.*\)\s*$", l) is not None
+    is_decl = lambda l: l.lstrip().startswith(("%var", "%obs", "%plot", "%mod", "%token"))
+    fresh = "zz%d" % rng.randint(0, 99)
+    for _ in range(rng.randint(1, 4)):
+        r = rng.random()
+        if r < 0.18:
+            i = pick(is_rule)
+            if i is not None:
+                del lines[i]
+        elif r < 0.30:
+            i = pick(is_init)
+            if i is not None:
+                del lines[i]
+        elif r < 0.42:
+            i = pick(is_rule)
+            if i is not None:
+                l = lines[i]
+                k = l.rindex("@")
+                lines[i] = l[:k] + "@ %s" % rng.choice(["0", "1", "0.5", "2.0", "1 {3}"])
+        elif r < 0.54:
+            i = pick(is_rule)
+            if i is not None:
+                l = re.sub(r"^\s*'[^']*'", "", lines[i])
+                lab = rng.choice(["", "'%s_r%d' " % (fresh, rng.randint(0, 9))])
+                lines.insert(rng.randint(0, len(lines)), lab + l.lstrip())
+        elif r < 0.64:
+            i = pick(is_agent)
+            if i is not None:
+                l = lines[i].rstrip()
+                inner = l[l.index("(") + 1:-1].strip()
+                site = rng.choice(["%s_s" % fresh, "%s_s{u p}" % fresh, "%s_b[.]" % fresh])
+                lines[i] = l[:l.index("(") + 1] + (inner + ", " if inner else "") + site + ")"
+        elif r < 0.76:
+            ag = "Zz%s" % fresh
+            lines.append("%%agent: %s(s{u p}, b)" % ag)
+            if rng.random() < 0.7:
+                lines.append("'%s_create' -> %s(s{u}, b[.]) @ 1" % (fresh, ag))
+            if rng.random() < 0.5:
+                lines.append("'%s_flip' %s(s{u}) -> %s(s{p}) @ 1" % (fresh, ag, ag))
+            if rng.random() < 0.5:
+                lines.append("%%init: 3 %s()" % ag)
+        elif r < 0.86:
+            i = pick(is_init)
+            if i is not None:
+                lines.insert(rng.randint(0, len(lines)), re.sub(r"%init:\s*\S+", "%init: 7", lines[i], count=1))
+        elif r < 0.93:
+            i = pick(is_decl)
+            if i is not None:
+                del lines[i]
+        else:
+            # a whole chapter of rules removed
+            lines = [l for i, l in enumerate(lines) if not (is_rule(l) and not cont(i))]
+    return "\n".join(lines)
+
+
+def patch_script(rng, text, base, nvariants):
+    cmds = []
+    for v in range(nvariants):
+        cmds += script(rng, text).decode().split("\n")[:-1][: rng.randint(0, 4)]
+        cmds = [c for c in cmds if c not in ("quit", "q")]
+        r = rng.random()
+        if r < 0.75:
+            cmds.append("update file v%d.ka as %s" % (v, base))
+        elif r < 0.85:
+            cmds.append("update file v%d.ka" % v)
+        elif r < 0.92:
+            cmds.append(rng.choice(["update file", "update file v%d.ka %s" % (v, base),
+                                    "update file v%d.ka as" % v, "update   file v%d.ka" % v]))
+        else:
+            cmds.append("update file %s as %s" % (base, base))
+    cmds += [c for c in script(rng, text).decode().split("\n")[:-1][: rng.randint(0, 4)] if c not in ("quit", "q")]
+    return ("\n".join(cmds) + "\n").encode()
+
+
+def patch_cases(models, k, seed, max_bytes, out):
+    cases = []
+    d = os.path.join(out, "patch-models")
+    os.makedirs(d, exist_ok=True)
+    for i, (syn, path, src) in enumerate(models):
+        if str(syn) != "4":
+            continue
+        try:
+            text = open(path, errors="replace").read()
+        except OSError:
+            continue
+        if len(text) > max_bytes:
+            continue
+        name = (os.path.basename(path) if src == "fuzz" else os.path.relpath(path, REPO)).replace("/", "_")
+        for j in range(k):
+            rng = random.Random("patch %d %s %d" % (seed, name, j))
+            base = os.path.basename(path)
+            nv = rng.choice([1, 1, 2, 3])
+            files = [path]
+            for v in range(nv):
+                vd = os.path.join(d, "%s-%d" % (name, j))
+                os.makedirs(vd, exist_ok=True)
+                vp = os.path.join(vd, "v%d.ka" % v)
+                with open(vp, "w") as f:
+                    f.write(edit_model(rng, text))
+                files.append(vp)
+            args = ["--current-chapter", base] if src == "fuzz" or j % 2 == 1 else [base]
+            extra = EXTRA[(i + j) % len(EXTRA)]
+            if extra == ["--debugging-mode"] and len(text) > 3000:
+                extra = []
+            cases.append({"id": "patch-%s-%s-%d" % (src, name, j), "args": extra + args,
+                          "stdin": patch_script(rng, text, base, nv), "dir": None, "files": files})
+    return cases
+
+
 def model_cases(src, models, k, seed, max_bytes):
     cases = []
     for i, (syn, path) in enumerate(models):
@@ -174,7 +309,7 @@ def model_cases(src, models, k, seed, max_bytes):
                 args = ["--rules-in-working-set", ",".join(str(x) for x in ws), base]
             else:
                 args = [base]
-            if syn == "3":
+            if str(syn) == "3":
                 args = ["-syntax", "3"] + args
             extra = EXTRA[(i + j) % len(EXTRA)]
             if extra == ["--debugging-mode"] and len(text) > 3000:
@@ -248,6 +383,11 @@ def compare(job):
         if side == "ocaml" and to:
             shutil.rmtree(work, ignore_errors=True)
             return case["id"], "SKIP", "OCaml timeout"
+        if side == "ocaml" and code == -9:
+            # killed from outside (the OOM killer: an analysis whose
+            # mvbdus grow without bound, on both sides) (17e2, uncommitted)
+            shutil.rmtree(work, ignore_errors=True)
+            return case["id"], "SKIP", "OCaml killed (SIGKILL)"
     o, r = res["ocaml"], res["rust"]
     what = []
     if r[3]:
@@ -305,7 +445,7 @@ def main():
     ap.add_argument("--rust")
     ap.add_argument("--jobs", type=int, default=8)
     ap.add_argument("--timeout", type=int, default=120)
-    ap.add_argument("--sources", default="integration,examples,fuzz")
+    ap.add_argument("--sources", default="integration,examples,fuzz,patch")
     ap.add_argument("--fuzz", default="9820000:150")
     ap.add_argument("--scripts", type=int, default=3)
     ap.add_argument("--seed", type=int, default=17)
@@ -329,9 +469,13 @@ def main():
         cases += integration_cases()
     if "examples" in srcs:
         cases += model_cases("examples", example_models(), a.scripts, a.seed, a.max_bytes)
+    s0, n = (int(x) for x in a.fuzz.split(":"))
+    fmodels = fuzz_models(out, s0, n) if ("fuzz" in srcs or "patch" in srcs) else []
     if "fuzz" in srcs:
-        s0, n = (int(x) for x in a.fuzz.split(":"))
-        cases += model_cases("fuzz", fuzz_models(out, s0, n), 1, a.seed, a.max_bytes)
+        cases += model_cases("fuzz", fmodels, 1, a.seed, a.max_bytes)
+    if "patch" in srcs:
+        cases += patch_cases([(syn, p, "examples") for syn, p in example_models()]
+                             + [(syn, p, "fuzz") for syn, p in fmodels], a.scripts, a.seed, a.max_bytes, out)
     with multiprocessing.Pool(a.jobs) as pool:
         results = pool.map(compare, [(cfg, c) for c in cases], chunksize=1)
     n = {"OK": 0, "FAIL": 0, "SKIP": 0}

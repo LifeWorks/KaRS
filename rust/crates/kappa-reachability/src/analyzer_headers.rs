@@ -368,3 +368,65 @@ pub fn dummy_side_effects(
 /// `AbstractWS(Ckappa_sig.Rule_nearly_Inf_Int_storage_Imperatif)` (the
 /// same storage as the agent-type one) (17d2, uncommitted)
 pub use self::abstract_ws_agent_type as abstract_ws_rule;
+
+/// `initialize_global_information ?patch:(static, new_elts)`: the former
+/// common views, wake-up relation and guard mvbdus, extended with the rules
+/// from `new_elts.next_rule` on (17e2, uncommitted)
+pub fn initialize_global_information_patch(
+    parameters: &Parameters,
+    log_info: LogInfo,
+    error: Errors,
+    mvbdu_handler: MvbduHandler,
+    compilation: Rc<Compil>,
+    kappa_handler: Rc<KappaHandler>,
+    former: &GlobalStatic,
+    new_elts: &kappa_kasa::frontend::diff::NewIndexs,
+) -> (Errors, GlobalStatic, GlobalDynamic) {
+    let nsites = handler::get_nsites(&kappa_handler);
+    let (error, mvbdu_handler, guard_mvbdus) = common_static::collect_guard_mvbdus_from(
+        parameters,
+        error,
+        mvbdu_handler,
+        &compilation,
+        nsites,
+        new_elts.next_rule,
+        former.global_guard_mvbdus.clone(),
+    );
+    let (error, mvbdu_handler, working_set_mvbdu) =
+        common_static::compute_working_set_mvbdu(parameters, error, mvbdu_handler, &compilation, nsites);
+    let (error, common) = common_static::scan_rule_set_patch(
+        parameters,
+        error,
+        &kappa_handler,
+        &compilation,
+        former.global_common_views.clone(),
+        new_elts.next_rule,
+    );
+    let static_ = GlobalStatic {
+        global_compilation_result: CompilationResult { cc_code: compilation, kappa_handler },
+        global_parameter: parameters.clone(),
+        global_common_views: common,
+        global_wake_up_relation: former.global_wake_up_relation.clone(),
+        global_guard_mvbdus: guard_mvbdus,
+        global_working_set_mvbdu: working_set_mvbdu,
+    };
+    (error, static_, GlobalDynamic { mvbdu_handler, log_info })
+}
+
+/// `remove_rule_list errors static dynamic l`: the guards of the removed
+/// rules become false, the rules leave the wake-up relation
+/// (17e2, uncommitted)
+pub fn remove_rule_list(errors: Errors, static_: &mut GlobalStatic, dynamic: &mut GlobalDynamic, l: &[CRuleId]) -> Errors {
+    let parameters = static_.global_parameter.clone();
+    let (errors, handler, mv_false) =
+        crate::mvbdu_api::mvbdu_false(&parameters, dynamic.mvbdu_handler.clone(), errors);
+    dynamic.mvbdu_handler = handler;
+    let mut map = static_.global_guard_mvbdus.clone();
+    for id in l {
+        map = map.add(*id, mv_false.clone());
+    }
+    static_.global_guard_mvbdus = map;
+    let (errors, wake) = common_static::remove_rule_list(&parameters, errors, &static_.global_wake_up_relation, l);
+    static_.global_wake_up_relation = wake;
+    errors
+}

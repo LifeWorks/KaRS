@@ -330,6 +330,40 @@ fn print_interval_line(parameters: &Parameters, agent_string: &str, site_string:
 }
 
 impl<M: MatInter + 'static> Domain for CountersDomain<M> {
+    /// `initialize ?patch`: the former local dynamic information, the
+    /// static information extended (17e2, uncommitted)
+    fn patch(
+        &mut self,
+        static_: &GlobalStatic,
+        _dynamic: &mut GlobalDynamic,
+        error: Errors,
+        new_elts: &kappa_kasa::frontend::diff::NewIndexs,
+        _modified_agents: &mut crate::analyzer_domain_sig::ModifiedAgents,
+    ) -> (Errors, Vec<Event>) {
+        let parameters = ah::get_parameter(static_);
+        let (error, local_static) = crate::counters_domain_static::compute_static_patch(
+            parameters,
+            error,
+            ah::get_kappa_handler(static_),
+            ah::get_cc_code(static_),
+            Some((&self.local_static, new_elts.next_rule)),
+        );
+        self.local_static = local_static;
+        (error, Vec::new())
+    }
+
+
+    /// `add_initial_state ~new_init:false`: nothing (17e2, uncommitted)
+    fn add_former_initial_state(
+        &mut self,
+        _static_: &GlobalStatic,
+        _dynamic: &mut GlobalDynamic,
+        error: Errors,
+        _initial_state: &InitialState,
+        _modified_agents: Option<&crate::analyzer_domain_sig::ModifiedAgents>,
+    ) -> (Errors, Vec<Event>) {
+        (error, Vec::new())
+    }
     /// 9eab3046a: `?patch` (fold from `next_rule`) is not ported; the fold starts at rule 0 (17d2, uncommitted)
     fn complete_wake_up_relation(&self, static_: &GlobalStatic, error: Errors, wake_up: SiteToRulesTmp) -> (Errors, SiteToRulesTmp) {
         let parameters = ah::get_parameter(static_);

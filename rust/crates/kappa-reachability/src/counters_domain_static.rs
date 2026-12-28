@@ -7,7 +7,7 @@
 use kappa_kasa::frontend::cckappa_sig::{Agent, Compil, EnrichedRule, IntervalAgent, KappaHandler, Port, ProperAgent};
 use kappa_kasa::frontend::ckappa_sig::{
     AgentIdMap, AgentSiteSet, AgentSiteStorage, AgentTypeSiteQuickNearlyInfIntIntStorageImperatifImperatif as AgentSiteQuick,
-    CAgentId, CAgentName, CSiteName, CState, Interval, NearlyInf, QuickNearlyInf, SiteMap, SiteSet,
+    CAgentId, CAgentName, CRuleId, CSiteName, CState, Interval, NearlyInf, QuickNearlyInf, SiteMap, SiteSet,
 };
 use kappa_kasa::frontend::handler;
 use kappa_kasa::ok;
@@ -184,11 +184,19 @@ fn compute_packs(
     error: Errors,
     handler: &KappaHandler,
     compil: &Compil,
+    patch_packs: Option<&Static>,
 ) -> R<(Errors, (AgentSiteSet, Packs, Backward))> {
-    // Upstream 9eab3046a: the `?patch_packs` branch is not ported (no incremental path); `None` creates the former arrays (17d2, uncommitted)
-    let (error, former_packs) = NearlyInfImperatif::create(parameters, error, 0)?;
-    let (error, former_backward_dependences) = AgentSiteNI::create(parameters, error, (0, 0))?;
-    let counter_set: AgentSiteSet = set::empty();
+    // `?patch_packs`: the former counters, packs and backward pointers
+    // (17e2, uncommitted)
+    let (error, former_packs, former_backward_dependences, counter_set) = match patch_packs {
+        None => {
+            let (error, former_packs) = NearlyInfImperatif::create(parameters, error, 0)?;
+            let (error, former_backward_dependences) = AgentSiteNI::create(parameters, error, (0, 0))?;
+            let counter_set: AgentSiteSet = set::empty();
+            (error, former_packs, former_backward_dependences, counter_set)
+        }
+        Some(st) => (error, st.packs.clone(), st.backward_pointers.clone(), st.counters.clone()),
+    };
     let (error, equivalence_relation) = Equrel::create(parameters, error, (1, 1))?;
     let (error, packs) = NearlyInfImperatif::create(parameters, error, 0)?;
     let (error, backward_dependences) = AgentSiteNI::create(parameters, error, (0, 0))?;
@@ -604,12 +612,22 @@ fn compute_rule_restrictions(
     handler: &KappaHandler,
     backward: &Backward,
     compil: &Compil,
+    patch_restrictions: Option<(&QuickNearlyInf<RuleRestriction>, CRuleId)>,
 ) -> R<(Errors, QuickNearlyInf<RuleRestriction>)> {
-    let (error, rule_restrictions) = QuickNearlyInfImperatif::create(parameters, error, 0)?;
+    let (error, rule_restrictions, start) = match patch_restrictions {
+        None => {
+            let (error, r) = QuickNearlyInfImperatif::create(parameters, error, 0)?;
+            (error, r, 0)
+        }
+        Some((a, start)) => (error, a.clone(), start),
+    };
     NearlyInfImperatif::fold(
         parameters,
         error,
         &mut |parameters, error, rule_id, rule: EnrichedRule, rule_restrictions: QuickNearlyInf<RuleRestriction>| {
+            if rule_id < start {
+                return Ok((error, rule_restrictions));
+            }
             let (error, restriction) = match QuickNearlyInfImperatif::unsafe_get(parameters, error, rule_id, &rule_restrictions)? {
                 (error, None) => NearlyInfImperatif::create(parameters, error, 0)?,
                 (error, Some(a)) => (error, a),
@@ -766,12 +784,22 @@ fn compute_rule_creation(
     handler: &KappaHandler,
     packs: &Packs,
     compil: &Compil,
+    patch_creation: Option<(&QuickNearlyInf<Creation>, CRuleId)>,
 ) -> R<(Errors, QuickNearlyInf<Creation>)> {
-    let (error, creation) = QuickNearlyInfImperatif::create(parameters, error, 0)?;
+    let (error, creation, start) = match patch_creation {
+        None => {
+            let (error, c) = QuickNearlyInfImperatif::create(parameters, error, 0)?;
+            (error, c, 0)
+        }
+        Some((a, start)) => (error, a.clone(), start),
+    };
     NearlyInfImperatif::fold(
         parameters,
         error,
         &mut |parameters, error, rule_id, rule: EnrichedRule, rule_creations: QuickNearlyInf<Creation>| {
+            if rule_id < start {
+                return Ok((error, rule_creations));
+            }
             let (error, creation) = match QuickNearlyInfImperatif::unsafe_get(parameters, error, rule_id, &rule_creations)? {
                 (error, None) => AgentSiteQuick::create(parameters, error, (0, 0))?,
                 (error, Some(a)) => (error, a),
@@ -802,9 +830,34 @@ fn compute_rule_creation(
 
 /// `compute_static`
 pub fn compute_static(parameters: &Parameters, error: Errors, handler: &KappaHandler, compil: &Compil) -> (Errors, Static) {
-    let (error, (counter_set, packs, backward)) = ok(compute_packs(parameters, error, handler, compil));
-    let (error, rule_restrictions) = ok(compute_rule_restrictions(parameters, error, handler, &backward, compil));
-    let (error, rule_creation) = ok(compute_rule_creation(parameters, error, handler, &packs, compil));
+    compute_static_patch(parameters, error, handler, compil, None)
+}
+
+/// `compute_static ?patch:(static, diff_elts)` (17e2, uncommitted)
+pub fn compute_static_patch(
+    parameters: &Parameters,
+    error: Errors,
+    handler: &KappaHandler,
+    compil: &Compil,
+    patch: Option<(&Static, CRuleId)>,
+) -> (Errors, Static) {
+    let (error, (counter_set, packs, backward)) = ok(compute_packs(parameters, error, handler, compil, patch.map(|p| p.0)));
+    let (error, rule_restrictions) = ok(compute_rule_restrictions(
+        parameters,
+        error,
+        handler,
+        &backward,
+        compil,
+        patch.map(|(st, start)| (&st.rule_restrictions, start)),
+    ));
+    let (error, rule_creation) = ok(compute_rule_creation(
+        parameters,
+        error,
+        handler,
+        &packs,
+        compil,
+        patch.map(|(st, start)| (&st.rule_creation, start)),
+    ));
     (
         error,
         Static { counters: counter_set, packs, backward_pointers: backward, rule_restrictions, rule_creation },

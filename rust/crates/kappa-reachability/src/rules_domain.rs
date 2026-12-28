@@ -1,7 +1,7 @@
 //! Port of core/KaSa_rep/reachability_analysis/rules_domain.ml: for each
 //! rule, the values of the guard parameters for which it has been applied.
 
-use crate::analyzer_domain_sig::{dummy_side_effects, DeadRulesFn, Domain, SideEffectsFn};
+use crate::analyzer_domain_sig::{map_mvbdu_array, dummy_side_effects, DeadRulesFn, Domain, SideEffectsFn};
 use crate::analyzer_headers::{self, GlobalDynamic, GlobalStatic};
 use crate::communication::{self, Event, Precondition};
 use crate::mvbdu_api as views_bdu;
@@ -180,6 +180,52 @@ impl RulesDomain {
 }
 
 impl Domain for RulesDomain {
+    /// `initialize ?patch`: the rule liveness array is expanded to the new
+    /// rules, which are dead (17e2, uncommitted)
+    fn patch(
+        &mut self,
+        static_: &GlobalStatic,
+        dynamic: &mut GlobalDynamic,
+        error: Errors,
+        new_elts: &kappa_kasa::frontend::diff::NewIndexs,
+        _modified_agents: &mut crate::analyzer_domain_sig::ModifiedAgents,
+    ) -> (Errors, Vec<Event>) {
+        let kappa_handler = analyzer_headers::get_kappa_handler(static_);
+        let parameters = analyzer_headers::get_parameter(static_);
+        let nrules = handler::nrules(parameters, &error, kappa_handler);
+        if new_elts.next_rule == nrules {
+            return (error, Vec::new());
+        }
+        let h = take_handler(dynamic);
+        let (error, h, mvbdu_false) = views_bdu::mvbdu_false(parameters, h, error);
+        analyzer_headers::set_mvbdu_handler(h, dynamic);
+        let (mut error, mut array) =
+            ok(NearlyInfImperatif::expand_and_copy(parameters, error, self.local.clone(), nrules - 1));
+        let mut k = nrules - 1;
+        while k >= new_elts.next_rule {
+            let (e, a) = ok(NearlyInfImperatif::set(parameters, error, k, mvbdu_false.clone(), array));
+            error = e;
+            array = a;
+            k -= 1;
+        }
+        self.local = array;
+        (error, Vec::new())
+    }
+
+    fn map_mvbdu(
+        &mut self,
+        static_: &GlobalStatic,
+        dynamic: &mut GlobalDynamic,
+        error: Errors,
+        f: &mut crate::analyzer_domain_sig::MvbduMap<'_>,
+    ) -> Errors {
+        let parameters = analyzer_headers::get_parameter(static_).clone();
+        let (error, (handler, array)) = map_mvbdu_array(&parameters, error, take_handler(dynamic), &self.local, f);
+        analyzer_headers::set_mvbdu_handler(handler, dynamic);
+        self.local = array;
+        error
+    }
+
     crate::trivial_domain_methods!(
         complete_wake_up_relation,
         add_initial_state,

@@ -27,6 +27,8 @@ fn init(compil: kappa_grammar::ast::ParsingCompil) -> Result<State, Fatal> {
 /// The agent: `gState`
 pub struct Agent {
     state: Option<State>,
+    /// `gSummary` (17e2, uncommitted)
+    summary: kappa_kasa::frontend::diff::Summary,
 }
 
 /// What a message does
@@ -111,7 +113,7 @@ impl Default for Agent {
 impl Agent {
     /// `gState := init ~compil:Ast.empty_compil ()`
     pub fn new() -> Agent {
-        Agent { state: None }
+        Agent { state: None, summary: Default::default() }
     }
 
     fn take(&mut self) -> R<State> {
@@ -182,13 +184,48 @@ impl Agent {
                 let r = kappa_grammar::ast::compil_of_json(&a[0])
                     .map_err(|e| Fatal::Exn(Exn::of_json_read_error(&e)))
                     .and_then(init)
-                    .and_then(|s| crate::export::get_compilation(s).map(|(s, _)| s));
+                    .and_then(crate::incremental::summarize_from_ast);
                 match r {
-                    Ok(s) => {
+                    Ok((s, summary)) => {
                         self.state = Some(s);
+                        self.summary = summary;
                         Ok(self.send_response(id, Json::Null))
                     }
                     Err(Fatal::Exn(e)) => Ok(send_exception(Some(id), e)),
+                    Err(f) => Err(f),
+                }
+            }
+            // `patch ~compil ~old_file_name ~summary !gState`, then the
+            // updated compilation (17e2, uncommitted)
+            ("PATCH", 2) => {
+                // an exception keeps `gState` and `gSummary` (the patch works
+                // on copies)
+                let (state0, summary0) = (self.state.clone(), self.summary.clone());
+                // `try ... with e -> send_exception`: the exceptions raised
+                // by the patch (`Invalid_argument "diff_pos_e"`,
+                // `Stack_overflow`) are answered too
+                let r = kappa_params::exception::catch(|| -> R<(kappa_kasa::frontend::diff::Summary, State, Json)> {
+                    let old_file_name = kappa_ds::json_read::to_string(&a[0]).map_err(|e| Fatal::Exn(Exn::of_json_read_error(&e)))?;
+                    let compil = kappa_grammar::ast::compil_of_json(&a[1]).map_err(|e| Fatal::Exn(Exn::of_json_read_error(&e)))?;
+                    let state = self.take()?;
+                    let summary = std::mem::take(&mut self.summary);
+                    let (summary, state) =
+                        crate::incremental::patch(None, false, &old_file_name, summary, state, move || crate::export_to::init_server_patch(compil))?;
+                    let (state, ast) = crate::export::get_compilation(state)?;
+                    Ok((summary, state, kappa_grammar::ast::compil_to_json(&ast)))
+                })
+                .unwrap_or_else(|e| Err(Fatal::Exn(e)));
+                match r {
+                    Ok((summary, s, j)) => {
+                        self.state = Some(s);
+                        self.summary = summary;
+                        Ok(self.send_response(id, j))
+                    }
+                    Err(Fatal::Exn(e)) => {
+                        self.state = state0;
+                        self.summary = summary0;
+                        Ok(send_exception(Some(id), e))
+                    }
                     Err(f) => Err(f),
                 }
             }
@@ -303,11 +340,6 @@ impl Agent {
                 let enable = jerr(kappa_ds::json_read::to_bool(&a[1]))?;
                 self.run(id, |s| Ok((crate::incremental::enable_or_disable_rule(enable, false, &[rule_id], s)?, Json::Null)))
             }
-            // the model patches of incremental KaSa are not ported yet
-            ("PATCH", 2) if args.is_some() => Ok(send_exception(
-                Some(id),
-                Exn::Failure("KaSaAgent (Rust): PATCH is not ported yet".into()),
-            )),
             _ => Ok(invalid(&data)),
         }
     }

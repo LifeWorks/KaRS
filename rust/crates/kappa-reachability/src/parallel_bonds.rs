@@ -141,13 +141,18 @@ fn apply_closure_to_tuples_of_interest(
 }
 
 /// `scan_rules` (the static information of the domain)
-fn scan_rules(static_: &GlobalStatic, local: &mut LocalStatic, error: Errors) -> Errors {
+fn scan_rules(static_: &GlobalStatic, local: &mut LocalStatic, error: Errors, start: CRuleId) -> Errors {
     let parameters = ah::get_parameter(static_);
     let compil = ah::get_cc_code(static_);
     let (error, ()) = ok(NearlyInfImperatif::fold(
         parameters,
         error,
-        &mut |_, error, rule_id, rule: EnrichedRule, ()| Ok((scan_rule(parameters, local, error, rule_id, &rule.e_rule_c_rule), ())),
+        &mut |_, error, rule_id, rule: EnrichedRule, ()| {
+            if rule_id < start {
+                return Ok((error, ()));
+            }
+            Ok((scan_rule(parameters, local, error, rule_id, &rule.e_rule_c_rule), ()))
+        },
         &compil.rules,
         (),
     ));
@@ -181,7 +186,7 @@ fn scan_rules(static_: &GlobalStatic, local: &mut LocalStatic, error: Errors) ->
 pub fn initialize(static_: &GlobalStatic, dynamic: &mut GlobalDynamic, error: Errors) -> (Errors, Box<dyn Domain>, Vec<Event>) {
     let _ = dynamic;
     let mut local = pbs::init_local_static();
-    let error = scan_rules(static_, &mut local, error);
+    let error = scan_rules(static_, &mut local, error, 0);
     (
         error,
         Box::new(ParallelBondsDomain {
@@ -609,6 +614,47 @@ fn export_with_formula(
 }
 
 impl Domain for ParallelBondsDomain {
+    /// `initialize ?patch`: the former information, the rules from
+    /// `next_rule` on scanned (17e2, uncommitted)
+    fn patch(
+        &mut self,
+        static_: &GlobalStatic,
+        _dynamic: &mut GlobalDynamic,
+        error: Errors,
+        new_elts: &kappa_kasa::frontend::diff::NewIndexs,
+        _modified_agents: &mut crate::analyzer_domain_sig::ModifiedAgents,
+    ) -> (Errors, Vec<Event>) {
+        let error = scan_rules(static_, &mut self.local_static, error, new_elts.next_rule);
+        (error, Vec::new())
+    }
+
+    fn map_mvbdu(
+        &mut self,
+        static_: &GlobalStatic,
+        dynamic: &mut GlobalDynamic,
+        error: Errors,
+        f: &mut crate::analyzer_domain_sig::MvbduMap<'_>,
+    ) -> Errors {
+        let parameters = ah::get_parameter(static_).clone();
+        let handler = ah::get_mvbdu_handler(dynamic).clone();
+        let (error, handler, store_value) = crate::analyzer_domain_sig::map_mvbdu_map(&parameters, error, handler, &self.store_value, f);
+        ah::set_mvbdu_handler(handler, dynamic);
+        self.store_value = store_value;
+        error
+    }
+
+
+    /// `add_initial_state ~new_init:false`: nothing (17e2, uncommitted)
+    fn add_former_initial_state(
+        &mut self,
+        _static_: &GlobalStatic,
+        _dynamic: &mut GlobalDynamic,
+        error: Errors,
+        _initial_state: &InitialState,
+        _modified_agents: Option<&crate::analyzer_domain_sig::ModifiedAgents>,
+    ) -> (Errors, Vec<Event>) {
+        (error, Vec::new())
+    }
     fn complete_wake_up_relation(&self, static_: &GlobalStatic, error: Errors, wake_up: SiteToRulesTmp) -> (Errors, SiteToRulesTmp) {
         let parameters = ah::get_parameter(static_);
         let local = &self.local_static;

@@ -58,8 +58,55 @@ pub type SideEffectTarget = (CAgentName, CSiteName, (CState, kappa_mvbdu::mvbdu_
 /// and local dynamic information) and its events
 pub type DomainInit = fn(&GlobalStatic, &mut GlobalDynamic, Errors) -> (Errors, Box<dyn Domain>, Vec<Event>);
 
+/// `modified_agents`: the agent types with a new covering class, and
+/// whether there is one (incremental analysis) (17e2, uncommitted)
+pub type ModifiedAgents = (kappa_kasa::frontend::ckappa_sig::QuickNearlyInf<bool>, bool);
+
+/// the mvbdu map of `map_mvbdu` (`f parameters errors handler mvbdu`)
+pub type MvbduMap<'a> = dyn FnMut(
+        &Parameters,
+        Errors,
+        crate::mvbdu_api::MvbduHandler,
+        &kappa_mvbdu::mvbdu_sig::Mvbdu,
+    ) -> (Errors, crate::mvbdu_api::MvbduHandler, kappa_mvbdu::mvbdu_sig::Mvbdu)
+    + 'a;
+
 /// `module type Domain`
 pub trait Domain {
+    /// `initialize ?patch:(static, local, new_elts) ~modified_agents
+    /// global_static global_dynamic error` (incremental analysis): the
+    /// domain extends its former static and dynamic information with the
+    /// rules, initial states, agents and sites of `new_elts` on
+    /// (17e2, uncommitted)
+    fn patch(
+        &mut self,
+        static_: &GlobalStatic,
+        dynamic: &mut GlobalDynamic,
+        error: Errors,
+        new_elts: &kappa_kasa::frontend::diff::NewIndexs,
+        modified_agents: &mut ModifiedAgents,
+    ) -> (Errors, Vec<Event>);
+
+    /// `add_initial_state ~new_init:false ?patch ?modified_agents`: a
+    /// former initial state, after a patch (most domains ignore `new_init`)
+    /// (17e2, uncommitted)
+    fn add_former_initial_state(
+        &mut self,
+        static_: &GlobalStatic,
+        dynamic: &mut GlobalDynamic,
+        error: Errors,
+        initial_state: &InitialState,
+        _modified_agents: Option<&ModifiedAgents>,
+    ) -> (Errors, Vec<Event>) {
+        self.add_initial_state(static_, dynamic, error, initial_state)
+    }
+
+    /// `map_mvbdu f errors static dynamic` (most domains have no mvbdu
+    /// to map) (17e2, uncommitted)
+    fn map_mvbdu(&mut self, _static_: &GlobalStatic, _dynamic: &mut GlobalDynamic, error: Errors, _f: &mut MvbduMap<'_>) -> Errors {
+        error
+    }
+
     /// `complete_wake_up_relation static error wake_up`
     fn complete_wake_up_relation(
         &self,
@@ -171,4 +218,53 @@ pub fn dummy_dead_rules() -> DeadRulesFn {
 /// `Analyzer_headers.dummy_side_effects` as a [`SideEffectsFn`]
 pub fn dummy_side_effects() -> SideEffectsFn {
     Rc::new(|_, error, _| (error, None))
+}
+
+/// `map_store_value parameters error handler f store_value` over a
+/// `Rule_nearly_Inf_Int_storage_Imperatif` (or the agent-type one) of
+/// mvbdus (the array is updated in place) (17e2, uncommitted)
+pub fn map_mvbdu_array(
+    parameters: &Parameters,
+    error: Errors,
+    handler: crate::mvbdu_api::MvbduHandler,
+    store_value: &<kappa_toolset::int_storage::NearlyInfImperatif as kappa_toolset::int_storage::Storage>::T<
+        kappa_mvbdu::mvbdu_sig::Mvbdu,
+    >,
+    f: &mut MvbduMap<'_>,
+) -> (
+    Errors,
+    (
+        crate::mvbdu_api::MvbduHandler,
+        <kappa_toolset::int_storage::NearlyInfImperatif as kappa_toolset::int_storage::Storage>::T<
+            kappa_mvbdu::mvbdu_sig::Mvbdu,
+        >,
+    ),
+) {
+    use kappa_toolset::int_storage::{NearlyInfImperatif, Storage};
+    kappa_kasa::ok(NearlyInfImperatif::fold(
+        parameters,
+        error,
+        &mut |p, e, k, data: kappa_mvbdu::mvbdu_sig::Mvbdu, (handler, store_value)| {
+            let (e, handler, data2) = f(p, e, handler, &data);
+            let (e, store_value) = NearlyInfImperatif::set(p, e, k, data2, store_value)?;
+            Ok((e, (handler, store_value)))
+        },
+        store_value,
+        (handler, store_value.clone()),
+    ))
+}
+
+/// `Map.map_with_logs parameters error handler f map` over a map of mvbdus
+/// (keys in increasing order) (17e2, uncommitted)
+pub fn map_mvbdu_map<K: Ord + Clone>(
+    parameters: &Parameters,
+    error: Errors,
+    handler: crate::mvbdu_api::MvbduHandler,
+    m: &kappa_ds::map::Map<K, kappa_mvbdu::mvbdu_sig::Mvbdu>,
+    f: &mut MvbduMap<'_>,
+) -> (Errors, crate::mvbdu_api::MvbduHandler, kappa_ds::map::Map<K, kappa_mvbdu::mvbdu_sig::Mvbdu>) {
+    m.fold((error, handler, kappa_ds::map::Map::empty()), &mut |k: &K, v: &kappa_mvbdu::mvbdu_sig::Mvbdu, (error, handler, out)| {
+        let (error, handler, v2) = f(parameters, error, handler, v);
+        (error, handler, out.add(k.clone(), v2))
+    })
 }

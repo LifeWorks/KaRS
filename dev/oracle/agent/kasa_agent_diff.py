@@ -14,7 +14,10 @@ the same streams every run) are sent to both agents on stdin; stdout
 A stream holds requests before the first INIT, INITs of the model (and
 of other models, and broken ASTs), every request kind of kasa_mpi.ml with
 valid and invalid arguments (accuracy levels, radii, origins), invalid
-requests and malformed messages; a request that makes OCaml's agent die
+requests and malformed messages, PATCH requests (17e2, uncommitted): the
+AST of an edited copy of the model (kasa_incremental_compare.edit_model) as
+a patch of the model's file, of the model itself, of another model, a broken
+AST, a wrong file name; a request that makes OCaml's agent die
 (an exception escaping Lwt_main.run) ends the stream on both sides.
 Fixed command-line cases (help, bad options, delimiters) run once.
 
@@ -42,6 +45,7 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 sys.path.insert(0, os.path.join(REPO, "dev", "fuzz"))
 sys.path.insert(0, os.path.join(REPO, "dev", "oracle"))
 import golden  # noqa: E402
+import kasa_incremental_compare  # noqa: E402
 GOLDEN = golden.mode()
 G = golden.store("kasa_agent")
 D = b"\x1e"
@@ -223,7 +227,58 @@ def malformed(r):
                      b'/* c */{"id":3,"data":"DEAD_AGENTS"}', b'{"id":1,"data":"a\\u00e9\\n"}'])
 
 
-def stream(r, ast, others, n):
+def file_names(ast):
+    """the file names of the positions of an AST (bytes): its `filenames`
+    (the positions are indices into them) and the inline ones"""
+    res = []
+
+    def walk(j):
+        if isinstance(j, dict):
+            f = j.get("file")
+            if isinstance(f, str) and f not in res:
+                res.append(f)
+            for v in j.values():
+                walk(v)
+        elif isinstance(j, list):
+            for v in j:
+                walk(v)
+    try:
+        j = json.loads(ast)
+    except ValueError:
+        return res
+    if isinstance(j, dict) and isinstance(j.get("filenames"), list):
+        res += [f for f in j["filenames"] if isinstance(f, str) and f]
+    walk(j)
+    return res
+
+
+def patch_request(r, mid, ast, others, edited):
+    """a PATCH request: ["PATCH", old_file_name, compil] (17e2, uncommitted)"""
+    names = file_names(ast) or ["model.ka"]
+    x = r.random()
+    if edited and x < 0.6:
+        compil = r.choice(edited)
+    elif x < 0.7:
+        compil = ast
+    elif x < 0.8 and others:
+        compil = r.choice(others)
+    elif x < 0.88:
+        compil = mutate_ast(r, ast)
+    else:
+        compil = r.choice(edited) if edited else ast
+    y = r.random()
+    if y < 0.85:
+        name = json.dumps(r.choice(names)).encode()
+    elif y < 0.95:
+        name = r.choice([b'"other.ka"', b'""', b'"v0.ka"'])
+    else:
+        name = r.choice([b"3", b"null", b'["x.ka"]'])
+    if r.random() < 0.03:
+        return b'{"id":%d,"data":["PATCH",%s]}' % (mid, compil)
+    return b'{"id":%d,"data":["PATCH",%s,%s]}' % (mid, name, compil)
+
+
+def stream(r, ast, others, n, edited=()):
     msgs = []
     mid = [0]
 
@@ -249,6 +304,9 @@ def stream(r, ast, others, n):
             msgs.append(init(r.choice(others)))
         elif x < 0.09:
             msgs.append(init(ast))
+        elif x < 0.14:
+            mid[0] += 1
+            msgs.append(patch_request(r, mid[0], ast, others, edited))
         else:
             msgs.append(msg(request(r, n)))
     return D.join(msgs) + D
@@ -318,6 +376,39 @@ def main():
     with ThreadPoolExecutor(a.jobs) as ex:
         list(ex.map(get_ast, ms))
     valid = [(m, asts[(m[0], m[1])]) for m in ms if asts.get((m[0], m[1]))]
+    # the edited copies of each syntax-4 single-file model, as ASTs whose
+    # positions name the model's file (the patches of PATCH requests)
+    # (17e2, uncommitted)
+    edited = {}
+    pdir = os.path.join(out, "patch-models")
+
+    def get_edited(m):
+        src, name, syn, files = m
+        res = []
+        if str(syn) == "4" and len(files) == 1:
+            try:
+                text = open(files[0], errors="replace").read()
+            except OSError:
+                text = None
+            if text is not None and len(text) <= 20000:
+                for v in range(2):
+                    rr = random.Random("patch %d|%s|%s|%d" % (a.seed, src, name, v))
+                    d = os.path.join(pdir, "%s-%s-%d" % (src, name.replace("/", "_").replace(" ", "+")[:120], v))
+                    os.makedirs(d, exist_ok=True)
+                    p = os.path.join(d, os.path.basename(files[0]))
+                    with open(p, "w") as f:
+                        f.write(kasa_incremental_compare.edit_model(rr, text))
+                    try:
+                        e = ast_of(a.ast, syn, [p], d, a.timeout, "patch:%s:%s:%d" % (src, name, v))
+                    except golden.Missing:
+                        e = None
+                    if e:
+                        # the positions of the edited copy name the model's file
+                        res.append(e.replace(json.dumps(p).encode(), json.dumps(files[0]).encode()))
+        edited[(src, name)] = res
+
+    with ThreadPoolExecutor(a.jobs) as ex:
+        list(ex.map(get_edited, [m for m, _ in valid]))
     pool = [x for _, x in valid if len(x) < 200000]
     stats = {}
     fails = os.path.join(out, "fail")
@@ -326,7 +417,7 @@ def main():
         (src, name, _syn, _files), ast, k = job
         r = random.Random("%d|%s|%s|%d" % (a.seed, src, name, k))
         others = [r.choice(pool) for _ in range(2)] if pool and r.random() < 0.3 else []
-        data = stream(r, ast, others, size_of(ast))
+        data = stream(r, ast, others, size_of(ast), edited.get((src, name), ()))
         try:
             o = run_ocaml(a.ocaml, data, a.timeout, work)
         except golden.Missing:

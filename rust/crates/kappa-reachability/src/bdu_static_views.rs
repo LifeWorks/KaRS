@@ -64,10 +64,39 @@ pub type SiteToRenamedSiteList = <AMv as Storage>::T<Vec<(CvId, CMvbduVar)>>;
 pub struct BduAnalysisStatic {
     pub store_proj_bdu_creation_restriction_map: RuleMap<AgentCvMap<Mvbdu>>,
     pub store_modif_list_restriction_map: AgentsRuleCvMap<HconsedAssociationList>,
+    /// `store_patch_modif_list_restriction_map` (the wake-up relation is
+    /// completed with it; reset by a patch) (17e2, uncommitted)
+    pub store_patch_modif_list_restriction_map: AgentsRuleCvMap<HconsedAssociationList>,
     pub store_proj_bdu_potential_restriction_map:
         RuleMap<AgentSiteCvMap<(Mvbdu, HconsedAssociationList)>>,
     pub store_proj_bdu_test_restriction: RuleMap<AgentsCvMap<Mvbdu>>,
     pub site_to_renamed_site_list: SiteToRenamedSiteList,
+}
+
+/// the context of a former rule scanned again after a patch
+/// (`?start_cv ~new_rule:false ~modified_agents`); `None` for a new rule
+/// (17e2, uncommitted)
+pub type OldRuleCtx<'a> = Option<(Option<&'a kappa_kasa::frontend::ckappa_sig::NearlyInf<CvId>>, &'a crate::covering_classes_main::ModifiedAgents)>;
+
+/// `is_there_new_cv_in_agent ~modified_agents || new_rule`, then
+/// `compute_cv_max ?start_cv` (17e2, uncommitted)
+fn old_rule_filter(ctx: OldRuleCtx<'_>, parameters: &Parameters, error: Errors, agent_type: CAgentName) -> (Errors, Option<i64>) {
+    match ctx {
+        None => (error, Some(-1)),
+        Some((start_cv, modified_agents)) => {
+            let (error, b) = crate::covering_classes_main::is_there_new_cv_in_agent(modified_agents, parameters, error, agent_type);
+            if !b {
+                return (error, None);
+            }
+            let (error, cv_max) = crate::covering_classes_main::compute_cv_max(start_cv, parameters, error, agent_type);
+            (error, Some(cv_max))
+        }
+    }
+}
+
+/// `reset store_result` (17e2, uncommitted)
+pub fn reset(store_result: &BduAnalysisStatic) -> BduAnalysisStatic {
+    BduAnalysisStatic { store_patch_modif_list_restriction_map: AgentsRuleCvMap::empty(), ..store_result.clone() }
 }
 
 /// `init_bdu_analysis_static parameters error`
@@ -81,6 +110,7 @@ pub fn init_bdu_analysis_static(
         BduAnalysisStatic {
             store_proj_bdu_creation_restriction_map: RuleMap::empty(),
             store_modif_list_restriction_map: AgentsRuleCvMap::empty(),
+            store_patch_modif_list_restriction_map: AgentsRuleCvMap::empty(),
             store_proj_bdu_potential_restriction_map: RuleMap::empty(),
             store_proj_bdu_test_restriction: RuleMap::empty(),
             site_to_renamed_site_list: init_site_to_renamed_site_list,
@@ -412,13 +442,25 @@ pub fn collect_proj_bdu_creation_restriction_map(
         },
         &store_bdu_creation_restriction_map,
     );
-    ((error, handler_bdu), add_all(&store_result2, store_result))
+    // `Rule_setmap.Map.fold add_map store_result' store_result`: a rule's
+    // former map is merged with the new one (`Map.merge`, a concatenation:
+    // the new keys follow the former ones; a model patch adds the entries of
+    // the new covering classes of a former rule) (17e2, uncommitted)
+    let store_result = store_result2.fold(store_result, &mut |k, data, m| {
+        let new_data = match m.find_option(k) {
+            None => data.clone(),
+            Some(a) => AgentCvMap::merge(a, data),
+        };
+        m.add(*k, new_data)
+    });
+    ((error, handler_bdu), store_result)
 }
 
 // ---------------------------------------------------------------- modification
 
 /// `get_pair_cv_map_with_restriction_modification parameters error agent triple_list`
 fn get_pair_cv_map_with_restriction_modification(
+    cv_max: i64,
     parameters: &Parameters,
     error: Errors,
     agent: &kappa_kasa::frontend::cckappa_sig::ProperAgent<SiteMap<Port<Interval<CState>>>>,
@@ -427,6 +469,9 @@ fn get_pair_cv_map_with_restriction_modification(
     let mut error = error;
     let mut current_list = Vec::new();
     for (cv_id, list, set) in triple_list {
+        if crate::covering_classes_main::ignore_cv(cv_max, *cv_id) {
+            continue;
+        }
         let (e, (map_new_index_forward, _)) =
             crate::common_map::new_index_pair_map(parameters, error, list);
         let (e, agent_interface) = to_site_or_guard_map(parameters, e, &agent.agent_interface);
@@ -460,15 +505,18 @@ fn get_pair_cv_map_with_restriction_modification(
 }
 
 /// `collect_modif_list_restriction_map parameters handler error rule_id rule store_remanent_triple store_result`
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn collect_modif_list_restriction_map(
+    ctx: OldRuleCtx<'_>,
     parameters: &Parameters,
     handler: Handler,
     error: Errors,
     rule_id: CRuleId,
     rule: &Rule,
     store_remanent_triple: &QuickNearlyInf<Vec<Triple>>,
-    store_result: AgentsRuleCvMap<HconsedAssociationList>,
-) -> (Errors, (Handler, AgentsRuleCvMap<HconsedAssociationList>)) {
+    store_result: (AgentsRuleCvMap<HconsedAssociationList>, AgentsRuleCvMap<HconsedAssociationList>),
+) -> (Errors, (Handler, (AgentsRuleCvMap<HconsedAssociationList>, AgentsRuleCvMap<HconsedAssociationList>))) {
+    type St = (AgentsRuleCvMap<HconsedAssociationList>, AgentsRuleCvMap<HconsedAssociationList>);
     let diff_direct: &DiffViews = &rule.diff_direct;
     ok(Q::fold(
         parameters,
@@ -477,17 +525,21 @@ pub fn collect_modif_list_restriction_map(
               error,
               agent_id,
               agent_modif: kappa_kasa::frontend::cckappa_sig::ProperAgent<SiteMap<Port<Interval<CState>>>>,
-              (handler, store_result): (Handler, AgentsRuleCvMap<HconsedAssociationList>)| {
+              (handler, store_result): (Handler, St)| {
             if agent_modif.agent_interface.is_empty() {
                 return Ok((error, (handler, store_result)));
             }
             let agent_type = agent_modif.agent_name;
+            let (error, cv_max) = match old_rule_filter(ctx, parameters, error, agent_type) {
+                (error, None) => return Ok((error, (handler, store_result))),
+                (error, Some(cv_max)) => (error, cv_max),
+            };
             let (error, triple_list) = match Q::get(parameters, error, agent_type, store_remanent_triple)? {
                 (error, None) => warn(parameters, error, (FILE, 423), "", Exn::Exit, Vec::new()),
                 (error, Some(x)) => (error, x),
             };
             let (error, get_pair_list) =
-                get_pair_cv_map_with_restriction_modification(parameters, error, &agent_modif, &triple_list);
+                get_pair_cv_map_with_restriction_modification(cv_max, parameters, error, &agent_modif, &triple_list);
             let mut acc = (error, handler, store_result);
             for (cv_id, map_res) in &get_pair_list {
                 let (error, handler, store_result) = acc;
@@ -503,9 +555,12 @@ pub fn collect_modif_list_restriction_map(
                     None => warn(parameters, error, (FILE, 453), "", Exn::Exit, l),
                 });
                 let (error, handler, list_a) = views_bdu::build_association_list(parameters, handler, error, &pair_list);
-                let (error, store_result) =
-                    wmap::add_or_overwrite(parameters, error, (agent_id, agent_type, rule_id, *cv_id), list_a, &store_result);
-                acc = (error, handler, store_result);
+                let (main, patch) = store_result;
+                let (error, main) =
+                    wmap::add_or_overwrite(parameters, error, (agent_id, agent_type, rule_id, *cv_id), list_a.clone(), &main);
+                let (error, patch) =
+                    wmap::add_or_overwrite(parameters, error, (agent_id, agent_type, rule_id, *cv_id), list_a, &patch);
+                acc = (error, handler, (main, patch));
             }
             let (error, handler, store_result) = acc;
             Ok((error, (handler, store_result)))
@@ -784,9 +839,23 @@ pub fn get_pair_cv_map_with_restriction_views(
     agent: &IntervalAgent,
     triple_list: &[Triple],
 ) -> (Errors, Vec<(CvId, MvbduVarMap<Interval<CState>>)>) {
+    get_pair_cv_map_with_restriction_views_cv(-1, parameters, error, agent, triple_list)
+}
+
+/// `get_pair_cv_map_with_restriction_views ~cv_max` (17e2, uncommitted)
+pub fn get_pair_cv_map_with_restriction_views_cv(
+    cv_max: i64,
+    parameters: &Parameters,
+    error: Errors,
+    agent: &IntervalAgent,
+    triple_list: &[Triple],
+) -> (Errors, Vec<(CvId, MvbduVarMap<Interval<CState>>)>) {
     let mut error = error;
     let mut current_list = Vec::new();
     for (cv_id, list, set) in triple_list {
+        if crate::covering_classes_main::ignore_cv(cv_max, *cv_id) {
+            continue;
+        }
         let (e, (map_new_index_forward, _)) =
             crate::common_map::new_index_pair_map(parameters, error, list);
         let (e, agent_interface) = to_site_or_guard_map(parameters, e, &agent.agent_interface);
@@ -817,6 +886,7 @@ pub fn get_pair_cv_map_with_restriction_views(
 /// `collect_bdu_test_restriction_map parameters handler error rule_id rule store_remanent_triple store_result guard_mvbdus`
 #[allow(clippy::too_many_arguments)]
 pub fn collect_bdu_test_restriction_map(
+    ctx: OldRuleCtx<'_>,
     parameters: &Parameters,
     handler: Handler,
     error: Errors,
@@ -836,6 +906,15 @@ pub fn collect_bdu_test_restriction_map(
                 Agent::UnknownAgent(..) | Agent::Ghost => Ok((error, (handler, store_result))),
                 Agent::DeadAgent(agent, ..) => {
                     let agent_type = agent.agent_name;
+                    let error = match ctx {
+                        None => error,
+                        Some((_, modified_agents)) => {
+                            match crate::covering_classes_main::is_there_new_cv_in_agent(modified_agents, parameters, error, agent_type) {
+                                (error, false) => return Ok((error, (handler, store_result))),
+                                (error, true) => error,
+                            }
+                        }
+                    };
                     let (error, triple_list) = match Q::unsafe_get(
                         parameters,
                         error,
@@ -856,6 +935,10 @@ pub fn collect_bdu_test_restriction_map(
                 }
                 Agent::Agent(agent) => {
                     let agent_type = agent.agent_name;
+                    let (error, cv_max) = match old_rule_filter(ctx, parameters, error, agent_type) {
+                        (error, None) => return Ok((error, (handler, store_result))),
+                        (error, Some(cv_max)) => (error, cv_max),
+                    };
                     let (error, triple_list) = match Q::unsafe_get(
                         parameters,
                         error,
@@ -865,7 +948,8 @@ pub fn collect_bdu_test_restriction_map(
                         (error, None) => (error, Vec::new()),
                         (error, Some(x)) => (error, x),
                     };
-                    let (error, get_pair_list) = get_pair_cv_map_with_restriction_views(
+                    let (error, get_pair_list) = get_pair_cv_map_with_restriction_views_cv(
+                        cv_max,
                         parameters,
                         error,
                         &agent,
@@ -913,6 +997,7 @@ pub fn collect_bdu_test_restriction_map(
 /// `collect_proj_bdu_test_restriction parameters handler_kappa error rule_id rule store_remanent_triple store_result store_guard_bdu`
 #[allow(clippy::too_many_arguments)]
 pub fn collect_proj_bdu_test_restriction(
+    ctx: OldRuleCtx<'_>,
     parameters: &Parameters,
     handler: Handler,
     error: Errors,
@@ -923,6 +1008,7 @@ pub fn collect_proj_bdu_test_restriction(
     store_guard_bdu: &RuleMap<Mvbdu>,
 ) -> ((Errors, Handler), RuleMap<AgentsCvMap<Mvbdu>>) {
     let (error, (handler, store_bdu_test_restriction_map)) = collect_bdu_test_restriction_map(
+        ctx,
         parameters,
         handler,
         error,
@@ -1005,6 +1091,7 @@ pub fn collect_proj_bdu_test_restriction_pattern(
 /// `scan_rule_static parameters log_info error handler_bdu rule_id rule store_remanent_triple store_potential_side_effects _compil store_result guard_mvbdus restriction_bdu`
 #[allow(clippy::too_many_arguments)]
 pub fn scan_rule_static(
+    ctx: OldRuleCtx<'_>,
     parameters: &Parameters,
     log_info: LogInfo,
     error: Errors,
@@ -1034,21 +1121,23 @@ pub fn scan_rule_static(
             store_result.store_proj_bdu_creation_restriction_map,
             guard_mvbdus,
         );
-    let (error, (handler_bdu, store_modif_list_restriction_map)) =
+    let (error, (handler_bdu, (store_modif_list_restriction_map, store_patch_modif_list_restriction_map))) =
         collect_modif_list_restriction_map(
+            ctx,
             parameters,
             handler_bdu,
             error,
             rule_id,
             rule,
             store_remanent_triple,
-            store_result.store_modif_list_restriction_map,
+            (store_result.store_modif_list_restriction_map, store_result.store_patch_modif_list_restriction_map),
         );
     // the potential side effects are no longer collected per rule: once,
     // in `scan_rule_set`, before the rules (9eab3046a) (17d2, uncommitted)
     let _ = store_potential_side_effects;
     let store_proj_bdu_potential_restriction_map = store_result.store_proj_bdu_potential_restriction_map;
     let ((error, handler_bdu), store_proj_bdu_test_restriction) = collect_proj_bdu_test_restriction(
+        ctx,
         parameters,
         handler_bdu,
         error,
@@ -1072,6 +1161,7 @@ pub fn scan_rule_static(
         BduAnalysisStatic {
             store_proj_bdu_creation_restriction_map,
             store_modif_list_restriction_map,
+            store_patch_modif_list_restriction_map,
             store_proj_bdu_potential_restriction_map,
             store_proj_bdu_test_restriction,
             site_to_renamed_site_list: store_result.site_to_renamed_site_list,
@@ -1093,6 +1183,48 @@ pub fn scan_rule_set(
     guard_mvbdus: &RuleMap<Mvbdu>,
 ) -> (Errors, (Handler, LogInfo, BduAnalysisStatic)) {
     let (error, init) = init_bdu_analysis_static(parameters, error);
+    scan_rule_set_gen(
+        None,
+        parameters,
+        log_info,
+        handler_bdu,
+        error,
+        handler_kappa,
+        compiled,
+        store_potential_side_effects,
+        store_remanent_triple,
+        store_remanent_triple,
+        guard_mvbdus,
+        init,
+    )
+}
+
+/// the patch arguments of `scan_rule_set ?start ?start_cv
+/// ~modified_agents` (17e2, uncommitted)
+pub struct ScanPatch<'a> {
+    pub start: CRuleId,
+    pub start_cv: Option<&'a kappa_kasa::frontend::ckappa_sig::NearlyInf<CvId>>,
+    pub modified_agents: &'a crate::covering_classes_main::ModifiedAgents,
+}
+
+/// `scan_rule_set ?start ?start_cv ~patch_store_remanent_triple
+/// ~modified_agents ... init`: the former rules are scanned on the triples
+/// of the new classes, the new ones on all the triples (17e2, uncommitted)
+#[allow(clippy::too_many_arguments)]
+pub fn scan_rule_set_gen(
+    patch: Option<&ScanPatch<'_>>,
+    parameters: &Parameters,
+    log_info: LogInfo,
+    handler_bdu: Handler,
+    error: Errors,
+    handler_kappa: &KappaHandler,
+    compiled: &Compil,
+    store_potential_side_effects: &PotentialSideEffects,
+    store_remanent_triple: &QuickNearlyInf<Vec<Triple>>,
+    patch_store_remanent_triple: &QuickNearlyInf<Vec<Triple>>,
+    guard_mvbdus: &RuleMap<Mvbdu>,
+    init: BduAnalysisStatic,
+) -> (Errors, (Handler, LogInfo, BduAnalysisStatic)) {
     let nsites = handler::get_nsites(handler_kappa);
     // the potential side effects of every rule, before the rules, on the
     // triples of the new covering classes (all of them without a patch)
@@ -1101,47 +1233,47 @@ pub fn scan_rule_set(
         parameters,
         handler_bdu,
         error,
-        store_remanent_triple,
+        patch_store_remanent_triple,
         store_potential_side_effects,
         guard_mvbdus,
     );
     let init = BduAnalysisStatic { store_proj_bdu_potential_restriction_map, ..init };
-    let (error, (handler_bdu, log_info, store_results)) =
-        ok(
-            N::fold(
+    let start = patch.map(|p| p.start).unwrap_or(0);
+    let (error, (handler_bdu, log_info, store_results)) = ok(N::fold(
+        parameters,
+        error,
+        &mut |parameters,
+              error,
+              rule_id,
+              rule: kappa_kasa::frontend::cckappa_sig::EnrichedRule,
+              (handler_bdu, log_info, store_result): (Handler, LogInfo, BduAnalysisStatic)| {
+            // `fold_two_steps ?start`
+            let (ctx, triples): (OldRuleCtx<'_>, _) = match patch {
+                Some(p) if rule_id < start => (Some((p.start_cv, p.modified_agents)), patch_store_remanent_triple),
+                _ => (None, store_remanent_triple),
+            };
+            let (error, log_info, handler_bdu, store_result) = scan_rule_static(
+                ctx,
                 parameters,
+                log_info,
                 error,
-                &mut |parameters,
-                      error,
-                      rule_id,
-                      rule: kappa_kasa::frontend::cckappa_sig::EnrichedRule,
-                      (handler_bdu, log_info, store_result): (
-                    Handler,
-                    LogInfo,
-                    BduAnalysisStatic,
-                )| {
-                    let (error, log_info, handler_bdu, store_result) = scan_rule_static(
-                        parameters,
-                        log_info,
-                        error,
-                        handler_bdu,
-                        rule_id,
-                        &rule.e_rule_c_rule,
-                        store_remanent_triple,
-                        store_potential_side_effects,
-                        store_result,
-                        guard_mvbdus,
-                    );
-                    Ok((error, (handler_bdu, log_info, store_result)))
-                },
-                &compiled.rules,
-                (handler_bdu, log_info, init),
-            ),
-        );
+                handler_bdu,
+                rule_id,
+                &rule.e_rule_c_rule,
+                triples,
+                store_potential_side_effects,
+                store_result,
+                guard_mvbdus,
+            );
+            Ok((error, (handler_bdu, log_info, store_result)))
+        },
+        &compiled.rules,
+        (handler_bdu, log_info, init),
+    ));
     let (error, site_to_renamed_site_list) = collect_site_to_renamed_site_list(
         parameters,
         error,
-        store_remanent_triple,
+        if patch.is_none() { store_remanent_triple } else { patch_store_remanent_triple },
         nsites,
         store_results.site_to_renamed_site_list.clone(),
     );

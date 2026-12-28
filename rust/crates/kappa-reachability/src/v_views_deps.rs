@@ -11,6 +11,7 @@ pub mod covering_classes_type {
 pub mod covering_classes_main {
     pub use crate::covering_classes_main::{
         compute_cv_max, empty_modified_agents, ignore_cv, is_there_new_cv_in_agent, scan_predicate_covering_classes,
+        scan_predicate_covering_classes_patch,
         ModifiedAgents,
     };
 }
@@ -18,7 +19,8 @@ pub mod covering_classes_main {
 pub mod bdu_static_views {
     pub use crate::bdu_static_views::{
         get_pair_cv_map_with_missing_association_creation, get_pair_cv_map_with_restriction_views, init_bdu_analysis_static,
-        init_bdu_analysis_static_pattern, scan_rule_set, scan_rule_set_pattern, BduAnalysisStatic, BduAnalysisStaticPattern,
+        init_bdu_analysis_static_pattern, reset, scan_rule_set, scan_rule_set_gen, scan_rule_set_pattern, BduAnalysisStatic,
+        BduAnalysisStaticPattern, ScanPatch,
     };
 }
 

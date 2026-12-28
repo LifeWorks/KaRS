@@ -348,9 +348,40 @@ pub fn scan_rule_set_covering_classes(
     handler: &KappaHandler,
     rules: &<N as Storage>::T<kappa_kasa::frontend::cckappa_sig::EnrichedRule>,
 ) -> (Errors, CoveringClasses) {
+    scan_rule_set_covering_classes_gen(None, parameters, error, handler, rules)
+}
+
+/// `scan_rule_set_covering_classes ?start`: with new indexes, only the
+/// new sites become singleton classes and only the new rules are scanned
+/// (17e2, uncommitted)
+pub fn scan_rule_set_covering_classes_gen(
+    start: Option<&kappa_kasa::frontend::diff::NewIndexs>,
+    parameters: &Parameters,
+    error: Errors,
+    handler: &KappaHandler,
+    rules: &<N as Storage>::T<kappa_kasa::frontend::cckappa_sig::EnrichedRule>,
+) -> (Errors, CoveringClasses) {
     let n_agents = handler.nagents;
     let (error, init_modif_map) = ok(Q::create_biggest_key(parameters, error, n_agents));
     let (error, init_class) = ok(Q::create_biggest_key(parameters, error, n_agents));
+    let last_site = |parameters: &Parameters, error: Errors, ag: CAgentName| -> (Errors, CSiteName) {
+        match start {
+            None => (error, -1),
+            Some(new_index) => match &new_index.next_site_per_agent {
+                None => (error, -1),
+                Some(a) => match ok(N::unsafe_get(parameters, error, ag, a)) {
+                    (error, None) => {
+                        if ag >= new_index.next_agent {
+                            (error, -1)
+                        } else {
+                            warn(parameters, error, (FILE, 265), "This agent should be in the data-structure", Exn::Exit, -1)
+                        }
+                    }
+                    (error, Some(a)) => (error, a),
+                },
+            },
+        }
+    };
     // add each singleton as a covering class
     let (error, init_class) = ok(N::fold(
         parameters,
@@ -361,9 +392,13 @@ pub fn scan_rule_set_covering_classes(
               b: kappa_kasa::frontend::ckappa_sig::SiteDic,
               init_class: QuickNearlyInf<Vec<Vec<CSiteName>>>| {
             type St = QuickNearlyInf<Vec<Vec<CSiteName>>>;
+            let (error, last_site) = last_site(parameters, error, agent_type);
             let r = kappa_kasa::frontend::ckappa_sig::SiteDic::fold(
                 &mut |_, _, b, acc: Result<(Errors, St), Exn>| {
                     let (error, init_class) = acc?;
+                    if b <= last_site {
+                        return Ok((error, init_class));
+                    }
                     let (error, bool) =
                         handler::is_counter(parameters, error, handler, agent_type, b);
                     if bool {
@@ -393,14 +428,18 @@ pub fn scan_rule_set_covering_classes(
         store_modified_map: init_modif_map,
         store_covering_classes: init_class,
     };
+    let start_rule = start.map(|a| a.next_rule).unwrap_or(0);
     ok(N::fold(
         parameters,
         error,
         &mut |parameters,
               error,
-              _rule_id,
+              rule_id,
               rule: kappa_kasa::frontend::cckappa_sig::EnrichedRule,
               classes| {
+            if rule_id < start_rule {
+                return Ok((error, classes));
+            }
             Ok(scan_rule_covering_classes(
                 parameters,
                 error,
@@ -500,11 +539,31 @@ pub fn clean_classes(
     covering_classes: &[Vec<CSiteName>],
     nr_guard_parameters: CGuardParameter,
 ) -> (Errors, bool, Remanent, NewCvList) {
-    let (error, init_pointer) = ok(N::create(parameters, error, 0));
-    let init_store_dic = PairDic::init();
-    let init_remanent = Remanent {
-        store_pointer_backward: init_pointer,
-        store_dic: init_store_dic,
+    clean_classes_patch(None, parameters, error, covering_classes, nr_guard_parameters)
+}
+
+/// `clean_classes ?patch`: the former remanent of the agent type, if any
+/// (17e2, uncommitted)
+pub fn clean_classes_patch(
+    patch: Option<Remanent>,
+    parameters: &Parameters,
+    error: Errors,
+    covering_classes: &[Vec<CSiteName>],
+    nr_guard_parameters: CGuardParameter,
+) -> (Errors, bool, Remanent, NewCvList) {
+    let (error, init_remanent) = match patch {
+        Some(a) => (error, a),
+        None => {
+            let (error, init_pointer) = ok(N::create(parameters, error, 0));
+            let init_store_dic = PairDic::init();
+            (
+                error,
+                Remanent {
+                    store_pointer_backward: init_pointer,
+                    store_dic: init_store_dic,
+                },
+            )
+        }
     };
     let current_covering_classes = length_sorted(covering_classes);
     let mut acc = (error, false, init_remanent, NewCvList::new());
@@ -599,11 +658,46 @@ pub fn scan_rule_set_remanent(
     handler: &KappaHandler,
     rules: &<N as Storage>::T<kappa_kasa::frontend::cckappa_sig::EnrichedRule>,
 ) -> (Errors, RemanentResult) {
-    let (error, init_result) = ok(Q::create(parameters, error, 0));
+    scan_rule_set_remanent_gen(None, modified_agents, parameters, error, handler, rules)
+}
+
+/// `scan_rule_set_remanent ?patch:(former classes, new_indexs)`: the
+/// former remanents are extended with the classes of the new sites and of
+/// the new rules; `start_cv` is the first new class id of each former
+/// agent type (17e2, uncommitted)
+pub fn scan_rule_set_remanent_gen(
+    patch: Option<(&PredicateCoveringClasses, &kappa_kasa::frontend::diff::NewIndexs)>,
+    modified_agents: ModifiedAgents,
+    parameters: &Parameters,
+    error: Errors,
+    handler: &KappaHandler,
+    rules: &<N as Storage>::T<kappa_kasa::frontend::cckappa_sig::EnrichedRule>,
+) -> (Errors, RemanentResult) {
+    let (error, init_result, start, next_agent) = match patch {
+        None => {
+            let (error, init) = ok(Q::create(parameters, error, 0));
+            (error, init, None, 0)
+        }
+        Some((init_result, nr)) => (error, init_result.store_covering_classes_predicate.clone(), Some(nr), nr.next_agent),
+    };
     let (error, patch_remanent) = ok(Q::create(parameters, error, 0));
-    let start_cv: Option<NearlyInf<CvId>> = None;
+    let (error, start_cv): (Errors, Option<NearlyInf<CvId>>) = if next_agent == 0 {
+        (error, None)
+    } else {
+        let (error, a) = ok(N::init(parameters, error, next_agent - 1, &mut |parameters, error, id| {
+            match Q::unsafe_get(parameters, error, id, &init_result)? {
+                (error, None) => Ok((error, DUMMY_CV_ID)),
+                (error, Some(a)) => {
+                    let a: Remanent = a;
+                    let (error, a) = PairDic::last_entry(parameters, error, &a.store_dic);
+                    Ok((error, cct::next_cv_id(a)))
+                }
+            }
+        }));
+        (error, Some(a))
+    };
     let (error, store_covering_classes) =
-        scan_rule_set_covering_classes(parameters, error, handler, rules);
+        scan_rule_set_covering_classes_gen(start, parameters, error, handler, rules);
     let result_covering_classes = &store_covering_classes.store_covering_classes;
     type Acc = (QuickNearlyInf<Remanent>, ModifiedAgents, QuickNearlyInf<NewCvList>);
     let (error, (remanent_dictionary, modified_agents, patch_remanent)) = ok(Q::fold(
@@ -623,7 +717,9 @@ pub fn scan_rule_set_remanent(
                 (error, None) => (error, SiteMap::empty()),
                 (error, Some(m)) => (error, m),
             };
-            let (error, bool, store_remanent_dic, new_cv_list) = clean_classes(
+            let (error, patch) = Q::unsafe_get(parameters, error, agent_type, &init_remanent)?;
+            let (error, bool, store_remanent_dic, new_cv_list) = clean_classes_patch(
+                patch,
                 parameters,
                 error,
                 &covering_class,
@@ -743,6 +839,16 @@ pub fn site_covering_classes(
     error: Errors,
     patch_remanent: &QuickNearlyInf<NewCvList>,
 ) -> (Errors, AgentSiteOrGuardMap<Vec<CvId>>) {
+    site_covering_classes_patch(None, parameters, error, patch_remanent)
+}
+
+/// `site_covering_classes ?patch` (17e2, uncommitted)
+pub fn site_covering_classes_patch(
+    patch: Option<&PredicateCoveringClasses>,
+    parameters: &Parameters,
+    error: Errors,
+    patch_remanent: &QuickNearlyInf<NewCvList>,
+) -> (Errors, AgentSiteOrGuardMap<Vec<CvId>>) {
     ok(Q::fold(
         parameters,
         error,
@@ -767,7 +873,7 @@ pub fn site_covering_classes(
             Ok(acc)
         },
         patch_remanent,
-        AgentSiteOrGuardMap::empty(),
+        patch.map(|a| a.store_covering_classes_id.clone()).unwrap_or_else(AgentSiteOrGuardMap::empty),
     ))
 }
 
@@ -775,6 +881,16 @@ pub fn site_covering_classes(
 /// error _covering_classes` (folds over the new classes since 9eab3046a)
 /// (17d2, uncommitted)
 pub fn list_of_site_type_in_covering_class(
+    parameters: &Parameters,
+    error: Errors,
+    patch_remanent: &QuickNearlyInf<NewCvList>,
+) -> (Errors, AgentCvMap<Vec<CSiteOrGuardP>>) {
+    list_of_site_type_in_covering_class_patch(None, parameters, error, patch_remanent)
+}
+
+/// `list_of_site_type_in_covering_class ?patch` (17e2, uncommitted)
+pub fn list_of_site_type_in_covering_class_patch(
+    patch: Option<&PredicateCoveringClasses>,
     parameters: &Parameters,
     error: Errors,
     patch_remanent: &QuickNearlyInf<NewCvList>,
@@ -798,7 +914,7 @@ pub fn list_of_site_type_in_covering_class(
             Ok(acc)
         },
         patch_remanent,
-        AgentCvMap::empty(),
+        patch.map(|a| a.store_list_of_site_type_in_covering_classes.clone()).unwrap_or_else(AgentCvMap::empty),
     ))
 }
 
@@ -812,16 +928,35 @@ pub fn collect_remanent_triple(
     error: Errors,
     patch_remanent: &QuickNearlyInf<NewCvList>,
 ) -> (Errors, (QuickNearlyInf<TripleList>, QuickNearlyInf<TripleList>)) {
-    let (error, store_result) = ok(Q::create(parameters, error, 0));
+    collect_remanent_triple_patch(None, parameters, error, patch_remanent)
+}
+
+/// `collect_remanent_triple ?patch`: the triples of the new classes are
+/// consed onto the former ones (17e2, uncommitted)
+#[allow(clippy::type_complexity)]
+pub fn collect_remanent_triple_patch(
+    patch: Option<&PredicateCoveringClasses>,
+    parameters: &Parameters,
+    error: Errors,
+    patch_remanent: &QuickNearlyInf<NewCvList>,
+) -> (Errors, (QuickNearlyInf<TripleList>, QuickNearlyInf<TripleList>)) {
+    let (error, store_result) = match patch {
+        None => ok(Q::create(parameters, error, 0)),
+        Some(a) => (error, a.store_remanent_triple.clone()),
+    };
     let (error, patch_store_result) = ok(Q::create(parameters, error, 0));
     type Acc = (QuickNearlyInf<TripleList>, QuickNearlyInf<TripleList>);
     ok(Q::fold(
         parameters,
         error,
         &mut |parameters, error, agent_type, remanent: NewCvList, (store_result, patch_store_result): Acc| {
-            // no patch: `old` is empty
-            let mut error = error;
-            let mut triple_list = TripleList::new();
+            let (mut error, mut triple_list) = match patch {
+                None => (error, TripleList::new()),
+                Some(_) => match Q::unsafe_get(parameters, error, agent_type, &store_result)? {
+                    (error, None) => (error, TripleList::new()),
+                    (error, Some(a)) => (error, a),
+                },
+            };
             let mut patch_triple_list = TripleList::new();
             for (cv_id, list) in &remanent {
                 let (e, set) = common_map::list2set(parameters, error, list);
@@ -858,14 +993,33 @@ pub fn scan_predicate_covering_classes(
     handler_kappa: &KappaHandler,
     compil: &Compil,
 ) -> (Errors, ScanResult) {
-    let (error, (store_covering_classes, modified_agents, start_cv, patch_remanent)) =
-        covering_classes(modified_agents, parameters, error, handler_kappa, compil);
+    scan_predicate_covering_classes_patch(None, modified_agents, parameters, error, handler_kappa, compil)
+}
+
+/// `scan_predicate_covering_classes ?patch:(former classes, new_indexs)`
+/// (17e2, uncommitted)
+pub fn scan_predicate_covering_classes_patch(
+    patch: Option<(&PredicateCoveringClasses, &kappa_kasa::frontend::diff::NewIndexs)>,
+    modified_agents: ModifiedAgents,
+    parameters: &Parameters,
+    error: Errors,
+    handler_kappa: &KappaHandler,
+    compil: &Compil,
+) -> (Errors, ScanResult) {
+    let (error, (store_covering_classes, modified_agents, start_cv, patch_remanent)) = {
+        let parameters = update_prefix(parameters, "agent_type:");
+        scan_rule_set_remanent_gen(patch, modified_agents, &parameters, error, handler_kappa, &compil.rules)
+    };
+    let former = patch.map(|p| p.0);
     let (error, store_list_of_site_type_in_covering_classes) =
-        list_of_site_type_in_covering_class(parameters, error, &patch_remanent);
-    let (error, store_covering_classes_id) = site_covering_classes(parameters, error, &patch_remanent);
+        list_of_site_type_in_covering_class_patch(former, parameters, error, &patch_remanent);
+    let (error, store_covering_classes_id) = site_covering_classes_patch(former, parameters, error, &patch_remanent);
     let (error, (store_remanent_triple, patch_store_remanent_triple)) =
-        collect_remanent_triple(parameters, error, &patch_remanent);
-    let (error, init_array) = ok(Q::create(parameters, error, 0));
+        collect_remanent_triple_patch(former, parameters, error, &patch_remanent);
+    let (error, init_array) = match former {
+        None => ok(Q::create(parameters, error, 0)),
+        Some(a) => (error, a.site_correspondence.clone()),
+    };
     let (error, site_correspondence) = ok(Q::fold(
         parameters,
         error,
@@ -874,7 +1028,13 @@ pub fn scan_predicate_covering_classes(
                 handler::last_site_of_agent(parameters, error, handler_kappa, ag);
             let size_map1 = 1 + last_site;
             let size_map2 = 1 + list.len() as i64;
-            let mut acc = CvS::create(parameters, error, 0)?;
+            let mut acc = match former {
+                None => CvS::create(parameters, error, 0)?,
+                Some(_) => match Q::unsafe_get(parameters, error, ag, &map)? {
+                    (error, None) => CvS::create(parameters, error, 0)?,
+                    (error, Some(a)) => (error, a),
+                },
+            };
             for (cv_id, list, _) in &list {
                 let (error, array) = acc;
                 let (error, mut map1) = N::create(parameters, error, size_map1)?;
@@ -898,7 +1058,7 @@ pub fn scan_predicate_covering_classes(
             let (error, array) = acc;
             Q::set(parameters, error, ag, array, map)
         },
-        &store_remanent_triple,
+        &patch_store_remanent_triple,
         init_array,
     ));
     (

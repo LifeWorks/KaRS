@@ -231,8 +231,14 @@ pub fn get_compilation(state: State) -> Result<(State, Rc<ParsingCompil>), Fatal
                     // options --current-chapter, --rules-in-working-set,
                     // --remove-rules (17e, uncommitted)
                     let c = kappa_params::config::get();
-                    match get_ast_from_list_of_files(syntax, files, &c.current_chapter, &c.rules_in_working_set, &c.rules_to_remove)
-                        .map_err(|b| *b)
+                    // a patch: its files are the current chapter, and there
+                    // is no other file (17e2, uncommitted)
+                    let r = if rp::get_is_a_patch(&state.parameters) {
+                        get_ast_from_list_of_files(syntax, &[], files, &[], &[])
+                    } else {
+                        get_ast_from_list_of_files(syntax, files, &c.current_chapter, &c.rules_in_working_set, &c.rules_to_remove)
+                    };
+                    match r.map_err(|b| *b)
                     {
                         Ok(c) => Rc::new(c),
                         // since 9eab3046a the exception is logged ("Ill-formed

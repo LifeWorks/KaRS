@@ -398,6 +398,85 @@ impl Domain for AgentsDomain {
         as_any
     );
 
+    /// `initialize ?patch`: the liveness array is expanded to the new
+    /// agent types (dead), the rules from `next_rule` on are scanned
+    /// (17e2, uncommitted)
+    fn patch(
+        &mut self,
+        static_: &GlobalStatic,
+        dynamic: &mut GlobalDynamic,
+        error: Errors,
+        new_elts: &kappa_kasa::frontend::diff::NewIndexs,
+        _modified_agents: &mut crate::analyzer_domain_sig::ModifiedAgents,
+    ) -> (Errors, Vec<Event>) {
+        let parameters = analyzer_headers::get_parameter(static_);
+        let kappa_handler = analyzer_headers::get_kappa_handler(static_);
+        let nagents = handler::nagents(parameters, &error, kappa_handler);
+        let mut error = error;
+        if new_elts.next_agent != nagents {
+            let (e, h, mvbdu_false) = views_bdu::mvbdu_false(parameters, handler_of(dynamic), error);
+            analyzer_headers::set_mvbdu_handler(h, dynamic);
+            let (mut e, mut array) = ok(NearlyInfImperatif::expand_and_copy(parameters, e, self.local.clone(), nagents - 1));
+            let mut k = nagents - 1;
+            while k >= new_elts.next_agent {
+                let (e2, a) = ok(NearlyInfImperatif::set(parameters, e, k, mvbdu_false.clone(), array));
+                e = e2;
+                array = a;
+                k -= 1;
+            }
+            self.local = array;
+            error = e;
+        }
+        let compil = analyzer_headers::get_cc_code(static_);
+        let start = new_elts.next_rule;
+        let (error, (result, agents)) = ok(NearlyInfImperatif::fold(
+            parameters,
+            error,
+            &mut |parameters, error, rule_id, rule: kappa_kasa::frontend::cckappa_sig::EnrichedRule, (store_result, agents)| {
+                if rule_id < start {
+                    return Ok((error, (store_result, agents)));
+                }
+                let (error, lists) = collect_agents(parameters, error, &rule.e_rule_c_rule);
+                let (error, result) = wmap::add_or_overwrite(parameters, error, rule_id, lists, &store_result);
+                let (error, agents) =
+                    collect_agents_without_interface(parameters, error, rule_id, &rule.e_rule_c_rule, agents);
+                Ok((error, (result, agents)))
+            },
+            &compil.rules,
+            (self.domain_static_information.clone(), self.agents_without_interface.clone()),
+        ));
+        self.domain_static_information = result;
+        self.agents_without_interface = agents;
+        (error, Vec::new())
+    }
+
+    /// `add_initial_state ~new_init:false`: nothing (17e2, uncommitted)
+    fn add_former_initial_state(
+        &mut self,
+        _static_: &GlobalStatic,
+        _dynamic: &mut GlobalDynamic,
+        error: Errors,
+        _initial_state: &InitialState,
+        _modified_agents: Option<&crate::analyzer_domain_sig::ModifiedAgents>,
+    ) -> (Errors, Vec<Event>) {
+        (error, Vec::new())
+    }
+
+    fn map_mvbdu(
+        &mut self,
+        static_: &GlobalStatic,
+        dynamic: &mut GlobalDynamic,
+        error: Errors,
+        f: &mut crate::analyzer_domain_sig::MvbduMap<'_>,
+    ) -> Errors {
+        let parameters = analyzer_headers::get_parameter(static_).clone();
+        let (error, (handler, array)) =
+            crate::analyzer_domain_sig::map_mvbdu_array(&parameters, error, handler_of(dynamic), &self.local, f);
+        analyzer_headers::set_mvbdu_handler(handler, dynamic);
+        self.local = array;
+        error
+    }
+
     fn add_initial_state(
         &mut self,
         static_: &GlobalStatic,

@@ -212,6 +212,45 @@ impl DynamicContactMapDomain {
 }
 
 impl Domain for DynamicContactMapDomain {
+
+    /// `add_initial_state ~new_init:false`: nothing (17e2, uncommitted)
+    fn add_former_initial_state(
+        &mut self,
+        _static_: &GlobalStatic,
+        _dynamic: &mut GlobalDynamic,
+        error: Errors,
+        _initial_state: &InitialState,
+        _modified_agents: Option<&crate::analyzer_domain_sig::ModifiedAgents>,
+    ) -> (Errors, Vec<Event>) {
+        (error, Vec::new())
+    }
+    /// `initialize ?patch`: the former dynamic information, the bonds of
+    /// the new rules added to the former relation (17e2, uncommitted)
+    fn patch(
+        &mut self,
+        static_: &GlobalStatic,
+        _dynamic: &mut GlobalDynamic,
+        error: Errors,
+        new_elts: &kappa_kasa::frontend::diff::NewIndexs,
+        _modified_agents: &mut crate::analyzer_domain_sig::ModifiedAgents,
+    ) -> (Errors, Vec<Event>) {
+        let parameter = analyzer_headers::get_parameter(static_);
+        let bonds_lhs = analyzer_headers::get_bonds_lhs(static_);
+        let start = new_elts.next_rule;
+        let p = |(_, a, b, c): &(i64, i64, i64, i64)| (*a, *b, *c);
+        let (error, bonds_to_rules) = bonds_lhs.fold((error, self.bonds_to_rules.clone()), &mut |r_id, set, acc| {
+            if *r_id < start {
+                return acc;
+            }
+            set.fold(
+                |(site1, site2), (error, bonds_to_rules)| add_relation(parameter, error, *r_id, p(site1), p(site2), &bonds_to_rules),
+                acc,
+            )
+        });
+        self.bonds_to_rules = bonds_to_rules;
+        (error, Vec::new())
+    }
+
     crate::trivial_domain_methods!(
         complete_wake_up_relation,
         maybe_reachable,

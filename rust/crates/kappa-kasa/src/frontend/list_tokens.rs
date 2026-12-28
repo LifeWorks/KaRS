@@ -1036,3 +1036,40 @@ pub fn scan_compil(
     let (error, remanent) = empty_handler(parameters, error);
     scan_compil_incremental(false, parameters, error, None, compil, remanent)
 }
+
+/// `scan_incremental_compil ~do_not_declare parameters error ?diff compil
+/// old_remanent`: the scan, then (trace mode) the new ids, as upstream
+/// prints them: from `old + 1` to the new count, the variables twice, no
+/// line break (17e2, uncommitted)
+pub fn scan_incremental_compil(
+    do_not_declare: bool,
+    parameters: &Parameters,
+    error: Errors,
+    diff: Option<(&[i64], &[i64])>,
+    compil: &CkCompil,
+    old_remanent: &KappaHandler,
+) -> (Errors, KappaHandler) {
+    let (error, remanent) =
+        scan_compil_incremental(do_not_declare, parameters, error, diff, compil, old_remanent.clone());
+    if get_trace(parameters) {
+        let logger = kappa_params::remanent_parameters::get_logger(parameters);
+        let ids = |new: i64, old: i64| -> String {
+            // `aux n acc`: from `new` down to `old + 1`, consed
+            let l: Vec<String> = ((old + 1)..=new).map(|n| n.to_string()).collect();
+            l.join("")
+        };
+        if remanent.nvars > old_remanent.nvars {
+            kappa_logging::lfprintf!(logger, "New variables with id (%s)", ids(remanent.nvars, old_remanent.nvars).as_str());
+        }
+        let doit = |new: i64, old: i64, label: &str| {
+            if new > old {
+                kappa_logging::lfprintf!(logger, "New %s with id (%s)", label, ids(new, old).as_str());
+            }
+        };
+        doit(remanent.nvars, old_remanent.nvars, "variables");
+        doit(remanent.nagents, old_remanent.nagents, "agent names");
+        doit(remanent.nrules, old_remanent.nrules, "rules");
+        doit(remanent.nsites, old_remanent.nsites, "site names");
+    }
+    (error, remanent)
+}

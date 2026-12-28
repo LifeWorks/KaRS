@@ -13,6 +13,8 @@
 //! and the result is printed again.
 
 use crate::export::{self, get_c_compilation, get_compilation, get_handler, get_reachability_analysis, ReachabilityResult};
+use kappa_kasa::frontend::diff::{self, Diff, NewIndexs, Summary};
+use kappa_kasa::frontend::pos;
 use crate::Fatal;
 use kappa_grammar::ast::ParsingCompil;
 use kappa_kasa::frontend::ckappa_sig::CRuleId;
@@ -416,6 +418,7 @@ fn print_result(state: State) -> Result<State, Fatal> {
 pub fn main_body(args: &[String], input: &mut Vec<String>, parameters: &Parameters) -> Result<(), Fatal> {
     let log = get_logger(parameters).clone();
     let mut state: Option<State> = None;
+    let mut summary: Summary = Summary::new();
     let mut start_time: Option<f64> = None;
     let mut command: Option<String> = Some("restart".into());
     loop {
@@ -461,7 +464,8 @@ pub fn main_body(args: &[String], input: &mut Vec<String>, parameters: &Paramete
                 let st = export::init(args, input)?;
                 let st = if rp::get_compute_symmetries(parameters) { crate::export_sym::get_env(st)?.0 } else { st };
                 let (st, _) = get_reachability_analysis(st)?;
-                let st = summarize_from_ast(st)?;
+                let (st, sum) = summarize_from_ast(st)?;
+                summary = sum;
                 state = Some(st);
                 start_time = now;
             }
@@ -503,7 +507,8 @@ pub fn main_body(args: &[String], input: &mut Vec<String>, parameters: &Paramete
                 start_time = now;
             }
             (input_line, Some(st)) if input_line.len() > 12 && input_line.as_bytes().starts_with(b"update file ") => {
-                let st = update_file(parameters, input_line, st)?;
+                let (sum, st) = update_file(parameters, args, input_line, std::mem::take(&mut summary), st)?;
+                summary = sum;
                 state = Some(print_result(st)?);
                 start_time = now;
             }
@@ -546,15 +551,392 @@ pub fn main_body(args: &[String], input: &mut Vec<String>, parameters: &Paramete
     }
 }
 
-/// `summarize_from_ast state` (the summary of the model for the later
-/// patches, `Diff.summarize_from_ast`: not kept yet, the patches are not
-/// ported)
-fn summarize_from_ast(state: State) -> Result<State, Fatal> {
-    let (state, _compil) = get_compilation(state)?;
-    Ok(state)
+/// `summarize_from_ast state`: the summary of the model, for the later
+/// patches (17e2, uncommitted)
+pub fn summarize_from_ast(state: State) -> Result<(State, Summary), Fatal> {
+    let parameters = state.parameters.clone();
+    let (state, compil) = get_compilation(state)?;
+    let (errors, sum) = diff::summarize_from_ast(&parameters, state.errors.clone(), &compil);
+    Ok((State { errors, ..state }, sum))
 }
 
-/// `update file F [as G]`: `Export_to_KaSa.patch` (not ported yet: refused)
-fn update_file(_parameters: &Parameters, _input: &str, _state: State) -> Result<State, Fatal> {
-    Err(Fatal::Text("KaSaIncremental (Rust): \"update file\" is not ported yet".into()))
+/// `update file F [as G]` (KaSaIncremental.ml): `Export_to_KaSa.patch`;
+/// another form is a parsing error (17e2, uncommitted)
+fn update_file(parameters: &Parameters, args: &[String], input: &str, summary: Summary, state: State) -> Result<(Summary, State), Fatal> {
+    let l: Vec<&str> = input.split(' ').collect();
+    let do_not_restart_fixpoint_computation = !kappa_params::config::get().do_restart_fixpoint_iterations;
+    match l.as_slice() {
+        ["update", "file", patch_file_name] | ["update", "file", patch_file_name, "as", _] => {
+            let old_file_name = if l.len() == 5 { l[4] } else { patch_file_name };
+            let files = vec![patch_file_name.to_string()];
+            let state2 = move || init_patch_files(args, files);
+            patch(None, do_not_restart_fixpoint_computation, old_file_name, summary, state, state2)
+        }
+        _ => {
+            let (error, ()) =
+                warn(parameters, state.errors.clone(), (FILE_MAIN, 210), &format!("Parsing error: {input}"), Exn::Exit, ());
+            Ok((summary, State { errors: error, ..state }))
+        }
+    }
+}
+
+/// `init ~called_from:KaSa ~files ~is_a_patch:true ()`: the options are
+/// parsed again (the files of the command line are replaced by the patch)
+fn init_patch_files(args: &[String], files: Vec<String>) -> Result<State, Fatal> {
+    let mut input = Vec::new();
+    let st = export::init(args, &mut input)?;
+    let parameters = Parameters { is_a_patch: true, ..st.parameters.clone() };
+    Ok(rs::create_state(Some(st.errors.clone()), parameters, rs::Init::Files(files)))
+}
+
+/// `working_set_id_of_rule_id i state`
+fn working_set_id_of_rule_id(i: CRuleId, state: State) -> Result<(State, Option<i64>), Fatal> {
+    let parameters = state.parameters.clone();
+    let (state, c_compil) = get_c_compilation(state)?;
+    let (errors, rule) = kappa_kasa::ok(NearlyInfImperatif::get(&parameters, state.errors.clone(), i, &c_compil.rules));
+    let id_opt = rule.and_then(|r| r.e_rule_working_set_id);
+    if rp::get_trace(&parameters) {
+        let log = get_logger(&parameters);
+        fprintf(log, "WS OF RULE -> rid:%i Wid:%i", &mut [Arg::I(i), Arg::I(id_opt.unwrap_or(-1))]);
+        print_newline(log);
+    }
+    Ok((State { errors, ..state }, id_opt))
+}
+
+/// `working_set_id_of_init_id i state` (no line break after the trace)
+fn working_set_id_of_init_id(i: i64, state: State) -> Result<(State, Option<i64>), Fatal> {
+    let parameters = state.parameters.clone();
+    let (state, c_compil) = get_c_compilation(state)?;
+    let (errors, init) = kappa_kasa::ok(NearlyInfImperatif::get(&parameters, state.errors.clone(), i, &c_compil.init));
+    let id_opt = init.and_then(|r| r.e_init_working_set_id);
+    if rp::get_trace(&parameters) {
+        fprintf(get_logger(&parameters), "WS OF INIT -> rid:%i Wid:%i", &mut [Arg::I(i), Arg::I(id_opt.unwrap_or(-1))]);
+    }
+    Ok((State { errors, ..state }, id_opt))
+}
+
+/// `permanently_disable_rule_c_id_list` / `permanently_disable_init_c_id_list
+/// list state acc`: the working-set ids are consed onto `acc`, and those of
+/// `list` are permanently disabled
+fn permanently_disable_c_id_list(
+    rules: bool,
+    list: &[i64],
+    state: State,
+    acc: Vec<i64>,
+) -> Result<(State, Vec<i64>), Fatal> {
+    let mut state = state;
+    let mut l = acc;
+    let mut l2: Vec<i64> = Vec::new();
+    // `List.fold_left ... (List.rev list)`
+    for index in list.iter().rev() {
+        let (st, id_opt) = if rules { working_set_id_of_rule_id(*index, state)? } else { working_set_id_of_init_id(*index, state)? };
+        state = st;
+        if let Some(i) = id_opt {
+            l.insert(0, i);
+            l2.insert(0, i);
+        }
+    }
+    let error = state.errors.clone();
+    let (error, state, _) = toggle_working_set_boolean_parameters_in_compilation(error, false, state, &l2, true)?;
+    Ok((State { errors: error, ..state }, l))
+}
+
+/// `permanently_remove l lrules state`: the guard parameters of the
+/// working-set ids `l` are removed from the mvbdus of the analysis, the
+/// rules `lrules` from its wake-up relation (their guards become false)
+fn permanently_remove(l: &[i64], lrules: &[i64], state: State) -> Result<State, Fatal> {
+    let (state, c_compil) = get_c_compilation(state)?;
+    let parameters = state.parameters.clone();
+    let (state, kappa_handler) = get_handler(state)?;
+    let map = &c_compil.working_set_valuations;
+    let nsites = kappa_kasa::frontend::handler::get_nsites(&kappa_handler);
+    let mut errors = state.errors.clone();
+    let mut vars: Vec<i64> = Vec::new();
+    for elt in l {
+        let (e, (id, _)) = map::find_default(&parameters, errors, (-1, Some(false)), elt, map);
+        errors = e;
+        vars.insert(0, kappa_kasa::frontend::ckappa_sig::mvbdu_var_of_guard(id, nsites));
+    }
+    vars.sort();
+    let state = State { errors, ..state };
+    match export::get_reachability_result(&state) {
+        None => Ok(state),
+        Some(x) => {
+            use kappa_kasa::frontend::ckappa_sig::views_bdu;
+            let bdu_handler = rs::get_bdu_handler(&state).clone();
+            let (errors, bdu_handler, hl) = views_bdu::build_variables_list(&parameters, bdu_handler, state.errors.clone(), &vars);
+            let state = rs::set_bdu_handler(bdu_handler, state);
+            let mut a = x.borrow_mut();
+            let errors = a.map_mvbdu(errors, &mut |parameters, errors, handler, mvbdu| {
+                views_bdu::mvbdu_definitely_remove(parameters, handler, errors, mvbdu, &hl)
+            });
+            let errors = a.remove_rule_list(errors, lrules);
+            Ok(State { errors, ..state })
+        }
+    }
+}
+
+/// `Remanent_state.rename_pos` (the reachability result is not renamed;
+/// the imperative arrays of the cckappa compilation are renamed in place,
+/// they are shared with the analysis' copy, as upstream)
+fn rename_pos_state(rename: kappa_grammar::ast_pos::Rename<'_>, state: State) -> State {
+    use kappa_grammar::ast_pos::rename_loc;
+    let parameters = state.parameters.clone();
+    let errors = state.errors.clone();
+    let (errors, handler) = match &state.handler {
+        None => (errors, None),
+        Some(h) => {
+            let (errors, h) = pos::rename_pos_kappa_handler(&parameters, errors, rename, h);
+            (errors, Some(Rc::new(h)))
+        }
+    };
+    let compilation = state.compilation.as_ref().map(|c| {
+        let mut c = (**c).clone();
+        kappa_grammar::ast_pos::rename_pos_parsing_compil(&mut c, rename);
+        Rc::new(c)
+    });
+    let refined_compilation = state.refined_compilation.as_ref().map(|c| {
+        let mut c = (**c).clone();
+        pos::rename_pos_refined_compil(&mut c, rename);
+        Rc::new(c)
+    });
+    let (errors, c_compil) = match &state.c_compil {
+        None => (errors, None),
+        Some(c) => {
+            let (errors, c) = pos::rename_pos_compil_with_errors(&parameters, errors, rename, c);
+            (errors, Some(Rc::new(c)))
+        }
+    };
+    let rule = |r: &kappa_kasa::public_data::Rule| kappa_kasa::public_data::Rule { rule_position: rename_loc(rename, &r.rule_position), ..r.clone() };
+    let agent_kind = |a: &kappa_kasa::public_data::AgentKind| kappa_kasa::public_data::AgentKind {
+        agent_position: a.agent_position.iter().map(|(l, o)| (rename_loc(rename, l), *o)).collect(),
+        ..a.clone()
+    };
+    let dead_rules = state.dead_rules.as_ref().map(|l| l.iter().map(rule).collect());
+    let conditionally_dead_rules = state.conditionally_dead_rules.as_ref().map(|l| l.iter().map(|(r, f)| (rule(r), f.clone())).collect());
+    let dead_agents = state.dead_agents.as_ref().map(|l| l.iter().map(agent_kind).collect());
+    let conditionally_dead_agents =
+        state.conditionally_dead_agents.as_ref().map(|l| l.iter().map(|(a, f)| (agent_kind(a), f.clone())).collect());
+    let separating_transitions = state.separating_transitions.as_ref().map(|l| l.iter().map(|(r, x)| (rule(r), x.clone())).collect());
+    State {
+        errors,
+        handler,
+        compilation,
+        refined_compilation,
+        c_compil,
+        dead_rules,
+        conditionally_dead_rules,
+        dead_agents,
+        conditionally_dead_agents,
+        separating_transitions,
+        ..state
+    }
+}
+
+/// `parse_token show_title ~diff ~patch:state' ~current:state`: the
+/// handler of the current model gets the new declarations of the patch
+/// (not declared: the scan only checks them)
+fn parse_token(diff: &Diff, state2: State, state: State) -> Result<(State, State), Fatal> {
+    let (state2, refined2) = export::get_refined_compil(state2)?;
+    let parameters = state.parameters.clone();
+    let (state, handler) = get_handler(state)?;
+    let errors = state.errors.clone();
+    let (errors, handler) = kappa_kasa::frontend::list_tokens::scan_incremental_compil(
+        true,
+        &parameters,
+        errors,
+        Some((&diff.diff_init.new_elt, &diff.diff_rules.new_elt)),
+        &refined2,
+        &handler,
+    );
+    Ok((State { errors, handler: Some(Rc::new(handler)), ..state }, state2))
+}
+
+/// `update_reachability_result ?do_not_restart_fixpoint_computation
+/// show_title new_indexs state`
+fn update_reachability_result(do_not_restart_fixpoint_computation: bool, new_indexs: &NewIndexs, state: State) -> Result<State, Fatal> {
+    let (state, c_compil) = get_c_compilation(state)?;
+    let (state, handler) = get_handler(state)?;
+    let bdu_handler = rs::get_bdu_handler(&state).clone();
+    let log_info = state.log_info.clone();
+    let parameters = state.parameters.clone();
+    let error = state.errors.clone();
+    let (state, analyzer, error, log_info) = match export::get_reachability_result(&state) {
+        Some(analyzer) => {
+            let (error, log_info) = analyzer.borrow_mut().update_main(
+                &parameters,
+                log_info,
+                error,
+                bdu_handler,
+                c_compil.clone(),
+                handler,
+                new_indexs,
+                do_not_restart_fixpoint_computation,
+            );
+            (state, analyzer, error, log_info)
+        }
+        // no former result: `main` (with its printing)
+        None => {
+            let (state, analyzer) = export::compute_reachability_result(&|_| (), state)?;
+            let error = state.errors.clone();
+            let log_info = state.log_info.clone();
+            (state, analyzer, error, log_info)
+        }
+    };
+    let error = analyzer.borrow_mut().enable_or_disable_rule(error, c_compil);
+    let state = reset_reachability_memoized_values(state);
+    let state = reachability_export(&analyzer, error, state);
+    Ok(State { log_info, ..state })
+}
+
+/// `Export.patch ?debug ?do_not_restart_fixpoint_computation
+/// ?do_we_show_title ~called_from ?compil ?patch_file_name ~old_file_name
+/// ~summary state` (no title shown); `init_patch` builds the state of the
+/// patch (`init ?compil ?files ~is_a_patch:true`)
+pub fn patch(
+    debug: Option<bool>,
+    do_not_restart_fixpoint_computation: bool,
+    old_file_name: &str,
+    summary: Summary,
+    state: State,
+    init_patch: impl FnOnce() -> Result<State, Fatal>,
+) -> Result<(Summary, State), Fatal> {
+    let parameters = state.parameters.clone();
+    let log = get_logger(&parameters).clone();
+    let summary_ast = summary;
+    let errors = state.errors.clone();
+    let (errors, log_info) = kappa_params::story_profiling::add_event(
+        &parameters,
+        errors,
+        kappa_params::story_profiling::StepKind::KaSaIncrementalDiff,
+        None,
+        state.log_info.clone(),
+    );
+    let state = State { log_info: log_info.clone(), ..state };
+    let state2 = init_patch()?;
+    let state2 = State { errors, ..state2 };
+    let (state2, _) = get_compilation(state2)?;
+    let old_file = old_file_name.to_string();
+    let rename_file = move |loc: &kappa_ds::loc::Loc| Some(kappa_ds::loc::Loc::new(&old_file, loc.from(), loc.to()));
+    let state2 = rename_pos_state(&rename_file, state2);
+    let (state2, summary_ast2) = summarize_from_ast(state2)?;
+    let errors = state2.errors.clone();
+    let summary_file = diff::get_file(old_file_name, &summary_ast2);
+    let (state, kappa_handler) = get_handler(state)?;
+    let next_rule = kappa_kasa::frontend::handler::nrules(&parameters, &errors, &kappa_handler);
+    let next_init = kappa_kasa::frontend::handler::ninit(&parameters, &errors, &kappa_handler);
+    let next_agent_sig = kappa_kasa::frontend::handler::nagents(&parameters, &errors, &kappa_handler);
+    let (errors, the_diff, summary_file) =
+        diff::diff(errors, &summary_ast, old_file_name, summary_file, next_rule, next_agent_sig, next_init);
+    let summary = diff::update_file(old_file_name, summary_file, summary_ast.clone());
+    let removed = diff::remove_of_diff(&the_diff);
+    let (errors, kappa_handler) = pos::remove_pos_kappa_handler(&parameters, errors, &|l| removed.contains(l), &kappa_handler);
+    let state = State { errors, handler: Some(Rc::new(kappa_handler)), ..state };
+    let renaming = diff::renaming_of_diff(&the_diff);
+    let rename_diff = |l: &kappa_ds::loc::Loc| renaming.get(l).cloned();
+    let state = rename_pos_state(&rename_diff, state);
+    let (state, acc) = permanently_disable_c_id_list(true, &the_diff.diff_rules.removed_elt, state, Vec::new())?;
+    let (state, acc) = permanently_disable_c_id_list(false, &the_diff.diff_init.removed_elt, state, acc)?;
+    let state = permanently_remove(&acc, &the_diff.diff_rules.removed_elt, state)?;
+    let (state, handler) = get_handler(state)?;
+    let (state, cc_compil) = get_c_compilation(state)?;
+    let (errors, new_indexs) = diff::get_new_indexs(&parameters, state.errors.clone(), &handler, &cc_compil);
+    let state = State { errors, ..state };
+    let (state, state2) = parse_token(&the_diff, state2, state)?;
+    let (state, handler) = get_handler(state)?;
+    let (_state2, compil) = get_compilation(state2)?;
+    let compil_new_elt = diff::cut(&the_diff, &compil);
+    let errors = state.errors.clone();
+    let (state, old_compilation) = get_compilation(state)?;
+    let (compil_new_elt, updated_compilation) = diff::update_ast(compil_new_elt, &old_compilation);
+    let state = State { compilation: Some(Rc::new(updated_compilation)), ..state };
+    let (errors, c_compil_new_elt) = crate::fe::translate_compil(&parameters, errors, &compil_new_elt);
+    let (errors, handler2) = kappa_kasa::frontend::list_tokens::scan_incremental_compil(
+        false,
+        &parameters,
+        errors,
+        None,
+        &c_compil_new_elt,
+        &handler,
+    );
+    let (errors, handler2, cc_compil2) = crate::fe::translate_c_compil(&parameters, errors, &handler2, &c_compil_new_elt);
+    let state = State { errors, ..state };
+    let (state, cc_compil) = get_c_compilation(state)?;
+    let errors = state.errors.clone();
+    let (errors, handler, cc_compil, new_indexs) =
+        diff::fuse(&parameters, errors, &handler, &cc_compil, &handler2, &cc_compil2, new_indexs);
+    let handler = Rc::new(handler);
+    let cc_compil = Rc::new(cc_compil);
+    let state = State { errors: errors.clone(), c_compil: Some(cc_compil.clone()), handler: Some(handler.clone()), ..state };
+    let (errors, log_info) = kappa_params::story_profiling::close_event(
+        &parameters,
+        errors,
+        kappa_params::story_profiling::StepKind::KaSaIncrementalDiff,
+        None,
+        log_info,
+    );
+    let state = State { log_info, ..state };
+    let state = update_reachability_result(do_not_restart_fixpoint_computation, &new_indexs, state)?;
+    let debug_mode = match debug {
+        None | Some(false) => rp::get_trace(&parameters),
+        Some(true) => true,
+    };
+    let state = if debug_mode {
+        let title = |t: &str| {
+            fprintf(&log, t, &mut []);
+            print_newline(&log);
+            print_newline(&log);
+            print_newline(&log);
+        };
+        title("SUMMARIES");
+        diff::dump_summary(&state.parameters, &summary_ast);
+        title("SUMMARIES (PATCH)");
+        diff::dump_summary(&state.parameters, &summary_ast2);
+        title("SUMMARIES (OUTPUT)");
+        diff::dump_summary(&state.parameters, &summary);
+        fprintf(&log, "DIFF", &mut []);
+        print_newline(&log);
+        // upstream: the error log of the patch before the reachability
+        // update (the later errors are dropped)
+        let errors = diff::dump_diff(&parameters, errors, &the_diff);
+        print_newline(&log);
+        if kappa_logging::loggers::formatter_of_logger(&log).is_some() {
+            fprintf(&log, "AST (NEW RULES)", &mut []);
+            print_newline(&log);
+            fprintf(&log, "%a", &mut [Arg::A(&mut |f| kappa_grammar::ast::print_parsing_compil_kappa(f, &compil_new_elt))]);
+        }
+        fprintf(&log, "CCKAPPA", &mut []);
+        print_newline(&log);
+        let errors = crate::fe::print_compil(&parameters, errors, &handler, &cc_compil);
+        fprintf(&log, "KAPPA HANDLER", &mut []);
+        print_newline(&log);
+        let errors = crate::fe::print_handler(&parameters, errors, &handler);
+        match new_indexs.there_are_new_sites_in_former_agent_types {
+            None => fprintf(&log, "some agents have new sites: UNKNOWN", &mut []),
+            Some(true) => fprintf(&log, "some agents have new sites", &mut []),
+            Some(false) => fprintf(&log, "No agent has new sites", &mut []),
+        }
+        print_newline(&log);
+        let errors = match &new_indexs.this_agent_has_new_sites {
+            None => errors,
+            Some(a) => {
+                let (errors, ()) = kappa_kasa::ok(kappa_toolset::int_storage::QuickNearlyInfImperatif::fold(
+                    &parameters,
+                    errors,
+                    &mut |_, errors, i, b: bool, ()| {
+                        fprintf(&log, "Agent: %i %s", &mut [Arg::I(i), Arg::s(if b { "true" } else { "false" })]);
+                        print_newline(&log);
+                        Ok((errors, ()))
+                    },
+                    a,
+                    (),
+                ));
+                errors
+            }
+        };
+        State { errors, ..state }
+    } else {
+        state
+    };
+    Ok((summary, state))
 }

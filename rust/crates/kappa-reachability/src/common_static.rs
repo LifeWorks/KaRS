@@ -1045,6 +1045,83 @@ pub fn scan_rule_set(
     )
 }
 
+/// `scan_rule_set ?patch:new_indexs parameter error kappa_handler compil
+/// store_result`: the rules from `start` on are scanned into the former
+/// common views; their potential side effects are put before the former
+/// ones (17e2, uncommitted)
+pub fn scan_rule_set_patch(
+    parameter: &Parameters,
+    error: Errors,
+    kappa_handler: &KappaHandler,
+    compil: &Compil,
+    store_result: CommonViews,
+    start: CRuleId,
+) -> (Errors, CommonViews) {
+    let backup = store_result.store_side_effects_views.store_potential_side_effects.clone();
+    let mut store_result = store_result;
+    store_result.store_side_effects_views.store_potential_side_effects = Default::default();
+    let (error, store_result) = ok(NearlyInfImperatif::fold(
+        parameter,
+        error,
+        &mut |parameter, error, rule_id, rule: EnrichedRule, store_result: CommonViews| {
+            if rule_id < start {
+                return Ok((error, store_result));
+            }
+            Ok(scan_rule(parameter, error, kappa_handler, rule_id, &rule.e_rule_c_rule, store_result))
+        },
+        &compil.rules,
+        store_result,
+    ));
+    let (error, potential_side_effects_per_rule2) = proj::monadic_proj_map_i(
+        &mut |_parameter, error, (_, rule_id): &(CAgentName, CRuleId)| (error, *rule_id),
+        parameter,
+        error,
+        &Vec::new(),
+        &mut |_parameters,
+              error,
+              old: &Vec<PotentialSideEffectPerRule>,
+              (agent_name, _): &(CAgentName, CRuleId),
+              l: &Vec<(AgentsSiteState, (CSiteName, CState))>| {
+            let mut new_list = old.clone();
+            for (source, (x, y)) in l {
+                new_list.insert(0, (*source, (*agent_name, *x, *y)));
+            }
+            (error, new_list)
+        },
+        &store_result.store_side_effects_views.store_potential_side_effects,
+    );
+    let (error, store_potential_side_effects) = wmap::map2(
+        parameter,
+        error,
+        &mut |_, e, b: &Vec<(AgentsSiteState, (CSiteName, CState))>| (e, b.clone()),
+        &mut |_, e, b: &Vec<(AgentsSiteState, (CSiteName, CState))>| (e, b.clone()),
+        &mut |_, e, b: &Vec<(AgentsSiteState, (CSiteName, CState))>, c: &Vec<(AgentsSiteState, (CSiteName, CState))>| {
+            let mut v = b.clone();
+            v.extend(c.iter().cloned());
+            (e, v)
+        },
+        &store_result.store_side_effects_views.store_potential_side_effects,
+        &backup,
+    );
+    let (error, store_potential_side_effects_per_rule) = wmap::map2(
+        parameter,
+        error,
+        &mut |_, e, b: &Vec<PotentialSideEffectPerRule>| (e, b.clone()),
+        &mut |_, e, b: &Vec<PotentialSideEffectPerRule>| (e, b.clone()),
+        &mut |_, e, a: &Vec<PotentialSideEffectPerRule>, b: &Vec<PotentialSideEffectPerRule>| {
+            let mut v = a.clone();
+            v.extend(b.iter().cloned());
+            (e, v)
+        },
+        &potential_side_effects_per_rule2,
+        &store_result.store_potential_side_effects_per_rule,
+    );
+    let mut store_result = store_result;
+    store_result.store_side_effects_views.store_potential_side_effects = store_potential_side_effects;
+    store_result.store_potential_side_effects_per_rule = store_potential_side_effects_per_rule;
+    (error, store_result)
+}
+
 /// `collect_guard_mvbdus` (a `Rule_setmap.Map`)
 pub fn collect_guard_mvbdus(
     parameters: &Parameters,
@@ -1052,6 +1129,20 @@ pub fn collect_guard_mvbdus(
     mvbdu_handler: MvbduHandler,
     compilation: &Compil,
     nsites: CSiteName,
+) -> (Errors, MvbduHandler, kappa_ds::map::Map<CRuleId, Mvbdu>) {
+    collect_guard_mvbdus_from(parameters, error, mvbdu_handler, compilation, nsites, 0, kappa_ds::map::Map::empty())
+}
+
+/// `collect_guard_mvbdus ?patch_collect_guard_mvbdus:(new_elts, map)`: the
+/// rules from `first_rule` on, added to `map` (17e2, uncommitted)
+pub fn collect_guard_mvbdus_from(
+    parameters: &Parameters,
+    error: Errors,
+    mvbdu_handler: MvbduHandler,
+    compilation: &Compil,
+    nsites: CSiteName,
+    first_rule: CRuleId,
+    map: kappa_ds::map::Map<CRuleId, Mvbdu>,
 ) -> (Errors, MvbduHandler, kappa_ds::map::Map<CRuleId, Mvbdu>) {
     let (error, (mvbdu_handler, guard_mvbdus)) = ok(NearlyInfImperatif::fold(
         parameters,
@@ -1061,6 +1152,9 @@ pub fn collect_guard_mvbdus(
               rule_id,
               rule: EnrichedRule,
               (mvbdu_handler, guard_mvbdus): (MvbduHandler, kappa_ds::map::Map<CRuleId, Mvbdu>)| {
+            if rule_id < first_rule {
+                return Ok((error, (mvbdu_handler, guard_mvbdus)));
+            }
             match &rule.e_rule_c_rule.guard {
                 None => Ok((error, (mvbdu_handler, guard_mvbdus))),
                 Some(guard) => {
@@ -1071,7 +1165,7 @@ pub fn collect_guard_mvbdus(
             }
         },
         &compilation.rules,
-        (mvbdu_handler, kappa_ds::map::Map::empty()),
+        (mvbdu_handler, map),
     ));
     (error, mvbdu_handler, guard_mvbdus)
 }
@@ -1187,3 +1281,41 @@ pub fn get_tuple_of_interest(
     }
 }
 
+
+/// `remove_rule_list parameters errors site_to_rules l'`: the rules of
+/// `l'` removed from every entry of the wake-up relation (17e2, uncommitted)
+pub fn remove_rule_list(parameters: &Parameters, errors: Errors, site_to_rules: &SiteToRules, l: &[CRuleId]) -> (Errors, SiteToRules) {
+    type S = AgentTypeSiteNearlyInfIntIntStorageImperatifImperatif;
+    ok(S::fold(
+        parameters,
+        errors,
+        &mut |parameters, errors, i, list: Vec<CRuleId>, m: SiteToRules| {
+            // `Set.minus` (UB-47: `Set.diff` is the symmetric difference;
+            // UB-46.patch makes the oracle call `minus` here too)
+            let new_l: Vec<CRuleId> = list.into_iter().filter(|r| !l.contains(r)).collect();
+            S::set(parameters, errors, i, new_l, m)
+        },
+        site_to_rules,
+        site_to_rules.clone(),
+    ))
+}
+
+/// the wake-up relation back as sets, to be completed by a patch (the
+/// relation is kept consolidated, as sorted lists) (17e2, uncommitted)
+pub fn unconsolidate_site_rule_dependencies(parameter: &Parameters, error: Errors, site_to_rules: &SiteToRules) -> (Errors, SiteToRulesTmp) {
+    type S = AgentTypeSiteNearlyInfIntIntStorageImperatifImperatif;
+    let (error, output) = empty_site_to_rules(parameter, error);
+    ok(S::fold(
+        parameter,
+        error,
+        &mut |parameter, error, key, list: Vec<CRuleId>, output: SiteToRulesTmp| {
+            let mut set = RuleSet::empty();
+            for r in list {
+                set = set.add(r);
+            }
+            S::set(parameter, error, key, set, output)
+        },
+        site_to_rules,
+        output,
+    ))
+}

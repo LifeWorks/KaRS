@@ -24,6 +24,14 @@ pub fn init_server(compil: kappa_grammar::ast::ParsingCompil) -> Result<State, F
     init_with_compil(compil, CalledFrom::Server)
 }
 
+/// `init ~compil ~is_a_patch:true ()` (`called_from:Server`): the state of
+/// a patch of the agent (17e2, uncommitted)
+pub fn init_server_patch(compil: kappa_grammar::ast::ParsingCompil) -> Result<State, Fatal> {
+    let parameters = rp::get_parameters(None, CalledFrom::Server).map_err(Fatal::Exn)?;
+    let parameters = kappa_params::remanent_parameters_sig::Parameters { is_a_patch: true, ..parameters };
+    Ok(rs::create_state(None, parameters, Init::Compil(std::rc::Rc::new(compil))))
+}
+
 /// `dump_errors_light state` (Export_to_KaSim)
 pub fn dump_errors_light(state: &State) {
     exception::print_errors_light_for_kasim(&state.parameters, &state.errors);

@@ -72,3 +72,14 @@
          in
          join_with_logs warn parameters error left' key1 data' right'
  
+--- a/core/KaSa_rep/reachability_analysis/common_static.ml
++++ b/core/KaSa_rep/reachability_analysis/common_static.ml
+@@ -1343,7 +1343,7 @@
+ let remove_rule_list parameters errors site_to_rules l' =
+   let set' = Ckappa_sig.Rule_map_and_set.Set.of_list l' in
+   let diff parameters error l l' =
+-    Ckappa_sig.Rule_map_and_set.Set.diff parameters error l l'
++    Ckappa_sig.Rule_map_and_set.Set.minus parameters error l l' (* UB-47 *)
+   in
+   Ckappa_sig.Agent_type_site_nearly_Inf_Int_Int_storage_Imperatif_Imperatif.fold
+     parameters errors

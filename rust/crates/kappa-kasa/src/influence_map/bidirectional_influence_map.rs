@@ -27,8 +27,22 @@ pub fn convert(nrules: i64, nvars: i64, influence_map: &InternalInfluenceMap) ->
         map.iter(&mut |&(id1, id2), edge| {
             // `store_direct id1 id2 edge (store_reverse id2 id1 edge map)`:
             // the reverse store first
-            bwd[id2 as usize].push((id1, edge.clone()));
-            fwd[id1 as usize].push((id2, edge.clone()));
+            // `Array.get` out of the bounds (an influence map with more
+            // rules than the handler: a state left by a failed model
+            // patch): `Invalid_argument "index out of bounds"`, as OCaml
+            // (17e2, uncommitted)
+            let slot = |a: &mut Adj, i: CRuleId| -> usize {
+                if i < 0 || i as usize >= a.len() {
+                    kappa_params::exception::raise(kappa_params::exn::Exn::InvalidArgument(
+                        "index out of bounds".into(),
+                    ));
+                }
+                i as usize
+            };
+            let j = slot(bwd, id2);
+            bwd[j].push((id1, edge.clone()));
+            let j = slot(fwd, id1);
+            fwd[j].push((id2, edge.clone()));
         });
     };
     let mut pf: Adj = vec![Vec::new(); n];

@@ -12,6 +12,7 @@ use kappa_kasa::frontend::cckappa_sig::{Agent, Compil, EnrichedRule, KappaHandle
 use kappa_kasa::frontend::ckappa_sig::{
     skip_only, AgentSiteMap, AgentSiteSet, CAgentId, CAgentName, CRuleId, CSiteName, CState,
 };
+use kappa_kasa::frontend::handler;
 use kappa_kasa::ok;
 use kappa_kasa::remanent_state::State;
 use kappa_logging::lfprintf;
@@ -637,3 +638,222 @@ pub fn main(
     (error, log_info, a)
 }
 
+
+impl Analyzer {
+    /// `Analyzer.map_mvbdu f errors static dynamic`: the mvbdus of the
+    /// domains, then the working-set mvbdu (17e2, uncommitted)
+    pub fn map_mvbdu(&mut self, error: Errors, f: &mut crate::analyzer_domain_sig::MvbduMap<'_>) -> Errors {
+        let error = self.domain.map_mvbdu(&self.static_, &mut self.global, error, f);
+        let parameters = self.static_.global_parameter.clone();
+        let handler = analyzer_headers::get_mvbdu_handler(&self.global).clone();
+        let (error, handler, working_set_mvbdu) = f(&parameters, error, handler, &self.static_.global_working_set_mvbdu);
+        analyzer_headers::set_working_set_mvbdu(working_set_mvbdu, &mut self.static_);
+        analyzer_headers::set_mvbdu_handler(handler, &mut self.global);
+        error
+    }
+
+    /// `Analyzer_headers.remove_rule_list` on the analyzer's global
+    /// information (17e2, uncommitted)
+    pub fn remove_rule_list(&mut self, error: Errors, l: &[CRuleId]) -> Errors {
+        analyzer_headers::remove_rule_list(error, &mut self.static_, &mut self.global, l)
+    }
+
+    /// `Analyzer.main ?do_not_restart_fixpoint_computation ?patch:(static,
+    /// dynamic, new_elts)` (`update_main` with a former result): the global
+    /// information and the domains are extended with the new elements of
+    /// the patch (`Composite_domain.initialize ?patch`: the working list,
+    /// the site blackboard and the bonds are reset, every rule is checked
+    /// for creation, the new rules are pushed), then, unless the iterations
+    /// are not restarted, the former initial states that are still enabled
+    /// and the new ones are added and the fixpoint is computed again; the
+    /// result is not printed (17e2, uncommitted)
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_main(
+        &mut self,
+        parameters: &Parameters,
+        log_info: LogInfo,
+        error: Errors,
+        mvbdu_handler: crate::mvbdu_api::MvbduHandler,
+        compil: Rc<Compil>,
+        kappa_handler: Rc<KappaHandler>,
+        new_elts: &kappa_kasa::frontend::diff::NewIndexs,
+        do_not_restart_fixpoint_computation: bool,
+    ) -> (Errors, LogInfo) {
+        let do_increment = !do_not_restart_fixpoint_computation;
+        let (error, log_info) = add_event(parameters, error, StepKind::GlobalInitializationUpdate, log_info);
+        let (error, static_, dynamic) = analyzer_headers::initialize_global_information_patch(
+            parameters,
+            log_info,
+            error,
+            mvbdu_handler,
+            compil.clone(),
+            kappa_handler.clone(),
+            &self.static_,
+            new_elts,
+        );
+        let log_info = dynamic.log_info.clone();
+        let (error, log_info) = add_event(parameters, error, StepKind::DomainsInitializationUpdate, log_info);
+        let mut global = dynamic;
+        global.log_info = log_info.clone();
+        // `Composite_domain.initialize ?patch`
+        let nagents = handler::nagents(parameters, &error, &kappa_handler);
+        let (error, modified) = if nagents == 0 {
+            ok(Q::create(parameters, error, 0))
+        } else {
+            ok(Q::init(parameters, error, nagents - 1, &mut |_, error, _| Ok((error, false))))
+        };
+        let mut modified_agents: crate::analyzer_domain_sig::ModifiedAgents = (modified, false);
+        let (error, event_list) = self.domain.patch(&static_, &mut global, error, new_elts, &mut modified_agents);
+        let (error, li) = add_event(parameters, error, StepKind::WakeUpComputation, global.log_info.clone());
+        global.log_info = li;
+        let (error, wake_up_tmp) =
+            common_static::unconsolidate_site_rule_dependencies(parameters, error, &static_.global_wake_up_relation);
+        let (error, wake_up_tmp) = self.domain.complete_wake_up_relation(&static_, error, wake_up_tmp);
+        let (error, wake_up) = common_static::consolidate_site_rule_dependencies(parameters, error, &wake_up_tmp);
+        let (error, li) = close_event(parameters, error, StepKind::WakeUpComputation, global.log_info.clone());
+        global.log_info = li;
+        let mut static_ = static_;
+        analyzer_headers::add_wake_up_relation(&mut static_, wake_up);
+        let (error, sites_blackboard) = communication::init_sites_working_list(parameters, error);
+        self.static_ = static_;
+        self.global = global;
+        self.modified_sites_blackboard = sites_blackboard;
+        self.rule_working_list = working_list::empty();
+        self.bonds = AgentSiteMap::empty();
+        let error = self.scan_rule_creation(error);
+        // `scan_rule_patch ?start`
+        let (error, ids) = ok(NearlyInfImperatif::fold(
+            parameters,
+            error,
+            &mut |_p, error, rule_id, _rule: EnrichedRule, mut l: Vec<CRuleId>| {
+                if rule_id >= new_elts.next_rule {
+                    l.push(rule_id);
+                }
+                Ok((error, l))
+            },
+            &compil.rules,
+            Vec::new(),
+        ));
+        let mut error = error;
+        for r in ids {
+            error = self.push_rule(error, r);
+        }
+        let error = self.apply_event_list(error, event_list);
+        let (error, li) = close_event(parameters, error, StepKind::DomainsInitializationUpdate, self.global.log_info.clone());
+        let (error, li) = close_event(parameters, error, StepKind::GlobalInitializationUpdate, li);
+        self.global.log_info = li;
+        if !do_increment {
+            let (error, ()) = warn(
+                parameters,
+                error,
+                (FILE_ANALYZER, 386),
+                "Iterations have not been restarted",
+                Exn::Exit,
+                (),
+            );
+            return (error, log_info);
+        }
+        let (mut error, li) = add_event(parameters, error, StepKind::InitialStateUpdates, self.global.log_info.clone());
+        self.global.log_info = li;
+        // `fold_two_steps ~start:new_elts.next_init`
+        let (e, init) = ok(NearlyInfImperatif::fold(
+            parameters,
+            error,
+            &mut |_parameters, error, i, chemical_species: kappa_kasa::frontend::cckappa_sig::EnrichedInit, mut l: Vec<_>| {
+                l.push((i, chemical_species));
+                Ok((error, l))
+            },
+            &compil.init,
+            Vec::new(),
+        ));
+        error = e;
+        for (i, chemical_species) in init.iter() {
+            let i = *i;
+            if i < new_elts.next_init {
+                let (e, b) = kappa_kasa::frontend::cckappa_sig::init_is_permanently_disabled_in_current_working_set(
+                    parameters, error, i, &compil,
+                );
+                error = e;
+                if b {
+                    continue;
+                }
+                let (e, li) = add_event(parameters, error, StepKind::InitialState(i), self.global.log_info.clone());
+                self.global.log_info = li;
+                let (e, event_list) =
+                    self.domain.add_former_initial_state(&self.static_, &mut self.global, e, chemical_species, Some(&modified_agents));
+                let e = self.apply_event_list(e, event_list);
+                let (e, li) = close_event(parameters, e, StepKind::InitialState(i), self.global.log_info.clone());
+                self.global.log_info = li;
+                error = e;
+            } else {
+                let (e, li) = add_event(parameters, error, StepKind::InitialState(i), self.global.log_info.clone());
+                self.global.log_info = li;
+                let e = self.add_initial_state(e, chemical_species);
+                let (e, li) = close_event(parameters, e, StepKind::InitialState(i), self.global.log_info.clone());
+                self.global.log_info = li;
+                error = e;
+            }
+        }
+        let (e, li) = close_event(parameters, error, StepKind::InitialStateUpdates, self.global.log_info.clone());
+        let (e, li) = add_event(parameters, e, StepKind::IncrementalReachabilityAnalysis, li);
+        self.global.log_info = li;
+        error = e;
+        let error = self.fixpoint(parameters, error, &compil);
+        let error = self.stabilize(error);
+        let (error, li) =
+            close_event(parameters, error, StepKind::IncrementalReachabilityAnalysis, self.global.log_info.clone());
+        self.global.log_info = li;
+        let log_info = self.global.log_info.clone();
+        (error, log_info)
+    }
+
+    /// the fixpoint iteration of `Analyzer.main` (the loop `aux`)
+    fn fixpoint(&mut self, parameters: &Parameters, error: Errors, compil: &Compil) -> Errors {
+        let mut error = error;
+        let log = get_logger(parameters).clone();
+        let verbose = LOCAL_TRACE || get_dump_reachability_analysis_iteration(parameters) || get_trace(parameters);
+        loop {
+            let (e, next_opt) = self.next_rule(error);
+            error = e;
+            match next_opt {
+                None => break,
+                Some(rule_id) => {
+                    if verbose {
+                        let (e, rule_id_string) =
+                            communication::string_of_rule_or_id_in(FILE_ANALYZER, parameters, error, compil, rule_id, 309);
+                        error = e;
+                        loggers::print_newline(&log);
+                        lfprintf!(&log, "\tApplying %s:", rule_id_string);
+                        loggers::print_newline(&log);
+                    }
+                    // UB-163: a permanently disabled rule stops the iteration
+                    let (e, b) = kappa_kasa::frontend::cckappa_sig::rule_is_permanently_disabled_in_current_working_set(
+                        parameters, error, rule_id, compil,
+                    );
+                    error = e;
+                    if b {
+                        break;
+                    }
+                    let (e, is_enabled) = self.is_enabled(error, rule_id);
+                    error = e;
+                    match is_enabled {
+                        None => {
+                            if verbose {
+                                lfprintf!(&log, "\t\tthe precondition is not satisfied yet");
+                                loggers::print_newline(&log);
+                            }
+                        }
+                        Some(precondition) => {
+                            if verbose {
+                                lfprintf!(&log, "\t\tthe precondition is satisfied");
+                                loggers::print_newline(&log);
+                            }
+                            error = self.apply_rule(error, rule_id, precondition);
+                        }
+                    }
+                }
+            }
+        }
+        error
+    }
+}

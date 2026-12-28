@@ -876,7 +876,7 @@ syntax 4 (above).
 - **KaSaAgent**: `INIT` computes the compilation as upstream's
   `summarize_from_ast` does; `WORKING_SET_ELEMENTS` and
   `RULE_ENABLE_OR_DISABLE`. `PATCH` answers "not ported yet".
-- **Not ported (remaining for 17e)**: model patches, i.e. `update file`
+- **Not ported (remaining for 17e; ported in 17e2, see "Phase 17e part 2" (17e2, uncommitted))**: model patches, i.e. `update file`
   of `KaSaIncremental` and the agent's `PATCH`: `diff.ml` (summaries, diff,
   `cut`, `fuse`, `get_new_indexs`, `update_ast`), the `rename_pos` /
   `remove_pos` helpers of the AST and of the remanent state,
@@ -964,6 +964,122 @@ Settings as 17d2 with `SYNC_V=runs/17/e/gates/out1`,
 | kasa-stage | 17d–17e | 1 | 0 |
 | incremental | 17e | 0 (KaSaIncremental was OCaml) | 24 (`update file`) |
 | new-corpus | 17g | 0 | 1 (intermittent) |
+| agents | 17f | 4812 | 4812 |
+
+## Phase 17e part 2: model patches in incremental KaSa (17e2, uncommitted)
+
+- **`update file`** of `KaSaIncremental` (`kasa/src/incremental.rs`
+  `update_file`, `patch`; `KaSaIncremental.ml` and `export.ml` `patch`):
+  `update file F` and `update file F as G` (the parse warning at
+  `KaSaIncremental.ml` line 210 for any other form), in upstream's order:
+  the patch compilation (`is_a_patch`), `rename_pos` to the former file
+  name, `summarize_from_ast`, `Diff.get_file` / `diff` / `update_file`,
+  `remove_pos` of the handler, `rename_pos` by `renaming_of_diff`, the
+  permanent disabling of the removed rules and initial states (traces
+  `WS OF RULE` / `WS OF INIT`), `permanently_remove`, `get_new_indexs`,
+  the incremental token scan, `cut`, `update_ast`, the compilation of the
+  new part and `fuse`, the resumed analysis
+  (`update_reachability_result`) and the patch debugging dumps.
+- **KaSaAgent `PATCH`** (`["PATCH", file_name, compil]`, `kasa_mpi.rs`):
+  the same patch on `gState` / `gSummary`, answered with
+  `Ast.compil_to_json` of the updated compilation; an exception (also one
+  raised inside the patch, such as `Invalid_argument "diff_pos_e"` or
+  `Stack_overflow`) is answered with `send_exception` and keeps the former
+  state and summary. `INIT` stores the model's summary.
+- **Ported OCaml**: `diff.ml` (`kappa-kasa/src/frontend/diff.rs`:
+  summaries, `diff`, `cut`, `fuse`, `get_new_indexs`, `update_ast`,
+  `update_file`, the dumps); the `rename_pos` / `remove_pos` helpers of
+  the AST (`kappa-grammar/src/ast_pos.rs`, with the shape check of
+  `Ast.diff_pos`: two elements with the same printed key but different
+  shapes raise `Invalid_argument "diff_pos_e"` (and the other
+  `diff_pos_*` messages) as OCaml) and of the c compilation and remanent
+  state (`kappa-kasa/src/frontend/pos.rs`);
+  `List_tokens.scan_incremental_compil`; `mvbdu_definitely_remove`,
+  `Common_static.remove_rule_list` (with `Set.minus`, see UB-47);
+  `Analyzer.main ?patch`, `map_mvbdu`, `remove_rule_list` and the `?patch`
+  path of every domain (`initialize ?patch`, `add_former_initial_state`;
+  covering classes, static views, the creation restrictions merged into
+  the former ones with `Map.merge` as upstream's `add_map`);
+  `Remanent_parameters.get_is_a_patch`.
+- **Harnesses**: `kasa_incremental_compare.py` has a source `patch`
+  (default on): per syntax-4 model of `examples/` and of the 150 kafuzz
+  models, three cases with one to three edited copies (rules, initial
+  states and declarations removed, rates changed, rules duplicated, sites
+  and agents added, initial states duplicated, a whole chapter of rules
+  removed) loaded with `update file vI.ka as BASE` (75 %), `update file
+  vI.ka` (10 %), malformed `update file` lines (7 %) and `update file BASE
+  as BASE`, with enable / disable / print commands in between; an OCaml
+  run killed by SIGKILL (the OOM killer, on an analysis whose mvbdus grow
+  without bound on both sides, `examples/abc-by-tok.ka`) is a SKIP like a
+  timeout. The `fuzz` source now passes `-syntax 3` to the syntax-3
+  kafuzz models (the syntax was compared as a string). `kasa_agent_diff.py`
+  streams contain `PATCH` requests (5 % of the requests: an edited copy of
+  the model as a patch of its file, the model itself, another model, a
+  broken AST, a wrong or ill-typed file name, a missing argument).
+- Upstream bugs: UB-165 (Low; `project_keep_only` repeats itself on a
+  patched mvbdu: `Stack overflow`), UB-166 (Low; the agent's influence map
+  after a `PATCH` with fewer variables: `Invalid_argument "index out of
+  bounds"`), both reproduced. The UB-47 fix (`Set.diff` symmetric) now
+  also covers the new `Common_static.remove_rule_list`, which wants
+  `Set.minus` (with the symmetric difference the removed rules were added
+  to every wake-up set): `UB-46.patch` extended (common_static.ml,
+  line-neutral).
+- Patched oracle: `runs/17/e2/patched-17e2/bin` (PBS 377455: build,
+  validate and selftest OK).
+- Runs before the gate (`runs/17/e2/incr`, `runs/17/e2/agent`, patched
+  oracle 17e2): `kasa_incremental_compare.py` all sources (PBS 377457)
+  2851 cases, 2829 OK, 0 FAIL, 22 SKIP (OCaml timeouts); patch source
+  alone with other seeds and 300 other kafuzz models (PBS 377458 before
+  the SKIP rule: 2556 cases, 1 FAIL, the SIGKILL case above; PBS 377465:
+  2544 cases, 2509 OK, 0 FAIL, 35 SKIP, all OCaml timeouts); the 13
+  upstream `incremental` integration tests (PBS 377459) 13 OK;
+  `kasa_agent_diff.py` with PATCH requests (seed 3, 400 kafuzz models, 6
+  streams: SAME 3226 before the last two fixes, the two DIFFs were the
+  `PATCH` exception path; seed 11, PBS 377466: SAME 3304, DIFF 0, SKIP 3).
+- **Slow influence sets of 17e** (PBS 377386–377435, `slow_influence.sh
+  status` with `SYNC_V=runs/17/e/gates/out1` at 07:25): 40 of 50 jobs
+  passed, **none failed**: `n_phos_sites_6` (43–57 s), `_7` (501–832 s),
+  `_8` (7074–9811 s), the korkut models (all three, up to 8301 s for
+  20170117) and the wnt models (both, 2503–5582 s), every variant. Still
+  running: `n_phos_sites_9` and `_10` (5 variants each, about 3 h in,
+  timeout 40000 s); to be read again with `slow_influence.sh status`
+  before merging into `main`.
+
+### Gates (17e2)
+
+Settings as 17e with `SYNC_V=runs/17/e2/gates/out1`,
+`KNOWN_DIFFS_PATCHED_BIN=runs/17/e2/patched-17e2/bin`,
+`CARGO_TARGET_DIR=runs/17/e2/target` (driver `runs/17/e2/scripts/gates.sh`):
+
+- Run 1 (build 377467: release, clippy 0 warnings, test build; testsA
+  377469, testsB 377470 (`oracle_influence` 2451 s without the slow sets),
+  rest1 377471, rest2 377472, rest3 377473): expected diff 4813 (agents
+  4812, new-corpus 1), **unexpected diff 0**, now same 0; the prune
+  removes the emptied lists `integ_all.tsv` and `kasa_incr.tsv`. integ
+  159/0, integ_all 277/0 (the 12 `update file` tests pass), kasa-cli
+  140/0, kasa_incr 2851 cases: 2829 OK, 0 FAIL, 22 SKIP (OCaml timeouts);
+  kasa agent SAME 1545 DIFF 0 (streams with `PATCH` requests), kade_compare
+  OK, lockstep 57 OK, agents cli 81/82 + 1 known, agent stack direct
+  446/446, malformed 540/540, astfuzz 2000/2000 x2, upstream .ref 277/0,
+  `fuzz_regressions` 20/20; cargo test binaries 336 passed, 1 failed:
+  `compare_ocaml::malformed_traces_match` (listed, new-corpus).
+- Workspace (worker PBS 377442, `runs/17/e2/final/f2`, after the last
+  change): `cargo clippy --workspace --all-targets -- -D warnings` clean,
+  wasm32 clippy of the 14 engine crates clean, `KAPPA_ORACLE=none cargo
+  test --workspace` 337 passed, 0 failed, 2 ignored; GUI workspace clippy
+  clean.
+- Performance (PBS 377474, n050 whole node, 17e Rust against 17e2 Rust,
+  the KaSa / KaDE / KaMoHa / KaSaAgent rows of S4, `runs/17/e2/s4k`):
+  KaSa, KaDE and KaMoHa time ratios 0.95 to 1.00 (one 0.09 s row at
+  1.11, the 0.01 s granularity), peak memory 0.99 to 1.00; KaSaAgent
+  INIT + CONTACT_MAP + DEAD_RULES on `n_phos_sites_10` 1.01 in time, 1.03
+  in peak memory (1916 to 1965 MB: `INIT` now keeps the model's summary
+  for the later patches, as upstream's `gSummary`).
+
+| Class | Step | after 17e | after 17e2 |
+|---|---|---|---|
+| incremental | 17e | 24 (`update file`) | 0 |
+| new-corpus | 17g | 1 (intermittent) | 1 (intermittent) |
 | agents | 17f | 4812 | 4812 |
 
 Last synced upstream commit: `7f8fd869c` (the rewrite's base).

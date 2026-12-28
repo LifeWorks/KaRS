@@ -57,6 +57,9 @@ const DOMAIN_NAME: &str = "Site accross bonds domain";
 pub struct SiteAcrossBondsDomain {
     pub store_basic_static_information: BasicStaticInformation,
     pub store_value: PairAgentSitesStateMap<Mvbdu>,
+    /// the new indexes of the last patch (`?patch` of `add_initial_state`)
+    /// (17e2, uncommitted)
+    pub patch_indexs: Option<kappa_kasa::frontend::diff::NewIndexs>,
 }
 
 type Acc = (Errors, bool, Precondition, SiteWorkingList);
@@ -159,7 +162,7 @@ fn scan_rule(
 }
 
 /// `scan_rules`
-fn scan_rules(static_: &GlobalStatic, local: &mut BasicStaticInformation, error: Errors) -> Errors {
+fn scan_rules(static_: &GlobalStatic, local: &mut BasicStaticInformation, error: Errors, start: CRuleId) -> Errors {
     let parameters = ah::get_parameter(static_);
     let compil = ah::get_cc_code(static_);
     let kappa_handler = ah::get_kappa_handler(static_);
@@ -167,6 +170,9 @@ fn scan_rules(static_: &GlobalStatic, local: &mut BasicStaticInformation, error:
         parameters,
         error,
         &mut |parameters, error, rule_id, _rule: EnrichedRule, ()| {
+            if rule_id < start {
+                return Ok((error, ()));
+            }
             Ok((scan_rule(parameters, error, kappa_handler, rule_id, static_, local), ()))
         },
         &compil.rules,
@@ -253,7 +259,7 @@ pub fn initialize(static_: &GlobalStatic, dynamic: &mut GlobalDynamic, error: Er
     );
     ah::set_log_info(log_info, dynamic);
     let mut local = st::init_basic_static_information();
-    let error = scan_rules(static_, &mut local, error);
+    let error = scan_rules(static_, &mut local, error, 0);
     let log_info = ah::get_log_info(dynamic).clone();
     let (error, log_info) = story_profiling::close_event(
         parameters,
@@ -268,6 +274,7 @@ pub fn initialize(static_: &GlobalStatic, dynamic: &mut GlobalDynamic, error: Er
         Box::new(SiteAcrossBondsDomain {
             store_basic_static_information: local,
             store_value: map::empty(),
+            patch_indexs: None,
         }),
         Vec::new(),
     )
@@ -1086,6 +1093,86 @@ impl SiteAcrossBondsDomain {
     }
 }
 
+impl SiteAcrossBondsDomain {
+    /// `add_initial_state` (`?patch`: the agent types with new sites and
+    /// the first new site of each agent type) (17e2, uncommitted)
+    fn add_initial_state_gen(
+        &mut self,
+        static_: &GlobalStatic,
+        dynamic: &mut GlobalDynamic,
+        error: Errors,
+        species: &InitialState,
+        patch: Option<(
+            &kappa_kasa::frontend::ckappa_sig::QuickNearlyInf<bool>,
+            &kappa_kasa::frontend::ckappa_sig::NearlyInf<CSiteName>,
+        )>,
+    ) -> (Errors, Vec<Event>) {
+        let parameters = ah::get_parameter(static_);
+        let kappa_handler = ah::get_kappa_handler(static_);
+        // `has_a_modified_agent`
+        let error = match patch {
+            None => error,
+            Some((map, _)) => {
+                let (error, b) = ok(QuickNearlyInfImperatif::for_all(
+                    parameters,
+                    error,
+                    &mut |parameters, error, _, view: Agent| match view {
+                        Agent::Ghost => Ok((error, false)),
+                        Agent::Agent(agent) => match ok(QuickNearlyInfImperatif::unsafe_get(parameters, error, agent.agent_name, map)) {
+                            (error, None) => Ok((error, true)),
+                            (error, Some(a)) => Ok((error, !a)),
+                        },
+                        Agent::DeadAgent(..) | Agent::UnknownAgent(..) => Ok(warn(
+                            parameters,
+                            error,
+                            pos(817),
+                            "dead/unknown agent should not occur in initial states",
+                            Exn::Exit,
+                            true,
+                        )),
+                    },
+                    &species.e_init_c_mixture.views,
+                ));
+                if b {
+                    return (error, Vec::new());
+                }
+                error
+            }
+        };
+        let views = &species.e_init_c_mixture.views;
+        let (error, store_views_init) =
+            common_static::collect_views_pattern_aux(true, parameters, kappa_handler, error, views, map::empty());
+        let (error, store_bonds_init) = common_static::collect_bonds_pattern(
+            parameters,
+            error,
+            views,
+            &species.e_init_c_mixture.bonds,
+            PairAgentsSiteStateSet::empty(),
+        );
+        let store_result = self.store_value.clone();
+        let nsites = handler::get_nsites(kappa_handler);
+        let (error, bdu_false) = mvbdu_false(static_, dynamic, error);
+        let handler = handler_of(dynamic);
+        let (error, handler, mvbdu_guard) =
+            ck::guard_to_bdu_opt(parameters, error, handler, species.e_init_guard.as_ref(), nsites);
+        let (error, tuple_init) =
+            st::build_potential_tuple_pair_set_patch(parameters, error, patch.map(|p| p.1), kappa_handler, &store_bonds_init, &store_views_init);
+        let (error, handler, store_result) = st::collect_potential_tuple_pair_init(
+            parameters,
+            error,
+            &bdu_false,
+            handler,
+            kappa_handler,
+            &tuple_init,
+            store_result,
+            &mvbdu_guard,
+        );
+        ah::set_mvbdu_handler(handler, dynamic);
+        self.store_value = store_result;
+        (error, Vec::new())
+    }
+}
+
 impl Domain for SiteAcrossBondsDomain {
     fn complete_wake_up_relation(&self, static_: &GlobalStatic, error: Errors, wake_up: SiteToRulesTmp) -> (Errors, SiteToRulesTmp) {
         let parameters = ah::get_parameter(static_);
@@ -1134,42 +1221,80 @@ impl Domain for SiteAcrossBondsDomain {
         error: Errors,
         species: &InitialState,
     ) -> (Errors, Vec<Event>) {
+        self.add_initial_state_gen(static_, dynamic, error, species, None)
+    }
+
+    /// `initialize ?patch` (17e2, uncommitted)
+    fn patch(
+        &mut self,
+        static_: &GlobalStatic,
+        dynamic: &mut GlobalDynamic,
+        error: Errors,
+        new_elts: &kappa_kasa::frontend::diff::NewIndexs,
+        _modified_agents: &mut crate::analyzer_domain_sig::ModifiedAgents,
+    ) -> (Errors, Vec<Event>) {
         let parameters = ah::get_parameter(static_);
-        let kappa_handler = ah::get_kappa_handler(static_);
-        // (non-incremental path of 9eab3046a: `new_init` and no patch, so
-        // every initial state is scanned and `has_a_modified_agent` holds)
-        // (17d2, uncommitted)
-        let views = &species.e_init_c_mixture.views;
-        let (error, store_views_init) =
-            common_static::collect_views_pattern_aux(true, parameters, kappa_handler, error, views, map::empty());
-        let (error, store_bonds_init) = common_static::collect_bonds_pattern(
+        let log_info = ah::get_log_info(dynamic).clone();
+        let (error, log_info) = story_profiling::add_event(
             parameters,
             error,
-            views,
-            &species.e_init_c_mixture.bonds,
-            PairAgentsSiteStateSet::empty(),
+            StepKind::DomainInitialization(DOMAIN_NAME.to_string()),
+            None,
+            log_info,
         );
-        let store_result = self.store_value.clone();
-        let nsites = handler::get_nsites(kappa_handler);
-        let (error, bdu_false) = mvbdu_false(static_, dynamic, error);
-        let handler = handler_of(dynamic);
-        let (error, handler, mvbdu_guard) =
-            ck::guard_to_bdu_opt(parameters, error, handler, species.e_init_guard.as_ref(), nsites);
-        let (error, tuple_init) =
-            st::build_potential_tuple_pair_set(parameters, error, kappa_handler, &store_bonds_init, &store_views_init);
-        let (error, handler, store_result) = st::collect_potential_tuple_pair_init(
+        ah::set_log_info(log_info, dynamic);
+        let error = scan_rules(static_, &mut self.store_basic_static_information, error, new_elts.next_rule);
+        let log_info = ah::get_log_info(dynamic).clone();
+        let (error, log_info) = story_profiling::close_event(
             parameters,
             error,
-            &bdu_false,
-            handler,
-            kappa_handler,
-            &tuple_init,
-            store_result,
-            &mvbdu_guard,
+            StepKind::DomainInitialization(DOMAIN_NAME.to_string()),
+            None,
+            log_info,
         );
-        ah::set_mvbdu_handler(handler, dynamic);
-        self.store_value = store_result;
+        ah::set_log_info(log_info, dynamic);
+        self.patch_indexs = Some(new_elts.clone());
         (error, Vec::new())
+    }
+
+    /// `add_initial_state ~new_init:false ?patch`: a former initial state
+    /// is scanned again only when former agent types have new sites, and
+    /// only the tuples with a new site are considered (17e2, uncommitted)
+    fn add_former_initial_state(
+        &mut self,
+        static_: &GlobalStatic,
+        dynamic: &mut GlobalDynamic,
+        error: Errors,
+        species: &InitialState,
+        _modified_agents: Option<&crate::analyzer_domain_sig::ModifiedAgents>,
+    ) -> (Errors, Vec<Event>) {
+        let new_elts = match &self.patch_indexs {
+            Some(a) => a.clone(),
+            None => return self.add_initial_state(static_, dynamic, error, species),
+        };
+        if new_elts.there_are_new_sites_in_former_agent_types == Some(false) {
+            return (error, Vec::new());
+        }
+        let patch = match (&new_elts.this_agent_has_new_sites, &new_elts.next_site_per_agent) {
+            (Some(a), Some(b)) => Some((a, b)),
+            _ => None,
+        };
+        self.add_initial_state_gen(static_, dynamic, error, species, patch)
+    }
+
+    fn map_mvbdu(
+        &mut self,
+        static_: &GlobalStatic,
+        dynamic: &mut GlobalDynamic,
+        error: Errors,
+        f: &mut crate::analyzer_domain_sig::MvbduMap<'_>,
+    ) -> Errors {
+        let parameters = ah::get_parameter(static_).clone();
+        let handler = ah::get_mvbdu_handler(dynamic).clone();
+        let (error, handler, store_value) = crate::analyzer_domain_sig::map_mvbdu_map(&parameters, error, handler, &self.store_value, f);
+        ah::set_mvbdu_handler(handler, dynamic);
+        self.store_value = store_value;
+        error
     }
 
     fn is_enabled(

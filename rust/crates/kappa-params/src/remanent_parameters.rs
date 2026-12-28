@@ -456,6 +456,7 @@ pub fn get_parameters(html_mode: Option<bool>, called_from: CalledFrom) -> Resul
         profiler,
         compression_status,
         print_efficiency: c.print_efficiency,
+        is_a_patch: false,
         save_error_list: Rc::new(|_| ()),
         save_progress_bar: Rc::new(|_| ()),
         reset_progress_bar: Rc::new(|| ()),
@@ -981,6 +982,11 @@ pub fn get_rate_convention(p: &Parameters) -> crate::remanent_parameters_sig::Ra
 /// decide which domains are selected before the parameters are built)
 pub fn reachability_parameters_of_config(c: &Config) -> ReachabilityParameters {
     get_reachability_parameters(c)
+}
+
+/// `get_is_a_patch parameter` (17e2, uncommitted)
+pub fn get_is_a_patch(p: &Parameters) -> bool {
+    p.is_a_patch
 }
 
 #[cfg(test)]

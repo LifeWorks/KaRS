@@ -62,6 +62,62 @@ impl Product {
 }
 
 impl Domain for Product {
+    fn patch(
+        &mut self,
+        static_: &GlobalStatic,
+        dynamic: &mut GlobalDynamic,
+        error: Errors,
+        new_elts: &kappa_kasa::frontend::diff::NewIndexs,
+        modified_agents: &mut crate::analyzer_domain_sig::ModifiedAgents,
+    ) -> (Errors, Vec<Event>) {
+        let mut error = error;
+        let mut events: Option<Vec<Event>> = None;
+        for d in self.domains.iter_mut() {
+            let (e, ev) = d.patch(static_, dynamic, error, new_elts, modified_agents);
+            error = e;
+            events = Some(match events {
+                None => ev,
+                Some(under) => combine(under, ev),
+            });
+        }
+        (error, events.unwrap_or_default())
+    }
+
+    fn add_former_initial_state(
+        &mut self,
+        static_: &GlobalStatic,
+        dynamic: &mut GlobalDynamic,
+        error: Errors,
+        initial_state: &InitialState,
+        modified_agents: Option<&crate::analyzer_domain_sig::ModifiedAgents>,
+    ) -> (Errors, Vec<Event>) {
+        let mut error = error;
+        let mut events: Option<Vec<Event>> = None;
+        for d in self.domains.iter_mut() {
+            let (e, ev) = d.add_former_initial_state(static_, dynamic, error, initial_state, modified_agents);
+            error = e;
+            events = Some(match events {
+                None => ev,
+                Some(under) => combine(under, ev),
+            });
+        }
+        (error, events.unwrap_or_default())
+    }
+
+    fn map_mvbdu(
+        &mut self,
+        static_: &GlobalStatic,
+        dynamic: &mut GlobalDynamic,
+        error: Errors,
+        f: &mut crate::analyzer_domain_sig::MvbduMap<'_>,
+    ) -> Errors {
+        let mut error = error;
+        for d in self.domains.iter_mut() {
+            error = d.map_mvbdu(static_, dynamic, error, f);
+        }
+        error
+    }
+
     fn complete_wake_up_relation(
         &self,
         static_: &GlobalStatic,
