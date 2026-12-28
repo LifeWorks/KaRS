@@ -1,0 +1,75 @@
+# pyKaRS (PyPI name pykars, import name kars): the Python client of KaRS,
+# the Kappa tools in Rust (Phase 14 of docs/rust-rewrite/PLAN.md; renamed
+# from kappy in Phase 18). kars is a copy of upstream's kappy package (the
+# top-level kappy/ of this repository, kept as upstream has it) with its
+# own name, so that `pip install pykars` installs next to the official
+# `kappy` without a conflict: `import kars` replaces `import kappy`, the API
+# is the same. docs/rust-rewrite/UPSTREAM_SYNC.md says how upstream kappy
+# changes are carried into kars.
+#
+# Two kinds of wheel come out of this file (rust/README.md, "pyKaRS"):
+#
+# - a platform wheel, pykars-V-py3-none-PLAT.whl, that bundles the Rust
+#   agents (KappaSwitchman, KaMoHa, KaSimAgent, KaSaAgent) in kars/bin/.
+#   The binaries are built by cargo beforehand and put in by
+#   hatch_build.py when KARS_BIN_DIR names their directory;
+#   dev/pykars/build-wheel.sh does both steps.
+# - without KARS_BIN_DIR (plain `pip install python/`, the sdist), a pure
+#   wheel pykars-V-py3-none-any.whl: the Python code only. KappaGraph and
+#   the snapshot classes work as they are; KappaStd then needs a bin
+#   directory (kappa_bin_path or KARS_DIR).
+#
+# The version is computed by hatch_build.py: KARS_VERSION, else
+# KAPPA_VERSION (the release tag, v stripped; the variable that also sets
+# the binaries' --version), else `git describe --tags --match 'v[0-9]*'`,
+# else the version recorded in an sdist, else the fallback below with
+# +g<commit>. (The KAPPY_* variables of the kappy era still work when the
+# KARS_* ones are unset.)
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pykars"
+dynamic = ["version"]
+description = "KaRS (the Kappa tools in Rust) from Python: the kappy API as the module kars, with the Rust agents bundled"
+readme = "README.md"
+license = "LGPL-3.0-only"
+license-files = ["LGPL-LICENSE"]
+authors = [{ name = "Kappa-Dev", email = "kappa-dev@listes.sc.univ-paris-diderot.fr" }]
+requires-python = ">=3.8"
+dependencies = []
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: MacOS",
+  "Operating System :: Microsoft :: Windows",
+  "Topic :: Scientific/Engineering :: Bio-Informatics",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.urls]
+Homepage = "https://github.com/LifeWorks/KaRS"
+Kappa = "https://kappalanguage.org"
+Upstream = "https://github.com/Kappa-Dev/KappaTools"
+
+[tool.hatch.metadata.hooks.custom]
+path = "hatch_build.py"
+
+[tool.hatch.build.hooks.custom]
+path = "hatch_build.py"
+
+[tool.hatch.build.targets.wheel]
+only-include = ["kars"]
+exclude = ["kars/bin", "__pycache__", "*.pyc"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["kars", "hatch_build.py", "README.md", "LGPL-LICENSE"]
+exclude = ["kars/bin", "__pycache__", "*.pyc"]
+
+[tool.pykars]
+# used only when neither the environment nor git gives a version (see above)
+fallback-version = "4.1.2"

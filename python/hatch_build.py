@@ -1,27 +1,27 @@
-"""Build hooks of the kappy package (pyproject.toml; Phase 14 of
-docs/rust-rewrite/PLAN.md).
+"""Build hooks of the pyKaRS distribution (module kars; pyproject.toml;
+Phase 14 of docs/rust-rewrite/PLAN.md, renamed from kappy in Phase 18).
 
 Metadata hook: the package version (see version()).
 
 Build hook:
-- writes kappy/_version.py into the wheel and the sdist (it is never
+- writes kars/_version.py into the wheel and the sdist (it is never
   written into the source tree);
-- when KAPPY_BIN_DIR is set, puts the Rust agents of that directory into
-  the wheel as kappy/bin/ and makes the wheel a platform wheel
-  py3-none-PLAT. KappaStd starts kappy/bin/KappaSwitchman, which starts
+- when KARS_BIN_DIR is set, puts the Rust agents of that directory into
+  the wheel as kars/bin/ and makes the wheel a platform wheel
+  py3-none-PLAT. KappaStd starts kars/bin/KappaSwitchman, which starts
   KaMoHa, KaSimAgent and KaSaAgent from its own directory. Windows has
   no KappaSwitchman (rust/README.md, "Platforms"): its wheel carries the
   three other agents only.
 
-Environment:
-  KAPPY_BIN_DIR     directory with the built agents (cargo's target/dist)
-  KAPPY_TARGET      Rust target triple of those binaries (default: the host)
-  KAPPY_WHEEL_PLAT  wheel platform tag, overrides the one derived from the
-                    target (e.g. manylinux_2_17_x86_64)
-  KAPPY_VERSION     package version, as is
-  KAPPA_VERSION     release tag (v4.1.3 -> 4.1.3), if KAPPY_VERSION is unset
+Environment (each KARS_X falls back to the KAPPY_X of the kappy era):
+  KARS_BIN_DIR     directory with the built agents (cargo's target/dist)
+  KARS_TARGET      Rust target triple of those binaries (default: the host)
+  KARS_WHEEL_PLAT  wheel platform tag, overrides the one derived from the
+                   target (e.g. manylinux_2_17_x86_64)
+  KARS_VERSION     package version, as is
+  KAPPA_VERSION    release tag (v4.1.3 -> 4.1.3), if KARS_VERSION is unset
 
-dev/kappy/build-wheel.sh sets these.
+dev/pykars/build-wheel.sh sets these.
 """
 
 import os
@@ -34,7 +34,9 @@ import tempfile
 from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 from hatchling.metadata.plugin.interface import MetadataHookInterface
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.abspath(__file__))  # python/ of the repository
+REPO = os.path.dirname(ROOT)
+PKG = "kars"
 AGENTS = ["KaMoHa", "KaSimAgent", "KaSaAgent"]
 SWITCHMAN = "KappaSwitchman"
 
@@ -43,6 +45,11 @@ def _fallback_version():
     with open(os.path.join(ROOT, "pyproject.toml"), encoding="utf-8") as f:
         m = re.search(r'^fallback-version\s*=\s*"([^"]+)"', f.read(), re.M)
     return m.group(1) if m else "0"
+
+
+def _env(name):
+    """$KARS_<name>, else $KAPPY_<name> (the kappy era's names)."""
+    return os.environ.get("KARS_" + name) or os.environ.get("KAPPY_" + name)
 
 
 def _git(*args):
@@ -60,29 +67,29 @@ def _normalize(v, origin):
     try:
         return str(Version(v))
     except InvalidVersion:
-        raise ValueError("kappy: %s gives %r, which is not a PEP 440 version"
+        raise ValueError("pykars: %s gives %r, which is not a PEP 440 version"
                          % (origin, v))
 
 
 def version():
     """The package version, from (first match wins):
-    1. KAPPY_VERSION;
+    1. KARS_VERSION (or KAPPY_VERSION);
     2. KAPPA_VERSION with a leading v removed (the release workflow sets it
        to the tag; the binaries print it with --version);
     3. git describe --tags --match 'v[0-9]*' of this checkout:
        v4.1.3 -> 4.1.3, v4.1.3-5-gabc1234 -> 4.1.3.post5+gabc1234
        (+ .dirty with uncommitted changes);
-    4. kappy/_version.py, when building from an sdist;
+    4. kars/_version.py, when building from an sdist;
     5. fallback-version of pyproject.toml + g<commit> (a checkout without a
        v* tag), or the fallback alone without git."""
-    v = os.environ.get("KAPPY_VERSION")
+    v = _env("VERSION")
     if v:
-        return _normalize(v, "KAPPY_VERSION")
+        return _normalize(v, "KARS_VERSION")
     v = os.environ.get("KAPPA_VERSION")
     if v:
         return _normalize(v[1:] if v[:1] in "vV" else v, "KAPPA_VERSION")
     top = _git("rev-parse", "--show-toplevel")
-    if top and os.path.realpath(top) == os.path.realpath(ROOT):
+    if top and os.path.realpath(top) == os.path.realpath(REPO):
         d = _git("describe", "--tags", "--match", "v[0-9]*", "--dirty", "--long")
         if d:
             m = re.match(r"^v(.+)-(\d+)-g([0-9a-f]+)(-dirty)?$", d)
@@ -102,7 +109,7 @@ def version():
         return _normalize(_fallback_version()
                           + ("+" + ".".join(local) if local else ""),
                           "fallback-version")
-    vf = os.path.join(ROOT, "kappy", "_version.py")
+    vf = os.path.join(ROOT, PKG, "_version.py")
     if os.path.isfile(vf):
         with open(vf, encoding="utf-8") as f:
             m = re.search(r'^__version__\s*=\s*"([^"]+)"', f.read(), re.M)
@@ -120,14 +127,14 @@ def _host_target():
         return arch + "-apple-darwin"
     if sys.platform == "win32":
         return arch + "-pc-windows-msvc"
-    raise ValueError("kappy: unknown host platform %s %s; set KAPPY_TARGET"
+    raise ValueError("pykars: unknown host platform %s %s; set KARS_TARGET"
                      % (sys.platform, m))
 
 
 def platform_tag(target):
     """Wheel platform tag of the Rust target triple. macOS: the deployment
     targets of rustc's defaults (11.0 on arm64, 10.12 on x86_64). Linux:
-    linux_ARCH, which dev/kappy/build-wheel.sh turns into a manylinux tag
+    linux_ARCH, which dev/pykars/build-wheel.sh turns into a manylinux tag
     with auditwheel."""
     arch = target.split("-")[0]
     if "-linux-" in target:
@@ -138,42 +145,42 @@ def platform_tag(target):
     if "-windows-" in target:
         return {"x86_64": "win_amd64", "aarch64": "win_arm64",
                 "i686": "win32"}[arch]
-    raise ValueError("kappy: no wheel platform tag for target %s; "
-                     "set KAPPY_WHEEL_PLAT" % target)
+    raise ValueError("pykars: no wheel platform tag for target %s; "
+                     "set KARS_WHEEL_PLAT" % target)
 
 
-class KappyMetadataHook(MetadataHookInterface):
+class KarsMetadataHook(MetadataHookInterface):
     def update(self, metadata):
         metadata["version"] = version()
 
 
-class KappyBuildHook(BuildHookInterface):
+class KarsBuildHook(BuildHookInterface):
     def initialize(self, version_, build_data):
         force = build_data.setdefault("force_include", {})
-        if not os.path.isfile(os.path.join(ROOT, "kappy", "_version.py")):
-            self._tmp = tempfile.TemporaryDirectory(prefix="kappy-build-")
+        if not os.path.isfile(os.path.join(ROOT, PKG, "_version.py")):
+            self._tmp = tempfile.TemporaryDirectory(prefix="pykars-build-")
             vf = os.path.join(self._tmp.name, "_version.py")
             with open(vf, "w", encoding="utf-8") as f:
                 f.write('"""Written by hatch_build.py."""\n'
                         '__version__ = "%s"\n' % self.metadata.version)
-            force[vf] = "kappy/_version.py"
+            force[vf] = PKG + "/_version.py"
         if self.target_name != "wheel":
             return
-        bin_dir = os.environ.get("KAPPY_BIN_DIR")
+        bin_dir = _env("BIN_DIR")
         if not bin_dir:
             return  # pure wheel: py3-none-any, no binaries
-        target = os.environ.get("KAPPY_TARGET") or _host_target()
+        target = _env("TARGET") or _host_target()
         windows = "-windows-" in target
         exe = ".exe" if windows else ""
         names = AGENTS if windows else [SWITCHMAN] + AGENTS
         missing = [n + exe for n in names
                    if not os.path.isfile(os.path.join(bin_dir, n + exe))]
         if missing:
-            raise FileNotFoundError("kappy: KAPPY_BIN_DIR=%s lacks %s"
+            raise FileNotFoundError("pykars: KARS_BIN_DIR=%s lacks %s"
                                     % (bin_dir, ", ".join(missing)))
         for n in names:
-            force[os.path.join(bin_dir, n + exe)] = "kappy/bin/" + n + exe
-        plat = os.environ.get("KAPPY_WHEEL_PLAT") or platform_tag(target)
+            force[os.path.join(bin_dir, n + exe)] = PKG + "/bin/" + n + exe
+        plat = _env("WHEEL_PLAT") or platform_tag(target)
         build_data["pure_python"] = False
         build_data["tag"] = "py3-none-" + plat
 

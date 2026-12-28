@@ -4,7 +4,7 @@
 # "Expected differences (17b)").
 #
 #   SYNC_V=OUT KNOWN_DIFFS_PATCHED_BIN=PATCHED/bin [CARGO_TARGET_DIR=...] \
-#   [KAPPY_PYTHON=...] [SYNC_HOSTS="h1 h2 h3 h4 h5 h6"] dev/oracle/sync_expected/gates.sh
+#   [KARS_PYTHON=...] [SYNC_HOSTS="h1 h2 h3 h4 h5 h6"] dev/oracle/sync_expected/gates.sh
 #
 # Part A (gate/build.sh: release build, clippy, test executables) runs first
 # (8 cores, blocking); then B1 testsA, B2 testsB (oracle_influence), C1 rest1
@@ -18,6 +18,7 @@ HERE=$(cd "$(dirname "$0")" && pwd); R=$(cd "$HERE/../../.." && pwd)
 : "${SYNC_V:?}" "${KNOWN_DIFFS_PATCHED_BIN:?}"; export SYNC_V KNOWN_DIFFS_PATCHED_BIN
 [ -n "${CARGO_TARGET_DIR:-}" ] && export CARGO_TARGET_DIR
 [ -n "${KAPPY_PYTHON:-}" ] && export KAPPY_PYTHON
+[ -n "${KARS_PYTHON:-}" ] && export KARS_PYTHON
 mkdir -p "$SYNC_V"; read -r -a H <<< "${SYNC_HOSTS:-}"
 Q=$R/dev/hpc/qrun.sh
 h() { [ -n "${H[$1]:-}" ] && echo "-H ${H[$1]}"; }
@@ -26,6 +27,7 @@ h() { [ -n "${H[$1]:-}" ] && echo "-H ${H[$1]}"; }
 E=(env "SYNC_V=$SYNC_V" "KNOWN_DIFFS_PATCHED_BIN=$KNOWN_DIFFS_PATCHED_BIN")
 [ -n "${CARGO_TARGET_DIR:-}" ] && E+=("CARGO_TARGET_DIR=$CARGO_TARGET_DIR")
 [ -n "${KAPPY_PYTHON:-}" ] && E+=("KAPPY_PYTHON=$KAPPY_PYTHON")
+[ -n "${KARS_PYTHON:-}" ] && E+=("KARS_PYTHON=$KARS_PYTHON")
 cd "$R"
 # shellcheck disable=SC2046
 $Q -n 8 -m 32gb -t 00:58:00 -N sync-build $(h 0) -b -- "${E[@]}" "$HERE/gate/build.sh" || { echo "part A failed"; exit 2; }

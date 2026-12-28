@@ -1125,7 +1125,7 @@ impl KappaApp {
         if self.show_about {
             let mut open = true;
             egui::Window::new("About").open(&mut open).collapsible(false).show(ui.ctx(), |ui| {
-                ui.label("Kappa GUI (egui)");
+                ui.label("KaRS GUI (egui)");
                 ui.label(&self.version);
             });
             self.show_about = open;

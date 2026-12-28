@@ -1,9 +1,11 @@
-"""Checks of an installed kappy wheel, run by dev/kappy/test-wheel.sh with
+"""Checks of an installed pyKaRS wheel, run by dev/pykars/test-wheel.sh with
 the virtual environment's Python (python -I check_wheel.py WORKDIR).
 
-Prints what the wheel holds and which bin directory kappy picks; the last
+Prints what the wheel holds and which bin directory kars picks; the last
 line is the mode for test-wheel.sh: "full" (KappaSwitchman bundled: the
-whole tests/kappy runs) or "pure" (no switchman: Python-only tests).
+whole python/tests runs) or "pure" (no switchman: Python-only tests).
+With CHECK_KAPPY=1 (test-wheel.sh WITH_KAPPY) the official kappy is
+installed too: it must import from its own directory, untouched.
 Raises (exit status 1) when a check fails."""
 import os
 import shutil
@@ -11,8 +13,8 @@ import subprocess
 import sys
 import time
 
-import kappy
-import kappy.kappa_std as ks
+import kars
+import kars.kappa_std as ks
 
 WORK = sys.argv[1]
 MODEL = "%agent: A(x)\n%init: 10 A()\n'r' A(x[.]), A(x[.]) -> A(x[1]), A(x[1]) @ 1\n"
@@ -60,11 +62,21 @@ def check_client(client, bin_dir, what):
     print("  %s: switchman %s, parse ok" % (what, sw))
 
 
-print("kappy %s from %s" % (kappy.__version__, os.path.dirname(kappy.__file__)))
-assert kappy.__version__ != "unknown", "no kappy/_version.py in the wheel"
+print("kars %s from %s" % (kars.__version__, os.path.dirname(kars.__file__)))
+assert kars.__version__ != "unknown", "no kars/_version.py in the wheel"
 kasim_dir = os.path.abspath(os.environ["KASIM_DIR"])
-assert not os.path.abspath(kappy.__file__).startswith(kasim_dir + os.sep), \
-    "kappy imported from the source tree"
+assert not os.path.abspath(kars.__file__).startswith(kasim_dir + os.sep), \
+    "kars imported from the source tree"
+if os.environ.get("CHECK_KAPPY") == "1":
+    # the official kappy, installed before pykars: still its own package
+    out = subprocess.check_output(
+        [sys.executable, "-I", "-c",
+         "import kappy, os; print(os.path.dirname(os.path.abspath(kappy.__file__)))"]
+    ).decode().strip()
+    kars_dir = os.path.dirname(os.path.abspath(kars.__file__))
+    assert out != kars_dir and os.path.basename(out) == "kappy", out
+    assert not out.startswith(kasim_dir + os.sep), "kappy imported from the source tree"
+    print("kappy (official) from %s, next to kars" % out)
 b = ks.BUNDLED_BIN_DIR
 if os.path.isdir(b):
     for n in sorted(os.listdir(b)):
@@ -76,21 +88,23 @@ print("candidates:", ks.candidate_bin_dirs())
 print("BIN_DIR", ks.BIN_DIR)
 
 if os.path.isfile(os.path.join(b, ks.SWITCHMAN)):
-    assert ks.BIN_DIR == b, "kappy did not pick its bundled binaries first"
+    assert ks.BIN_DIR == b, "kars did not pick its bundled binaries first"
     check_client(ks.KappaStd(), b, "bundled")
-    # kappa_bin_path and KAPPY_DIR still select another bin directory
+    # kappa_bin_path, KARS_DIR and KAPPY_DIR still select another bin
+    # directory
     alt = os.path.join(WORK, "alt")
     os.makedirs(os.path.join(alt, "bin"))
     for n in os.listdir(b):
         shutil.copy2(os.path.join(b, n), os.path.join(alt, "bin", n))
     check_client(ks.KappaStd(kappa_bin_path=os.path.join(alt, "bin")),
                  os.path.join(alt, "bin"), "kappa_bin_path")
-    env = dict(os.environ, KAPPY_DIR=alt)
-    got = subprocess.check_output(
-        [sys.executable, "-I", "-c",
-         "import kappy.kappa_std as k; print(k.BIN_DIR)"], env=env).decode().strip()
-    assert got == os.path.join(alt, "bin"), "KAPPY_DIR: BIN_DIR = " + got
-    print("  KAPPY_DIR: BIN_DIR %s" % got)
+    for var in ("KARS_DIR", "KAPPY_DIR"):
+        env = dict(os.environ, **{var: alt})
+        got = subprocess.check_output(
+            [sys.executable, "-I", "-c",
+             "import kars.kappa_std as k; print(k.BIN_DIR)"], env=env).decode().strip()
+        assert got == os.path.join(alt, "bin"), "%s: BIN_DIR = %s" % (var, got)
+        print("  %s: BIN_DIR %s" % (var, got))
     print("full")
 else:
     assert ks.BIN_DIR is None or not ks.BIN_DIR.startswith(b), ks.BIN_DIR
@@ -98,6 +112,6 @@ else:
         try:
             ks.KappaStd()
             raise AssertionError("KappaStd() without binaries did not fail")
-        except kappy.KappaError as e:
+        except kars.KappaError as e:
             print("  KappaStd() without binaries: KappaError: %s" % e)
     print("pure")

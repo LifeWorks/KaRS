@@ -1,41 +1,38 @@
-# kappy wheels: build a platform wheel with the Rust agents bundled, install
-# it into a new virtual environment and run tests/kappy against it, on Linux
-# x86_64, macOS arm64 and Windows x86_64; plus the pure (Python only) wheel.
-# Phase 14 of docs/rust-rewrite/PLAN.md; rust/README.md, "kappy".
+# pyKaRS wheels (PyPI name pykars, module kars): build a platform wheel with
+# the Rust agents bundled, install it into a new virtual environment and run
+# python/tests against it, on Linux x86_64, macOS arm64 and Windows x86_64;
+# plus the pure (Python only) wheel. On Linux the platform wheel is also
+# installed next to the official kappy from PyPI (both must import).
+# Phase 14 of docs/rust-rewrite/PLAN.md (kappy then; renamed in Phase 18);
+# rust/README.md, "pyKaRS".
 #
-# Runs when kappy or its packaging changes. The wheels are kept as workflow
+# Runs when kars or its packaging changes. The wheels are kept as workflow
 # artifacts for a week and are not published anywhere: release wheels come
 # from rust-release.yml (tags v* only).
 #
 # Windows has no KappaSwitchman (rust/README.md, "Platforms"): its wheel
 # carries KaMoHa, KaSimAgent and KaSaAgent, and only the Python part of
-# tests/kappy runs there; KappaStd needs Linux or macOS.
-name: kappy
+# python/tests runs there; KappaStd needs Linux or macOS.
+name: pykars
 
 on:
   push:
     paths:
-      - "kappy/**"
-      - "tests/kappy/**"
-      - "pyproject.toml"
-      - "hatch_build.py"
-      - "dev/kappy/**"
-      - ".github/workflows/kappy.yml"
+      - "python/**"
+      - "dev/pykars/**"
+      - ".github/workflows/pykars.yml"
   pull_request:
     paths:
-      - "kappy/**"
-      - "tests/kappy/**"
-      - "pyproject.toml"
-      - "hatch_build.py"
-      - "dev/kappy/**"
-      - ".github/workflows/kappy.yml"
+      - "python/**"
+      - "dev/pykars/**"
+      - ".github/workflows/pykars.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: kappy-${{ github.ref }}
+  group: pykars-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -100,10 +97,10 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             rust/target
-          key: kappy-${{ matrix.name }}-${{ hashFiles('rust/Cargo.lock') }}-${{ github.sha }}
+          key: pykars-${{ matrix.name }}-${{ hashFiles('rust/Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
-            kappy-${{ matrix.name }}-${{ hashFiles('rust/Cargo.lock') }}-
-            kappy-${{ matrix.name }}-
+            pykars-${{ matrix.name }}-${{ hashFiles('rust/Cargo.lock') }}-
+            pykars-${{ matrix.name }}-
 
       - name: Wheel tools (auditwheel)
         if: runner.os == 'Linux'
@@ -111,25 +108,29 @@ jobs:
 
       - name: Platform wheel
         run: |
-          whl=$(dev/kappy/build-wheel.sh --target "$TARGET" --out wheels | tail -1)
+          whl=$(dev/pykars/build-wheel.sh --target "$TARGET" --out wheels | tail -1)
           echo "WHEEL=$whl" >> "$GITHUB_ENV"
           ls -l wheels
           python -m zipfile -l "$whl"
 
       - name: Test the platform wheel
-        run: dev/kappy/test-wheel.sh "$WHEEL" "$RUNNER_TEMP/venv"
+        run: dev/pykars/test-wheel.sh "$WHEEL" "$RUNNER_TEMP/venv"
+
+      - name: The platform wheel next to the official kappy
+        if: runner.os == 'Linux'
+        run: WITH_KAPPY=kappy dev/pykars/test-wheel.sh "$WHEEL" "$RUNNER_TEMP/venv-kappy"
 
       - name: Pure wheel
         if: runner.os == 'Linux'
         run: |
-          whl=$(dev/kappy/build-wheel.sh --pure --out wheels | tail -1)
+          whl=$(dev/pykars/build-wheel.sh --pure --out wheels | tail -1)
           python -m zipfile -l "$whl"
-          dev/kappy/test-wheel.sh "$whl" "$RUNNER_TEMP/venv-pure"
+          dev/pykars/test-wheel.sh "$whl" "$RUNNER_TEMP/venv-pure"
 
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: kappy-wheel-${{ matrix.name }}
+          name: pykars-wheel-${{ matrix.name }}
           path: wheels/*.whl
           retention-days: 7
           if-no-files-found: error

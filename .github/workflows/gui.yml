@@ -208,7 +208,7 @@ jobs:
 
       - name: Package
         run: |
-          desktop-file-validate packaging/kappa-gui.desktop
+          desktop-file-validate packaging/kars-gui.desktop
           KAPPA_VERSION="0.0.0-${GITHUB_SHA::8}" APPIMAGETOOL="$RUNNER_TEMP/appimagetool" \
             packaging/package.sh linux target/release dist --appimage
           ls -l dist
@@ -218,20 +218,20 @@ jobs:
       - name: Install and start
         run: |
           set +e
-          tar -xzf dist/kappa-gui-*-linux-x86_64.tar.gz -C "$RUNNER_TEMP"
-          pkg=$(echo "$RUNNER_TEMP"/kappa-gui-*-linux-x86_64)
+          tar -xzf dist/kars-gui-*-linux-x86_64.tar.gz -C "$RUNNER_TEMP"
+          pkg=$(echo "$RUNNER_TEMP"/kars-gui-*-linux-x86_64)
           export HOME="$RUNNER_TEMP/home" KAPPA_GUI_CONFIG_DIR="$RUNNER_TEMP/config"
           "$pkg/install.sh" || exit 1
-          test -x "$HOME/.local/bin/kappa-gui" && test -f "$HOME/.local/share/applications/kappa-gui.desktop" || exit 1
+          test -x "$HOME/.local/bin/kappa-gui" && test -f "$HOME/.local/share/applications/kars-gui.desktop" || exit 1
           xvfb-run -a -s "-screen 0 1400x900x24" timeout 15 "$HOME/.local/bin/kappa-gui" core/tests/models/abc.ka
           st=$?; echo "kappa-gui (installed) exit $st"; [ "$st" -eq 124 ] || exit 1
-          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a -s "-screen 0 1400x900x24" timeout 15 dist/Kappa-*.AppImage core/tests/models/abc.ka
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a -s "-screen 0 1400x900x24" timeout 15 dist/KaRS-*.AppImage core/tests/models/abc.ka
           st=$?; echo "AppImage exit $st"; [ "$st" -eq 124 ]
 
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: kappa-gui-linux-package
+          name: kars-gui-linux-package
           path: |
             rust/gui/dist/*.tar.gz
             rust/gui/dist/*.AppImage

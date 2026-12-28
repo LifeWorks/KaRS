@@ -3,27 +3,29 @@
 #
 # usage: dev/oracle/agent_compare.sh OCAML_BIN_DIR RUST_BIN_DIR OUTDIR [NFUZZ]
 #
-# env PYTHON: a Python with kappy's dependencies (future, nose), e.g. a
-# venv; default python3.
+# env PYTHON: a Python with pytest (or nose) for python/tests, e.g. a
+# venv; default python3. The Python client is kars (python/kars, the
+# pyKaRS module, a copy of upstream's kappy; Phase 18).
 #
-# 1. corpus: the integration/examples models are loaded through kappy +
+# 1. corpus: the integration/examples models are loaded through kars +
 #    OCaml KappaSwitchman/KaMoHa; the SimulationLoad requests are recorded;
 # 2. direct: per model a scripted request sequence (every request kind,
 #    errors, plots, snapshots, flux maps, file lines, interventions,
 #    pause/continue/stop/delete, trace, outputs zip) plus NFUZZ (default
 #    300) random sequences are sent to both agents (diff.py);
-# 3. switchman: kappy scenarios are recorded at KappaSwitchman's stdin and
+# 3. switchman: kars scenarios are recorded at KappaSwitchman's stdin and
 #    replayed through a KappaSwitchman next to each agent (diff_sw.py);
-# 4. tests/kappy with the Rust KaSimAgent;
+# 4. python/tests (kars; tests/kappy until Phase 18) with the Rust
+#    KaSimAgent;
 # 5. malformed requests (Yojson/atdgen errors) sent to both agents
 #    (malformed.py, with 400 random mutants);
 # 6. structural mutants of the corpus ASTs (astfuzz.py: 2000 random,
 #    2000 with two broken siblings; env JOBS: parallel runs, default 8).
 # env RUST_KASA_AGENT=1 puts the Rust KaSaAgent next to every
-# KappaSwitchman (kappy's static analyses then run on it).
+# KappaSwitchman (the client's static analyses then run on it).
 # env RUST_SWITCHMAN=1 / RUST_KAMOHA=1 (Phase 10) put the Rust
 # KappaSwitchman / KaMoHa in the Rust bin dir only (kbin-rust: with
-# RUST_KASA_AGENT=1 too, the all-Rust stack of step 3 and tests/kappy;
+# RUST_KASA_AGENT=1 too, the all-Rust stack of step 3 and python/tests;
 # kbin-ocaml stays the OCaml stack, except for RUST_KASA_AGENT).
 #
 # Golden files (dev/oracle/golden.py; docs/rust-rewrite/TESTING.md): with
@@ -136,18 +138,19 @@ for f in "$OUT"/swrec/*.req; do
   KASIMAGENT_REC=$OUT/junk timeout 600 python3 "$A/diff_sw.py" "$OUT/kbin-ocaml/bin/KappaSwitchman" "$OUT/kbin-rust/bin/KappaSwitchman" "$f" "$OUT/sw/$(basename "$f" .req)" 2>&1 | tail -1
 done > "$OUT/switchman.txt"
 echo "switchman: $(grep -c '^OK' "$OUT/switchman.txt") OK / $(wc -l < "$OUT/switchman.txt")"
-# 4 (17f: with pytest when PYTHON has it, as dev/kappy/test-wheel.sh runs
-# tests/kappy; else nose, as upstream's run_nose; neither: a FAILED line)
+# 4 (17f: with pytest when PYTHON has it, as dev/pykars/test-wheel.sh runs
+# python/tests; else nose, as upstream's run_nose; neither: a FAILED line).
+# The output stays kappy.txt (sync_expected/check.py, harness agent_kappy).
 if "$PY" -c 'import pytest' 2> /dev/null; then
-  (cd tests/kappy && KAPPY_DIR=$OUT/kbin-rust KASIM_DIR=$ROOT PYTHONPATH=$ROOT "$PY" -B -m pytest -p no:cacheprovider -rfE -k "not _KappaClientTest" test_std.py test_snapshots.py > "$OUT/kappy.txt" 2>&1)
+  (cd "$ROOT/python/tests" && KARS_DIR=$OUT/kbin-rust KASIM_DIR=$ROOT PYTHONPATH=$ROOT/python "$PY" -B -m pytest -p no:cacheprovider -rfE -k "not _KappaClientTest" test_std.py test_snapshots.py > "$OUT/kappy.txt" 2>&1)
   KR=$(grep -E '^=+ .*(passed|failed|error).* =+$' "$OUT/kappy.txt" | tail -1)
 elif "$PY" -c 'import nose' 2> /dev/null; then
-  (cd tests/kappy && KAPPY_DIR=$OUT/kbin-rust KASIM_DIR=$ROOT PYTHONPATH=$ROOT "$PY" test_std.py > "$OUT/kappy.txt" 2>&1)
+  (cd "$ROOT/python/tests" && KARS_DIR=$OUT/kbin-rust KASIM_DIR=$ROOT PYTHONPATH=$ROOT/python "$PY" test_std.py > "$OUT/kappy.txt" 2>&1)
   KR=$(grep -E '^(OK|FAILED)' "$OUT/kappy.txt")
 else
   echo "FAILED (no pytest or nose in $PY)" > "$OUT/kappy.txt"; KR=$(cat "$OUT/kappy.txt")
 fi
-echo "tests/kappy (Rust KaSimAgent${RUST_SWITCHMAN:+, KappaSwitchman}${RUST_KAMOHA:+, KaMoHa}${RUST_KASA_AGENT:+, KaSaAgent}): $KR"
+echo "python/tests (kars; Rust KaSimAgent${RUST_SWITCHMAN:+, KappaSwitchman}${RUST_KAMOHA:+, KaMoHa}${RUST_KASA_AGENT:+, KaSaAgent}): $KR"
 # 5
 L=$(ls "$OUT"/corpus/examples__abc.ka/*.req | head -1)
 python3 "$A/malformed.py" "$OEXE" "$R/KaSimAgent" "$L" "$OUT/malformed" > "$OUT/malformed.txt" 2>&1

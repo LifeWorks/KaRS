@@ -263,68 +263,6 @@ class _KappaClientTest(unittest.TestCase):
             runtime.update_model_file(file_id, updated_fpath)
         return
 
-    # 17f: project_parse(force), file_set_current_chapter, update_file,
-    # analyses_conditionally_dead_rules, the working-set elements and the
-    # enable / disable of rules, on the agents kappy runs
-    def test_incremental_force_and_chapters(self):
-        runtime = self.getRuntime()
-        file_id = runtime.make_unique_id("wrong_model.ka")
-        test_dir = path.join(MODELS_DIR, "..", "examples", "incremental_analysis", "use_case")
-        fpath = path.join(test_dir, 'wrong_model.ka')
-        updated_fpath = path.join(test_dir, 'correct_model.ka')
-        runtime.add_model_file(fpath, 1, file_id)
-        runtime.file_set_current_chapter(file_id)
-        runtime.project_parse(force=True)
-        self.assertEqual(len(runtime.analyses_dead_rules()['dead rules']), 0)
-        elements = runtime.analyses_working_set_elements()['working set elements']
-        self.assertEqual(len(elements), 9)
-        for e in elements:
-            self.assertEqual(set(e), {'id', 'location', 'enabled'})
-        cond = runtime.analyses_conditionally_dead_rules()
-        self.assertIn('conditionally dead rules', cond)
-
-        # an update parsed with force=True: the analysis starts again
-        runtime.update_model_file(file_id, updated_fpath)
-        runtime.project_parse(force=True)
-        self.assertEqual(len(runtime.analyses_dead_rules()['dead rules']), 1)
-        runtime.analyses_disable_rule(1)
-        self.assertEqual(len(runtime.analyses_dead_rules()['dead rules']), 7)
-        # a new analysis from scratch enables every rule again
-        runtime.project_parse(force=True)
-        self.assertEqual(len(runtime.analyses_dead_rules()['dead rules']), 1)
-        # nothing changed: the same answers without force
-        runtime.project_parse()
-        self.assertEqual(len(runtime.analyses_dead_rules()['dead rules']), 1)
-        self.assertEqual(len(runtime.analyses_working_set_elements()['working set elements']), 9)
-
-        # update_file is not checked against the current chapter
-        with open(fpath) as f:
-            runtime.update_file(file_id, f.read())
-        runtime.project_parse()
-        self.assertEqual(len(runtime.analyses_dead_rules()['dead rules']), 0)
-        return
-
-    def test_current_chapter_switch(self):
-        runtime = self.getRuntime()
-        file_id = runtime.make_unique_id("wrong_model.ka")
-        file_id2 = runtime.make_unique_id("second.ka")
-        test_dir = path.join(MODELS_DIR, "..", "examples", "incremental_analysis", "use_case")
-        runtime.add_model_file(path.join(test_dir, 'wrong_model.ka'), 1, file_id)
-        runtime.add_model_string("%init: 3 EGF()\n", 2, file_id2)
-        # no current chapter: no rule is in the working set
-        runtime.project_parse()
-        self.assertEqual(len(runtime.analyses_working_set_elements()['working set elements']), 0)
-        runtime.file_set_current_chapter(file_id2)
-        self.assertEqual(runtime.current_chapter, file_id2)
-        runtime.project_parse()
-        self.assertEqual(len(runtime.analyses_working_set_elements()['working set elements']), 1)
-        runtime.update_model_string(file_id2, "%init: 3 EGF()\n%init: 4 EGFR()\n")
-        runtime.project_parse()
-        self.assertEqual(len(runtime.analyses_working_set_elements()['working set elements']), 2)
-        with self.assertRaises(kappy.KappaError):
-            runtime.file_set_current_chapter("no_such_file")
-        return
-
 def run_nose(fname):
     import nose
     fpath = path.abspath(fname)

@@ -1,0 +1,286 @@
+"""Client for the kappa programming language through standard channel api"""
+from __future__ import absolute_import, print_function, unicode_literals
+from builtins import dict, str
+
+__all__ = ['KappaStd']
+
+import subprocess
+import threading
+import json
+
+import os
+import shutil
+from io import DEFAULT_BUFFER_SIZE
+
+from .kappa_common import KappaError, PlotLimit, FileMetadata, File, \
+    KappaApi, KASIM_DIR, KARS_DIR
+
+from .kappa_graph import KappaSnapshot
+
+
+SWITCHMAN = 'KappaSwitchman.exe' if os.name == 'nt' else 'KappaSwitchman'
+
+# where a platform wheel puts the Rust agents (pyproject.toml, hatch_build.py)
+BUNDLED_BIN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               'bin')
+
+
+def candidate_bin_dirs():
+    """The directories find_agent_bin() tries, in order:
+    1. $KARS_DIR/bin, $KARS_DIR/_build/install/default/bin and
+       $KARS_DIR/_build/default/bin, when KARS_DIR (or, without it,
+       kappy's KAPPY_DIR) is set;
+    2. kars/bin, the agents bundled in a platform wheel;
+    3. below KASIM_DIR (a source checkout: the directory above python/kars,
+       or $KASIM_DIR): bin, _build/install/default/bin,
+       _build/default/bin, then rust/target/release;
+    4. the directory of a KappaSwitchman found on PATH.
+    (kappa_bin_path, the argument of KappaStd, bypasses the search.)"""
+    dune_dirs = ['', '_build/install/default', '_build/default']
+    dirs = []
+    if 'KARS_DIR' in os.environ or 'KAPPY_DIR' in os.environ:
+        dirs += [os.path.join(KARS_DIR, d, 'bin') for d in dune_dirs]
+    dirs.append(BUNDLED_BIN_DIR)
+    dirs += [os.path.join(KASIM_DIR, d, 'bin') for d in dune_dirs]
+    dirs.append(os.path.join(KASIM_DIR, 'rust', 'target', 'release'))
+    on_path = shutil.which(SWITCHMAN)
+    if on_path:
+        dirs.append(os.path.dirname(os.path.realpath(on_path)))
+    return dirs
+
+
+def find_agent_bin():
+    """The first directory of candidate_bin_dirs() that holds
+    KappaSwitchman, or None."""
+    for bin_dir in candidate_bin_dirs():
+        if os.path.isfile(os.path.join(bin_dir, SWITCHMAN)):
+            return bin_dir
+    return None
+
+
+BIN_DIR = find_agent_bin()
+
+
+@KappaApi._fix_docs
+class KappaStd(KappaApi):
+    """Kappa tools driver run locally.
+
+    kappa_bin_path -- where to find kappa executables
+        (None means use the binaries bundled in the package)
+
+    delimiter -- What to use to delimit messages (must not appears in
+        message body default '\\x1e')
+
+    args -- arguments to pass to kappa executables
+
+    """
+
+    def __init__(self, kappa_bin_path=None, delimiter='\x1e', args=None):
+        self.delimiter = delimiter
+        if kappa_bin_path is None:
+            if BIN_DIR is None:
+                # binaries must either exist in kars directory or
+                # their location must be passed to this class
+                if os.name == 'nt':
+                    raise KappaError(
+                        "Kappa binaries not found: KappaStd needs "
+                        "KappaSwitchman, which runs on Linux and macOS "
+                        "only.")
+                raise KappaError(
+                    "Kappa binaries not found (looked in: %s)." %
+                    ", ".join(candidate_bin_dirs()))
+            kappa_bin_path = BIN_DIR
+        switch_args = [os.path.join(kappa_bin_path, "KappaSwitchman"),
+                       "--delimiter",
+                       "\\x{:02x}".format(ord(self.delimiter))]
+        if args:
+            switch_args = switch_args + args
+        self.lock = threading.Lock()
+        self.message_id = 0
+        self.switch_agent = subprocess.Popen(switch_args,
+                                             stdin=subprocess.PIPE,
+                                             stdout=subprocess.PIPE,
+                                             stderr=subprocess.STDOUT)
+        return
+
+    def __del__(self):
+        self.shutdown()
+
+    def _get_message_id(self):
+        self.message_id += 1
+        return self.message_id
+
+    def _read_stdout(self, agent_to_read):
+        """Read from stdout of an agent. This function reads the output in
+        large chunks (the default buffer size) until it encounters the
+        delimiter. This is more efficient than reading the output one
+        character at a time.
+
+        """
+        buff = bytearray()
+        delim_val = self.delimiter.encode('utf-8')
+        c = agent_to_read.stdout.read1(DEFAULT_BUFFER_SIZE)
+        while (not c.endswith(delim_val)) and c:
+            buff.extend(c)
+            c = agent_to_read.stdout.read1(DEFAULT_BUFFER_SIZE)
+        # strip the end character
+        if c:
+            buff.extend(c[0:-1])
+        return buff
+
+    def _dispatch(self, data):
+        try:
+            self.lock.acquire()
+            message_id = self._get_message_id()
+            message = [message_id, data]
+            message = "{0}{1}".format(json.dumps(message), self.delimiter)
+            self.switch_agent.stdin.write(message.encode('utf-8'))
+            self.switch_agent.stdin.flush()
+            buff = self._read_stdout(self.switch_agent)
+            response = json.loads(buff.decode('utf-8'))
+            if isinstance(response, str):
+                raise KappaError(response)
+            elif response[0] != message_id:
+                raise KappaError(
+                    "expect id {0} got {1}".format(response[0],
+                                                   message_id)
+                )
+            else:
+                return self.projection(response[1])
+
+        finally:
+            self.lock.release()
+
+    def shutdown(self):
+        """Shut down kappa instance.
+
+        Given a key to a kappa service shutdown a running kappa
+        instance.
+
+        """
+        if hasattr(self, 'switch_agent'):
+            self.switch_agent.stdin.close()
+            self.switch_agent.stdout.close()
+            self.switch_agent.terminate()
+            self.switch_agent.wait()
+
+    def projection(self, result_data):
+        data = result_data[1]
+        if result_data[0] == "Ok":
+            return data
+        else:
+            raise KappaError(data)
+
+    # Standardized API methods. Docs are provided by parent.
+
+    def project_parse(self, sharing_level="compatible_patterns", force=False, **kwargs):
+        overwrites = list(kwargs.items())
+        self._dispatch(["ProjectParse", sharing_level, overwrites, force])
+
+    def project_overwrite(self, ast, file_id="model.ka"):
+        self._dispatch(["ProjectOverwrite", file_id, ast])
+
+    def file_create(self, file_):
+        return self._dispatch(
+            ["FileCreate", file_.get_position(), file_.get_id(), file_.get_content()])
+    
+    def file_set_current_chapter(self, file_id):
+        self.current_chapter = file_id
+        return self._dispatch(["FileUpdateWS", file_id])
+
+    def file_delete(self, file_id):
+        return self._dispatch(["FileDelete", file_id])
+
+    def file_get(self, file_id):
+        f = self._dispatch(["FileGet", file_id])
+        return File(FileMetadata(file_id, f[1]), f[0])
+
+    def file_info(self):
+        info = self._dispatch(["FileCatalog"])
+        return FileMetadata.from_metadata_list(info)
+    
+    def update_file(self, file_id, content):
+        return self._dispatch(["FileUpdate", file_id, content])
+
+    def simulation_delete(self):
+        return self._dispatch(["SimulationDelete"])
+
+    def simulation_file_line(self, file_line_id):
+        return self._dispatch(["SimulationDetailFileLine", file_line_id])
+
+    def simulation_DIN(self, DIN_id):
+        return self._dispatch(["SimulationDetailDIN", DIN_id])
+
+    def simulation_log_messages(self):
+        return self._dispatch(["SimulationDetailLogMessage"])
+
+    def simulation_plot(self, limit=None):
+        if limit is not None:
+            parameter = limit.toJSON()
+        else:
+            parameter = PlotLimit().toJSON()
+        return self._dispatch(["SimulationDetailPlot", parameter])
+
+    def simulation_snapshot(self, snapshot_id):
+        return KappaSnapshot.from_JSONDecoder(
+            self._dispatch(["SimulationDetailSnapshot", snapshot_id])
+        )
+
+    def simulation_info(self):
+        return self._dispatch(["SimulationInfo"])
+
+    def simulation_info_file_line(self):
+        return self._dispatch(["SimulationCatalogFileLine"])
+
+    def simulation_DINs(self):
+        return self._dispatch(["SimulationCatalogDIN"])
+
+    def simulation_snapshots(self):
+        return self._dispatch(["SimulationCatalogSnapshot"])
+
+    def simulation_pause(self):
+        return self._dispatch(["SimulationPause"])
+
+    def simulation_intervention(self, intervention_code):
+        return self._dispatch(["SimulationIntervention", intervention_code])
+
+    def simulation_start(self, simulation_parameter=None):
+        if simulation_parameter is None:
+            simulation_parameter = self.get_default_sim_param()
+        return self._dispatch(["SimulationStart",
+                               simulation_parameter.toJSON()])
+
+    def simulation_continue(self, pause_condition):
+        return self._dispatch(["SimulationContinue", pause_condition])
+
+    def analyses_dead_rules(self):
+        return self._dispatch(["DEAD_RULES"])
+    
+    def analyses_conditionally_dead_rules(self):
+        return self._dispatch(["CONDITIONALLY_DEAD_RULES"])
+
+    def analyses_constraints_list(self):
+        return self._dispatch(["CONSTRAINTS"])
+
+    def analyses_contact_map(self, accuracy=None):
+        cmd = ["CONTACT_MAP", accuracy]
+        return self._dispatch(cmd)
+
+    def analyses_influence_map(self, accuracy=None):
+        cmd = ["INFLUENCE_MAP", accuracy]
+        return self._dispatch(cmd)
+
+    def analyses_potential_polymers(
+            self, accuracy_cm="high", accuracy_scc="high"):
+        return self._dispatch(["POLYMERS", accuracy_cm, accuracy_scc])
+    
+    def analyses_working_set_elements(self):
+        return self._dispatch(["WORKING_SET_ELEMENTS"])
+    
+    def analyses_enable_rule(self, rule_id):
+        return self._dispatch(["RULE_ENABLE_OR_DISABLE", rule_id, True])
+
+    def analyses_disable_rule(self, rule_id):
+        return self._dispatch(["RULE_ENABLE_OR_DISABLE", rule_id, False])
+
+

@@ -1,4 +1,4 @@
-# Release archives of the Rust tools (rust/), built when a tag v* is pushed
+# Release archives of KaRS, the Kappa tools in Rust (rust/), built when a tag v* is pushed
 # (and only then): one archive per platform with the binaries, README and
 # licence, a .sha256 file per archive and SHA256SUMS, attached to a GitHub
 # release named after the tag. Phase 13 of docs/rust-rewrite/PLAN.md.
@@ -8,11 +8,12 @@
 # version (KAPPA_VERSION, DV-2). KappaSwitchman is Unix only and is not in
 # the Windows archive (rust/README.md, "Platforms").
 #
-# kappy (Phase 14): each build job also packs the same binaries into a kappy
-# platform wheel (dev/kappy/build-wheel.sh; on Linux the agents are rebuilt
+# pyKaRS (Phase 14, kappy until Phase 18): each build job also packs the same
+# binaries into a pykars platform wheel (dev/pykars/build-wheel.sh; on Linux
+# the agents are rebuilt
 # against glibc 2.17 with cargo-zigbuild and auditwheel gives the wheel the
 # manylinux2014 tag; the Windows wheel has no KappaSwitchman, so KappaStd needs Linux or
-# macOS) and tests it where the runner can run it (tests/kappy against the
+# macOS) and tests it where the runner can run it (python/tests against the
 # installed wheel); the pure wheel (Python only) is built once. The wheels
 # (version = the tag without its v) are attached to the GitHub release and
 # are not uploaded to PyPI.
@@ -21,7 +22,7 @@
 # kappa-gui and kappa-gui-server (rust/gui, release profile) per platform
 # and packs them with rust/gui/packaging/package.sh: Linux tar.gz (with a
 # .desktop file, the icon and an install script) and AppImage, macOS
-# Kappa.app zipped (not signed or notarised), Windows zip; job gui-web
+# KaRS.app zipped (not signed or notarised), Windows zip; job gui-web
 # packs the browser build (web/build.sh) as a static site zip. They are
 # attached to the same release.
 name: rust-release
@@ -79,7 +80,7 @@ jobs:
       - name: Build
         working-directory: rust
         run: |
-          BINS="KaSim KaSimAgent KaSa KaSaAgent KaDE KaStor KaMoHa"
+          BINS="kars KaSim KaSimAgent KaSa KaSaAgent KaDE KaStor KaMoHa"
           case "$TARGET" in *windows*) ;; *) BINS="$BINS KappaSwitchman" ;; esac
           echo "BINS=$BINS" >> "$GITHUB_ENV"
           args=(); for b in $BINS; do args+=(--bin "$b"); done
@@ -87,7 +88,7 @@ jobs:
 
       - name: Package
         run: |
-          name="kappa-tools-${GITHUB_REF_NAME}-${TARGET}"
+          name="kars-${GITHUB_REF_NAME}-${TARGET}"
           mkdir -p "dist/$name"
           case "$TARGET" in *windows*) ext=.exe ;; *) ext= ;; esac
           for b in $BINS; do cp "rust/target/$TARGET/dist/$b$ext" "dist/$name/"; done
@@ -101,14 +102,14 @@ jobs:
           if command -v sha256sum > /dev/null; then sha256sum "$archive" > "$archive.sha256"; else shasum -a 256 "$archive" > "$archive.sha256"; fi
           cat "$archive.sha256"
           # smoke test, where the runner can run the target (not x86_64 macOS on an arm64 runner)
-          case "$TARGET" in x86_64-apple-darwin) ;; *) "./$name/KaSim$ext" --version ;; esac
+          case "$TARGET" in x86_64-apple-darwin) ;; *) "./$name/KaSim$ext" --version; "./$name/kars$ext" KaSim --version ;; esac
 
       - name: Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: kappy wheel
+      - name: pykars wheel
         run: |
           case "$TARGET" in
             *linux*)
@@ -117,22 +118,22 @@ jobs:
               # on older distributions than the manylinux_2_34 tag of a native
               # build on this runner
               python -m pip install auditwheel patchelf ziglang cargo-zigbuild
-              whl=$(dev/kappy/build-wheel.sh --target "$TARGET" --glibc 2.17 --out dist | tail -1) ;;
+              whl=$(dev/pykars/build-wheel.sh --target "$TARGET" --glibc 2.17 --out dist | tail -1) ;;
             *)
-              whl=$(dev/kappy/build-wheel.sh --target "$TARGET" --bin-dir "rust/target/$TARGET/dist" --out dist | tail -1) ;;
+              whl=$(dev/pykars/build-wheel.sh --target "$TARGET" --bin-dir "rust/target/$TARGET/dist" --out dist | tail -1) ;;
           esac
           echo "WHEEL=$whl" >> "$GITHUB_ENV"
           python -m zipfile -l "$whl"
 
-      - name: kappy wheel test
+      - name: pykars wheel test
         # not x86_64 macOS on an arm64 runner (its Python cannot install the wheel)
         if: matrix.target != 'x86_64-apple-darwin'
-        run: dev/kappy/test-wheel.sh "$WHEEL" "$RUNNER_TEMP/venv"
+        run: dev/pykars/test-wheel.sh "$WHEEL" "$RUNNER_TEMP/venv"
 
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: kappa-tools-${{ matrix.target }}
+          name: kars-${{ matrix.target }}
           path: |
             dist/*.tar.gz
             dist/*.zip
@@ -156,16 +157,16 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: kappy pure wheel
+      - name: pykars pure wheel
         run: |
-          whl=$(dev/kappy/build-wheel.sh --pure --out dist | tail -1)
+          whl=$(dev/pykars/build-wheel.sh --pure --out dist | tail -1)
           python -m zipfile -l "$whl"
-          dev/kappy/test-wheel.sh "$whl" "$RUNNER_TEMP/venv"
+          dev/pykars/test-wheel.sh "$whl" "$RUNNER_TEMP/venv"
 
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: kappy-pure-wheel
+          name: pykars-pure-wheel
           path: dist/*.whl
           if-no-files-found: error
 
@@ -242,7 +243,7 @@ jobs:
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: kappa-gui-${{ matrix.target }}
+          name: kars-gui-${{ matrix.target }}
           path: |
             dist/*.tar.gz
             dist/*.zip
@@ -284,7 +285,7 @@ jobs:
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: kappa-gui-web
+          name: kars-gui-web
           path: |
             dist/*.zip
             dist/*.sha256
@@ -315,5 +316,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Kappa tools (Rust) $GITHUB_REF_NAME" --generate-notes \
+            --title "KaRS $GITHUB_REF_NAME" --generate-notes \
             ./*.tar.gz ./*.zip ./*.sha256 ./*.whl ./*.AppImage SHA256SUMS

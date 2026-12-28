@@ -47,6 +47,7 @@ Harnesses (the outputs of runs/17/b/gates/{testsA,testsB,rest1,rest2,rest3}.sh):
     agents_cli       agents-cli.log verdicts other than OK/KNOWN
     agent_direct     ag-rust/direct.txt lines other than OK
     agent_kappy      ag-rust/kappy.txt FAIL:/ERROR: tests and nose runs that failed
+                     (python/tests with kars since Phase 18; tests/kappy before)
     agent_switchman  ag-rust/switchman.txt (count; random file names)
     agent_malformed  ag-rust/malformed.txt (count)
     agent_astfuzz    ag-rust/astfuzz.txt, astfuzz_siblings.txt (count)

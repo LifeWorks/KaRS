@@ -1,14 +1,15 @@
 #!/bin/bash
-# Build a kappy wheel (pyproject.toml, hatch_build.py; Phase 14 of
-# docs/rust-rewrite/PLAN.md, rust/README.md "kappy").
+# Build a pyKaRS wheel (python/pyproject.toml, python/hatch_build.py; Phase
+# 14 of docs/rust-rewrite/PLAN.md, renamed in Phase 18; rust/README.md
+# "pyKaRS").
 #
-#   dev/kappy/build-wheel.sh [--target TRIPLE] [--bin-dir DIR] [--out DIR]
+#   dev/pykars/build-wheel.sh [--target TRIPLE] [--bin-dir DIR] [--out DIR]
 #                            [--glibc X.Y] [--plat TAG] [--no-repair] [--pure]
 #
-# Default: builds the four agents kappy runs (KappaSwitchman, KaMoHa,
+# Default: builds the four agents kars runs (KappaSwitchman, KaMoHa,
 # KaSimAgent, KaSaAgent; no KappaSwitchman for Windows) with cargo's
 # `dist` profile for TRIPLE (default: the host), then a platform wheel
-# kappy-V-py3-none-PLAT.whl with them in kappy/bin/. On Linux the wheel is
+# pykars-V-py3-none-PLAT.whl with them in kars/bin/. On Linux the wheel is
 # then given the manylinux tag its binaries allow (auditwheel repair; it
 # must be installed with patchelf, e.g. `pip install auditwheel patchelf`).
 #
@@ -21,11 +22,11 @@
 #                    cargo-zigbuild`) instead of the host's glibc
 #   --plat TAG       wheel platform tag instead of the derived one (no repair)
 #   --no-repair      keep the linux_ARCH tag (no auditwheel)
-#   --pure           the Python code only: kappy-V-py3-none-any.whl
+#   --pure           the Python code only: pykars-V-py3-none-any.whl
 #
 # PYTHON (default python3, or python if there is no python3) runs pip.
 # KAPPA_VERSION (e.g. the tag v4.1.3) sets both the binaries' --version and
-# the wheel version (4.1.3); see hatch_build.py for the other sources.
+# the wheel version (4.1.3); see python/hatch_build.py for the other sources.
 # Prints the path of the wheel on its last line.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -48,12 +49,13 @@ if [ -z "${PYTHON:-}" ]; then
 fi
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
-STAGE=$(mktemp -d "${TMPDIR:-/tmp}/kappy-wheel-XXXXXX")
+STAGE=$(mktemp -d "${TMPDIR:-/tmp}/pykars-wheel-XXXXXX")
+PKG=$ROOT/python
 trap 'rm -r "$STAGE"' EXIT
 
 if [ -n "$PURE" ]; then
-  env -u KAPPY_BIN_DIR -u KAPPY_TARGET -u KAPPY_WHEEL_PLAT \
-    "$PYTHON" -m pip wheel --no-deps --no-cache-dir -w "$STAGE" "$ROOT" >&2
+  env -u KARS_BIN_DIR -u KARS_TARGET -u KARS_WHEEL_PLAT -u KAPPY_BIN_DIR -u KAPPY_TARGET -u KAPPY_WHEEL_PLAT \
+    "$PYTHON" -m pip wheel --no-deps --no-cache-dir -w "$STAGE" "$PKG" >&2
 else
   if [ -z "$TARGET" ]; then
     TARGET=$(rustc -vV | sed -n 's/^host: //p')
@@ -80,12 +82,12 @@ else
   for b in $BINS; do
     [ -f "$BIN_DIR/$b$EXE" ] || { echo "build-wheel.sh: $BIN_DIR/$b$EXE is missing" >&2; exit 1; }
   done
-  KAPPY_BIN_DIR=$BIN_DIR KAPPY_TARGET=$TARGET KAPPY_WHEEL_PLAT=$PLAT \
-    "$PYTHON" -m pip wheel --no-deps --no-cache-dir -w "$STAGE" "$ROOT" >&2
+  KARS_BIN_DIR=$BIN_DIR KARS_TARGET=$TARGET KARS_WHEEL_PLAT=$PLAT \
+    "$PYTHON" -m pip wheel --no-deps --no-cache-dir -w "$STAGE" "$PKG" >&2
 fi
 
 shopt -s nullglob
-built=("$STAGE"/kappy-*.whl)
+built=("$STAGE"/pykars-*.whl)
 [ ${#built[@]} -eq 1 ] || { echo "build-wheel.sh: expected one wheel, got: ${built[*]:-none}" >&2; exit 1; }
 whl=${built[0]}
 case $(basename "$whl") in
@@ -98,7 +100,7 @@ case $(basename "$whl") in
       # auditwheel runs patchelf from PATH: pip installs it next to PYTHON
       scripts=$("$PYTHON" -c 'import sysconfig; print(sysconfig.get_path("scripts"))')
       PATH=$scripts:$PATH "$PYTHON" -m auditwheel repair -w "$STAGE/repaired" "$whl" >&2
-      rep=("$STAGE"/repaired/kappy-*.whl)
+      rep=("$STAGE"/repaired/pykars-*.whl)
       [ ${#rep[@]} -eq 1 ] || { echo "build-wheel.sh: auditwheel produced no wheel" >&2; exit 1; }
       whl=${rep[0]}
     fi ;;

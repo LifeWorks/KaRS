@@ -1,4 +1,4 @@
-//! `kappa-gui [MODEL.ka | URL]`: the Kappa GUI (egui/eframe, wgpu renderer).
+//! `kappa-gui [MODEL.ka | URL]`: the KaRS GUI (egui/eframe, wgpu renderer).
 //! The workspace (projects, preferences) is kept in the platform's
 //! configuration directory (`kappa_gui_app::app::default_workspace_file`).
 
@@ -21,14 +21,14 @@ fn main() -> eframe::Result {
         std::process::exit(2);
     }
     // the app id is the name of the .desktop file (Wayland, packaging/)
-    let mut viewport = egui::ViewportBuilder::default().with_title("Kappa").with_app_id("kappa-gui").with_inner_size([1280.0, 820.0]);
+    let mut viewport = egui::ViewportBuilder::default().with_title("KaRS").with_app_id("kars-gui").with_inner_size([1280.0, 820.0]);
     match kappa_gui_app::window_icon() {
         Ok(icon) => viewport = viewport.with_icon(Arc::new(icon)),
         Err(e) => eprintln!("kappa-gui: {e}"),
     }
     let options = eframe::NativeOptions { viewport, ..Default::default() };
     eframe::run_native(
-        "Kappa",
+        "KaRS",
         options,
         Box::new(move |cc| {
             let ctx = cc.egui_ctx.clone();

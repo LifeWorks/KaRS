@@ -11,7 +11,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Kappa</title>
+  <title>KaRS</title>
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #1b1b1b; }
     canvas#kappa_canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; outline: none; }
@@ -21,11 +21,11 @@
 </head>
 <body>
   <canvas id="kappa_canvas"></canvas>
-  <p id="loading">Loading the Kappa GUI…</p>
+  <p id="loading">Loading the KaRS GUI…</p>
   <script type="module">
     import init from "./kappa_gui_web.js";
     init().catch((e) => {
-      document.getElementById("loading").textContent = "The Kappa GUI could not start: " + e;
+      document.getElementById("loading").textContent = "The KaRS GUI could not start: " + e;
       document.getElementById("loading").className = "error";
       console.error(e);
     });

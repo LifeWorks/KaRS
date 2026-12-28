@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=KaRS
+GenericName=Kappa rule-based modelling
+Comment=Edit, analyse and simulate Kappa models (KaRS, the Kappa tools in Rust)
+Exec=kappa-gui %f
+Icon=kars-gui
+Terminal=false
+Categories=Science;Biology;
+Keywords=Kappa;KaRS;KaSim;KaSa;rule-based;simulation;
+StartupWMClass=kars-gui

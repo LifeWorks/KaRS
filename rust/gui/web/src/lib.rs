@@ -33,7 +33,7 @@ mod start {
             if let Err(e) = r {
                 web_sys::console::error_1(&e);
                 if let Some(b) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.body()) {
-                    let _ = b.insert_adjacent_html("beforeend", &format!("<p class=\"error\">The Kappa GUI could not start: {e:?}</p>"));
+                    let _ = b.insert_adjacent_html("beforeend", &format!("<p class=\"error\">The KaRS GUI could not start: {e:?}</p>"));
                 }
             }
         });
