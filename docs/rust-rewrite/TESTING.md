@@ -733,7 +733,7 @@ flavours). 826 MB compressed (37.5 GiB uncompressed; `l2_oracle_influence` about
 alone on their `CARGO_TARGET_TMPDIR` (the requests name directories
 under it) and `oracle_influence` without `KAPPA_KASA_OUT`. Replay with
 the oracle hidden (`runs/17/g/scripts/hide.sh`, `grest1.sh`, `grest2.sh`,
-`gtests.sh`, `gcargo.sh`): REPLAYSHORT. Archive:
+`gtests.sh`, `gcargo.sh`): every patched harness equals the live gate (integration 159 / 277, kasa cli 140, kasa incremental 2839 + 12 SKIP, kade, `.ref` 0, kasa agent 1545, lockstep 57, kamoha 3901 + 3, agents cli 81 + 1, agent stack 446 / 39 / kappy / 540 / 2000 × 2, switchman 1532 + 1, Layer 2 129 binaries 337 passed, `oracle_influence` 2, `cargo test --workspace` 339 passed with OCaml and Python hidden, KaStor CLI 5, interactive 124; PBS 377741, 377743, 377738, 377733, 377793; UPSTREAM_SYNC.md, "Golden set b8-v1"). Archive:
 `/data/fengs/kappa-hpc/archive/golden-b8-v1.tar`, `b8-v1.json`,
 `SHA256SUMS`.
 

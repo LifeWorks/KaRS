@@ -76,7 +76,7 @@ explicit request).
 The golden set is the only reference left if the OCaml tools cannot be built.
 It lives on the cluster (`/data/fengs/kappa-hpc/golden/`); archives of
 `b8-v1` (upstream `9eab3046a`, the current set (17g, COMMIT17G);
-`golden-b8-v1.tar`, B8TAR) and of `b7-v1` (the base version;
+`golden-b8-v1.tar`, 827 MB, PBS 377797) and of `b7-v1` (the base version;
 `golden-b7-v1.tar`, 713 MB) with their manifests and checksums
 (`SHA256SUMS`) are in `/data/fengs/kappa-hpc/archive/`. They are kept on
 the cluster (user decision 2026-12-27).
@@ -1279,19 +1279,39 @@ the output directory; `x2.sh`). No patched direct session times out any
 more (`fuzz099` of b7-v1 is gone from the corpus), so no `recE99`.
 
 Replay with the oracle hidden (`runs/17/g/scripts/hide.sh`), patched:
-REPLAYROWS
+
+| Harness | live gate | replay (PBS) |
+|---|---|---|
+| integration / every tool in Rust / kasa cli / kasa incremental | 159 / 277 / 140 / 2839 OK + 12 SKIP | the same (377741) |
+| kade integration / cli / fuzz | SAME 67 / 123 + KNOWN 8 / 1764 + KNOWN 693, SKIP 243 | the same (377741) |
+| upstream `.ref` check | 277, REF-OCAML-FAILS 0 | the same (377741) |
+| kasa agent | SAME 1545 | SAME 1545 (377743) |
+| lockstep / kamoha / agents cli | 57 / 3901 + 3 KNOWN / 81–82 of 82 | 57 / 3901 + 3 KNOWN / 81 + 1 KNOWN (377738) |
+| agent direct / sw / kappy / malformed / astfuzz × 2 | 446 / 39 / OK / 540 / 2000 × 2 | the same (377738) |
+| switchman compare | SAME 1532 + 1 SAME(timeout) | the same (377738) |
+| Layer 2 test binaries but `oracle_influence` | 129 binaries, 337 passed | the same (377733) |
+| `oracle_influence` | 2 passed | 2 passed (377793) |
+| `cargo test --workspace` (OCaml and Python hidden) | – | 339 passed, 0 failed, 2 ignored, build included (377793) |
+| KaStor CLI / interactive | 5 passed / 124 OK | 5 passed / 124 OK (377793) |
+
+The unpatched flavour (sample, PBS 377734): kasa cli 114 OK 26 FAIL,
+kasa incremental 2360 OK 483 FAIL 8 SKIP, kade FAIL (761), as the live
+unpatched recording; the integration compare runs the Rust KaSa on every
+kind in replay (live: the OCaml KaSa outside `KASA_KINDS`), so its
+counts differ from the live recording (replay 212 OK 65 FAIL, live 226
+OK 51 FAIL), as documented for `b6-v1`.
 
 ### Gates (17g)
 
 Final gate on the merged tree (`runs/17/g/gates/out1`,
 `KNOWN_DIFFS_PATCHED_BIN=runs/17/g/patched-17g/bin`): build PBS 377653
 (release, clippy 0 warnings, 129 test binaries); testsA PBS 377693
-(rerun; 129 binaries, 0 non-zero, 339 passed, `fuzz_regressions` 20/20;
+(rerun; 129 binaries, 0 non-zero, 337 passed (its count, 339, includes the 2 of `oracle_influence`, whose log is in the same directory), `fuzz_regressions` 20/20;
 the first run, 377665, collided with a recording on `CARGO_TARGET_TMPDIR`);
 testsB PBS 377666 (`oracle_influence` 2 passed, 2414 s); rest1 PBS 377667
 (integration 159/0, every tool in Rust 277/0, kasa cli 140/0, kasa_incr
 2851 cases: 2839 OK, 0 FAIL, 12 SKIP, kade_compare OK, upstream `.ref`
-277/0); rest2 PBS 377752 (rerun after the 17g harness changes; the first run, 377668, gave the same counts but agents cli 80/82 + 2 known, the racy UB-152 cases: kasa agent SAME 1545, DIFF 0; lockstep 57 OK; kamoha SAME 3901 + KNOWN(UB-151) 3; agents cli 82/82); rest3 PBS 377684 (agent stack direct 446/446,
+277/0); rest2 PBS 377794 (on ef4540b87, after the 17g harness changes; before: 377668, 377752, the same counts but for the racy UB-152 cases of agents cli and the then untracked manifest as a stray file: kasa agent SAME 1545, DIFF 0; lockstep 57 OK; kamoha SAME 3901 + KNOWN(UB-151) 3; agents cli 81/82 + 1 known); rest3 PBS 377684 (agent stack direct 446/446,
 switchman 39/39, tests/kappy 14 passed, malformed 540/540, astfuzz
 2000/2000 × 2, switchman compare SAME 1532 + 1 SAME(timeout), DIFF 0).
 `check.py`: **0 unexpected, 0 expected**, 1 now same
@@ -1305,7 +1325,11 @@ ignored; GUI workspace clippy and wasm32 clippy clean, GUI tests 86
 passed, 0 failed; kappy wheel with the Rust agents (`build-wheel.sh
 --bin-dir`, `test-wheel.sh`) full OK, 14 passed.
 
-SLOWINF
+Slow influence sets of 17e (`slow_influence.sh status` with
+`SYNC_V=runs/17/e/gates/out1`, PBS 377386–377435): at 13:30, 40 of 50 jobs passed, **none failed**; the 10 variants of
+`n_phos_sites_9` and `_10` (syntax-3 models: about 9 h in, OCaml and
+Rust influence maps of every variant) were still running (PBS 377401–377410,
+timeout 40000 s, so they end by 15:40).
 
 | Class | Step | after 17f | after 17g |
 |---|---|---|---|
