@@ -2202,7 +2202,7 @@ UPSTREAM_SYNC.md "Phase 17d":
   the frontend working-set ids, `translation_in_natural_language.ml`, the
   KaSa JSON/state changes; the stage tests `oracle_frontend`,
   `oracle_reachability`, `oracle_influence`.
-- Part 2 done (17d2, uncommitted), UPSTREAM_SYNC.md "Phase 17d part 2":
+- Part 2 done (17d2, 60f38573f), UPSTREAM_SYNC.md "Phase 17d part 2":
   the KaDE/KaSa hang on fuzz-00083 fixed (`agents_domain`
   `add_event_list`); the guard parameters through every reachability
   domain, the frontend working-set ids and guards, the influence-map

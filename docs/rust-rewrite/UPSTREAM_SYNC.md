@@ -708,7 +708,7 @@ kasa-output 565 = kasa_agent 487, kasa-cli 52, integ_all 25, kade_compare
 1; kasa-stage 3 = `oracle_frontend`, `oracle_reachability`,
 `oracle_influence` (timeout).
 
-## Phase 17d part 2: the KaSa guard and working-set port (17d2, uncommitted)
+## Phase 17d part 2: the KaSa guard and working-set port (17d2, 60f38573f)
 
 The non-incremental part of the "Not ported in 17d" list above. The
 incremental engine (`KaSaIncremental.ml`, `PATCH`, `RULE_ENABLE_OR_DISABLE`,
