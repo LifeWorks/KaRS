@@ -1326,10 +1326,21 @@ passed, 0 failed; kappy wheel with the Rust agents (`build-wheel.sh
 --bin-dir`, `test-wheel.sh`) full OK, 14 passed.
 
 Slow influence sets of 17e (`slow_influence.sh status` with
-`SYNC_V=runs/17/e/gates/out1`, PBS 377386–377435): at 13:30, 40 of 50 jobs passed, **none failed**; the 10 variants of
-`n_phos_sites_9` and `_10` (syntax-3 models: about 9 h in, OCaml and
-Rust influence maps of every variant) were still running (PBS 377401–377410,
-timeout 40000 s, so they end by 15:40).
+`SYNC_V=runs/17/e/gates/out1`, PBS 377386–377435): final (15:25): **40 passed, 10 failed, 0 missing**. The 10 failures are
+the 5 variants each of `n_phos_sites_9` and `_10` (PBS 377401–377410),
+all `exit 124` at the 40000 s timeout **in the OCaml oracle**: gdb on
+n100 at 13:45 showed the Rust test waiting for the oracle's answer
+(`oracle_client::Live::read_answer`, 94 MB) and `oracle_kasa_influence`
+(60 GB) in `Ode_fragmentation.scan_rule_set` (the `ode_flow` stage,
+`ode_fragmentation.ml:535`, `SetMap.mem`); its earlier stages (low and
+medium maps by 04:47, the local maps by 06:14 for `n_phos_sites_10`
+variant 0) had finished. The Rust side of these 10 variants never ran,
+so they are not compared (no difference found either); comparing them
+needs a longer timeout (`SLOW_TIMEOUT`), or an oracle request that skips
+the flow stages (`oracle_kasa_influence.ml` computes every stage;
+`KAPPA_KASA_STAGES` only cuts its answer). Every other slow set
+(`n_phos_sites_6` to `_8`, the korkut and wnt models, every variant)
+passed.
 
 | Class | Step | after 17f | after 17g |
 |---|---|---|---|
