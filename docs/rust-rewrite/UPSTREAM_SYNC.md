@@ -1,7 +1,9 @@
 # Following upstream Kappa (KaSim / KappaTools) in the Rust port
 
-The Rust port reproduces KappaTools at upstream commit `7f8fd869c`
-(2026-04-17), the base of the rewrite (the parent of `9b723f752`, "Phase 0").
+The Rust port reproduces KappaTools at upstream commit `9eab3046a`
+(2026-12-23, KaSa `4.01 (incremental)`), merged and ported in Phase 17
+(17g, COMMIT17G); the base of the rewrite was `7f8fd869c` (2026-04-17, the
+parent of `9b723f752`, "Phase 0").
 This repository is a fork with the whole upstream history, so new upstream
 work can be merged and compared directly. This file says how to bring a newer
 upstream version into the Rust port, and records what upstream has changed
@@ -14,7 +16,8 @@ since the base.
   into modify/delete conflicts.
 - **The reference for porting.** Every Rust module is checked against the
   OCaml tools byte for byte (the oracle, the harnesses, the lockstep traces).
-  The golden set (`b7-v1`) only covers the base version: a new upstream
+  The golden set (`b8-v1`, upstream `9eab3046a`) only covers the version
+  it was recorded from: a new upstream
   feature needs a new OCaml oracle build to record what the Rust port must
   produce.
 - **The known-diff patches.** The fixed upstream bugs are patches on the OCaml
@@ -71,10 +74,12 @@ explicit request).
 ## Golden set storage
 
 The golden set is the only reference left if the OCaml tools cannot be built.
-It lives on the cluster (`/data/fengs/kappa-hpc/golden/`); an archive of
-`b7-v1` with its manifest and checksums is in
-`/data/fengs/kappa-hpc/archive/` (`golden-b7-v1.tar`, 713 MB). It is
-kept on the cluster (user decision 2026-12-27).
+It lives on the cluster (`/data/fengs/kappa-hpc/golden/`); archives of
+`b8-v1` (upstream `9eab3046a`, the current set (17g, COMMIT17G);
+`golden-b8-v1.tar`, B8TAR) and of `b7-v1` (the base version;
+`golden-b7-v1.tar`, 713 MB) with their manifests and checksums
+(`SHA256SUMS`) are in `/data/fengs/kappa-hpc/archive/`. They are kept on
+the cluster (user decision 2026-12-27).
 
 ## Upstream since the base (surveyed 2026-12-27)
 
@@ -1203,4 +1208,110 @@ kappy wheel with the Rust agents (`build-wheel.sh --bin-dir`,
 | new-corpus | 17g | 1 (intermittent) | 1 (intermittent) |
 | agents | 17f | 4812 | 0 |
 
-Last synced upstream commit: `7f8fd869c` (the rewrite's base).
+## Phase 17g close: CI, UB-166 rest, new-corpus, golden set b8-v1, final gate (17g, COMMIT17G)
+
+- **CI** (GitHub, branch `sync-upstream`): the macOS failure of
+  `kappa-cflow`'s UB-155 test ("Too many open files") was a descriptor
+  leak in the Rust port itself, present on `rust-rewrite`/`main` too:
+  `kappa-logging`'s channel registry kept every file channel opened by
+  `open_out` until exit, so each `cflow::build_parameter` (KaStor's
+  output files) kept its descriptors; macOS allows 256 per process. OCaml
+  frees a dropped channel through its finalizer: an empty buffer closes
+  nothing but forgets the channel (the descriptor is released by the GC
+  later in practice), a channel with buffered bytes stays registered for
+  `flush_all` at exit. The registry now holds weak references and
+  emulates this (`Slot::Live`/`Slot::Orphan`; a dropped channel without
+  buffered bytes is removed and its file closed, one with buffered bytes
+  is kept with its file and bytes and written by `flush_all`). Tests:
+  `kappa-logging/tests/channel_fds.rs` (3000 channels under
+  `RLIMIT_NOFILE` 64), `kappa-cflow/tests/fd_release.rs` (1100 parameter
+  builds and trace reads under the same limit). Verified on Linux with the
+  UB-155 test under `ulimit -n 256` (PBS 377642, 377645; with the 17f
+  registry it fails at the 59th trace under 64) and by `aarch64-apple-darwin`
+  and `x86_64-pc-windows-msvc` cross clippy (PBS 377647). The GUI test
+  `non_weakly_reversible_preference` passes since the UB-169 workaround
+  (17f). `ci.yml`: the release deploy steps of upstream's webapp jobs run
+  only in `Kappa-Dev/KappaTools` (they failed in the fork for lack of its
+  secrets); `rust/gui/core/tests/incremental.rs` helpers Unix-only
+  (Windows clippy). Runs on ce6c83265: rust 52341592409 (linux x86_64,
+  aarch64, windows OK), gui 52341592411 (linux, web, package, windows OK),
+  ci 52341592573 (python, lint-ocamlformat, webapp-ubuntu, webapp-windows
+  OK); every macOS job was cancelled after 15 min without a runner; kappy
+  52337284988 (34f3fff5b; linux and windows OK, "Test the platform wheel"
+  included).
+- **UB-166 fixed completely**: `Diff.fuse` kept the former model's
+  variables (UPSTREAM_BUGS.md, UB-166; `UB-166.patch` extended, Rust
+  `kappa-kasa/src/frontend/diff.rs`); `switchman_compare.py`'s
+  `ws-fewer-vars` asks for local influence maps again (after the patch
+  with fewer variables and after one with more). Patched oracle
+  `runs/17/g/patched-17g/bin` (PBS 377638; validate and selftest OK).
+- **new-corpus** (`compare_ocaml::malformed_traces_match`, intermittent):
+  mutant `m38` makes OCaml KaStor die in the GC (UB-170, new: a step
+  naming an agent id below the trace's allocated range writes before a
+  `LargeArray` through `unsafe_set`; segfault 30/30 for the 17f patched
+  and the unpatched build, PBS 377640; Rust exits 2 with
+  `Invalid_argument "index out of bounds"`). The test no longer compares
+  a mutant whose OCaml run died of a signal (counted and printed;
+  DEVIATIONS.md DV-5 item 6). The class is empty.
+- **Harnesses**: `kasa_incremental_compare.py` records and replays golden
+  files (harness `kasa_incremental`); `kasa_agent_diff.py` names the
+  model's file in the edited copies' ASTs whatever the out directory of
+  the recording (the replay of the `PATCH` streams); `integration_compare.sh`
+  replays with the Rust `KaSaIncremental` (the `incremental` kind);
+  `lockstep_compare.sh` takes `trace-diff` from `$CARGO_TARGET_DIR`.
+
+### Golden set b8-v1
+
+`/data/fengs/kappa-hpc/golden/b8-v1` (manifest
+`dev/oracle/golden/b8-v1.json`) replaces `b7-v1`: both flavours recorded
+again from the merged tree (patched: `runs/17/g/patched-17g/bin`;
+unpatched: the worktree's `_build`), scripts `runs/17/g/scripts/rec.sh`
+(parts A, B, C, D, F), `recL.sh` (A, B: the Layer-2 test binaries),
+`pack.sh`, `x1.sh`, `x2.sh`. 123 archives (b7-v1: 121, plus
+`kasa_incremental` in both flavours), 826 MB compressed (37.5 GiB uncompressed; `l2_oracle_influence` about 9 GB of it per flavour, `kasa_incremental` new); `golden.py verify` OK
+(PBS 377711; again after re-packing `l2_oracle_influence`, PBS 377732). Archive: `/data/fengs/kappa-hpc/archive/golden-b8-v1.tar`
+with `b8-v1.json` and their lines in `SHA256SUMS` (kept on the cluster).
+Recording notes: the Layer-2 recordings must not run next to another user
+of the same `CARGO_TARGET_TMPDIR` (the first recording ran next to the
+gate's testsA and the other flavour; re-recorded serially, `x1.sh`), and
+`oracle_influence` must run without `KAPPA_KASA_OUT` (its requests name
+the output directory; `x2.sh`). No patched direct session times out any
+more (`fuzz099` of b7-v1 is gone from the corpus), so no `recE99`.
+
+Replay with the oracle hidden (`runs/17/g/scripts/hide.sh`), patched:
+REPLAYROWS
+
+### Gates (17g)
+
+Final gate on the merged tree (`runs/17/g/gates/out1`,
+`KNOWN_DIFFS_PATCHED_BIN=runs/17/g/patched-17g/bin`): build PBS 377653
+(release, clippy 0 warnings, 129 test binaries); testsA PBS 377693
+(rerun; 129 binaries, 0 non-zero, 339 passed, `fuzz_regressions` 20/20;
+the first run, 377665, collided with a recording on `CARGO_TARGET_TMPDIR`);
+testsB PBS 377666 (`oracle_influence` 2 passed, 2414 s); rest1 PBS 377667
+(integration 159/0, every tool in Rust 277/0, kasa cli 140/0, kasa_incr
+2851 cases: 2839 OK, 0 FAIL, 12 SKIP, kade_compare OK, upstream `.ref`
+277/0); rest2 PBS 377752 (rerun after the 17g harness changes; the first run, 377668, gave the same counts but agents cli 80/82 + 2 known, the racy UB-152 cases: kasa agent SAME 1545, DIFF 0; lockstep 57 OK; kamoha SAME 3901 + KNOWN(UB-151) 3; agents cli 82/82); rest3 PBS 377684 (agent stack direct 446/446,
+switchman 39/39, tests/kappy 14 passed, malformed 540/540, astfuzz
+2000/2000 × 2, switchman compare SAME 1532 + 1 SAME(timeout), DIFF 0).
+`check.py`: **0 unexpected, 0 expected**, 1 now same
+(`compare_ocaml::malformed_traces_match`); `--prune` removed
+`cargo_tests.tsv`, so every class list is empty.
+
+Workspace (PBS 377702, `runs/17/g/final/g1`): workspace clippy
+`-D warnings` clean, wasm32 clippy of the engine crates clean,
+`KAPPA_ORACLE=none cargo test --workspace` 339 passed, 0 failed, 2
+ignored; GUI workspace clippy and wasm32 clippy clean, GUI tests 86
+passed, 0 failed; kappy wheel with the Rust agents (`build-wheel.sh
+--bin-dir`, `test-wheel.sh`) full OK, 14 passed.
+
+SLOWINF
+
+| Class | Step | after 17f | after 17g |
+|---|---|---|---|
+| new-corpus | 17g | 1 (intermittent) | 0 |
+| every other class | 17c–17f | 0 | 0 |
+
+Last synced upstream commit: `9eab3046a` (2026-12-23; Phase 17, merged
+into `sync-upstream` in 17b and ported in 17c–17g). Before: `7f8fd869c`
+(the rewrite's base).

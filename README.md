@@ -105,7 +105,9 @@ a new desktop/browser GUI). It needs only a Rust toolchain
  - `cd rust/gui && cargo build --release -p kappa-gui-app` builds the GUI
    (`kappa-gui`); `rust/gui/web/build.sh` builds its browser version.
 
-Their output matches the OCaml tools' (differential tests against them);
+They follow upstream KappaTools `master` at commit `9eab3046a`
+(2026-12-23; KaSa `4.01 (incremental)`). Their output matches the OCaml
+tools' (differential tests against them);
 the differences are listed in
 [docs/rust-rewrite/DEVIATIONS.md](docs/rust-rewrite/DEVIATIONS.md) and the
 upstream bugs fixed in

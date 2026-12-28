@@ -2,7 +2,11 @@
 
 This directory is a Rust port of the KappaTools command-line tools. The
 OCaml sources it was ported from are in `core/`, at KappaTools 4.1.3,
-commit `7f8fd869c`. The port has two goals:
+commit `7f8fd869c`; since Phase 17 (17g) the port follows upstream
+KappaTools `master` at commit `9eab3046a` (2026-12-23: incremental and
+parametric KaSa, KaSa version `4.01 (incremental)`, working sets, model
+patches, the syntax-4 sanity checks), merged into `core/`
+([UPSTREAM_SYNC.md](../docs/rust-rewrite/UPSTREAM_SYNC.md)). The port has two goals:
 
 - **Same output as OCaml.** For the same model, options and `-seed`, every
   Rust tool writes the same bytes as the OCaml tool: plots, snapshots,
@@ -277,7 +281,7 @@ Status (13, a2cbf9958).
   `cargo clippy --workspace --all-targets -- -D warnings` is clean with
   the new version.
 - Neither workflow needs OCaml or the golden set. The differential gates
-  (TESTING.md) stay on the cluster: the golden set (`b7-v1`, 712 MB; (ub155, 2117e3d42)) is
+  (TESTING.md) stay on the cluster: the golden set (`b8-v1`, upstream `9eab3046a`, 826 MB; (17g, COMMIT17G); before: `b7-v1`) is
   not published.
 
 ## Differences from the OCaml tools
@@ -619,54 +623,69 @@ events and every float are unchanged.
   KaDE and KaMoHa use more memory than OCaml on large models. The
   redesign removes whole-model deep copies, streams the AST JSON output,
   and shrinks `Port`, `Site`, `Loc` and `Rule`.
-- **Final measurement** (S4, 2026-12-25, (wrap, d6796303b)). Every tool, Rust at
-  c21767c1c against the unpatched OCaml tools, on one idle node taken
-  whole (n085, 64 cores), serially, sides interleaved, 3–5 runs per side;
-  median wall time and median peak RSS. Script, raw data and notes:
-  `/data/fengs/kappa-hpc/runs/11/s4/` and `runs/11/AST_DESIGN.md`, section
-  "S4".
+- **Final measurement** (S4), re-measured after the upstream sync
+  (17g, COMMIT17G): every tool, Rust at ce6c83265 (upstream `9eab3046a`)
+  against the patched 9eab3046a OCaml tools (`runs/17/g/patched-17g`), on
+  one idle node taken whole (n051, 64 cores), serially, sides
+  interleaved, 3–5 runs per side; median wall time and median peak RSS.
+  Script, raw data: `/data/fengs/kappa-hpc/runs/17/g/s4/` (`s4.sh`, PBS
+  377700; agent rows `s4c.sh`, `s4d.sh`, PBS 377783, 377785).
 
   | Case | OCaml s | Rust s | OCaml MB | Rust MB |
   |---|---|---|---|---|
-  | KaSa `n_phos_sites_9`, no reachability | 0.12 | 0.10 | 32.6 | 25.4 |
-  | KaSa `n_phos_sites_10`, no reachability | 0.26 | 0.24 | 65.0 | 52.6 |
-  | KaSa `big_1 -syntax 3`, no reachability | 2.30 | 2.05 | 410.6 | 370.5 |
-  | KaSa reachability, TGF_21 | 1.33 | 0.80 | 100.0 | 85.0 |
-  | KaSa `--compute-symmetries`, TGF_21 | 0.43 | 0.09 | 23.0 | **23.5** |
-  | KaSa `--compute-symmetries`, machine | 0.28 | 0.11 | 19.5 | 18.5 |
-  | KaDE `n_phos_sites_10` | 33.03 | 2.10 | 301.4 | 105.9 |
-  | KaDE `n_phos_sites_10 --with-symmetries Backward` | 30.48 | 19.48 | 2561.9 | 2022.2 |
-  | KaSim `big`, 200k events | 6.61 | 3.18 | 758.6 | 345.5 |
-  | KaSim `minikai`, 1M events | 33.52 | 20.52 | 12.7 | 6.5 |
-  | KaSim `toy_Wnt`, 400k events | 15.98 | 9.00 | 102.1 | 9.9 |
-  | KaSim `egfr_net`, 40k events | 13.50 | 5.90 | 707.0 | 463.5 |
-  | KaSim `tgf_21`, 200k events | 12.62 | 6.32 | 53.5 | 26.3 |
-  | KaStor `--none`, link_passing_strong3 trace | 2.12 | 1.63 | 74.6 | 50.4 |
-  | KaStor `--none`, link_passing_strong1 trace | 0.81 | 0.62 | 37.5 | 24.2 |
-  | KaStor `--weak`, link_passing_strong3 trace | 2.33 | 1.42 | 62.8 | 52.6 |
-  | KaStor `--weak`, link_passing_strong1 trace | 0.78 | 0.54 | 31.0 | 23.1 |
-  | KaStor `--strong`, link_passing_strong3 trace | 2.44 | 1.49 | 65.5 | 52.7 |
-  | KaStor `--strong`, link_passing_strong1 trace | 2.23 | 1.48 | 31.0 | **32.6** |
-  | KaMoHa `ProjectParse`, `n_phos_sites_10` | 0.78 | 0.38 | 273.9 | 112.4 |
-  | KaSaAgent INIT + contact map + dead rules, `n_phos_sites_10` | 27.83 | 18.68 | 2692.1 | 1924.6 |
-  | KaSimAgent session, `toy_Wnt` to 200k events (OCaml: patched) | 6.57 | 4.01 | 62.8 | ≤ 9.7 |
+  | KaSa `n_phos_sites_9 -syntax 3`, no reachability | 52.82 | 27.65 | 3406.1 | 2643.5 |
+  | KaSa `n_phos_sites_10 -syntax 3`, no reachability | 295.23 | 149.84 | 16827.6 | 12728.3 |
+  | KaSa `big_1 -syntax 3`, no reachability | 2.29 | 2.03 | 412.6 | 371.1 |
+  | KaSa reachability, TGF_21 | 0.64 | 0.38 | 89.4 | 81.0 |
+  | KaSa `--compute-symmetries`, TGF_21 | 0.27 | 0.09 | 23.0 | 23.0 |
+  | KaSa `--compute-symmetries`, machine | 0.22 | 0.11 | 20.0 | 18.0 |
+  | KaDE `n_phos_sites_10` | 33.04 | 2.10 | 301.0 | 105.1 |
+  | KaDE `n_phos_sites_10 --with-symmetries Backward` | 30.04 | 19.25 | 2576.3 | 2014.9 |
+  | KaSim `big`, 200k events | 6.75 | 3.17 | 750.1 | 352.5 |
+  | KaSim `minikai`, 1M events | 34.70 | 20.71 | 11.7 | 6.0 |
+  | KaSim `toy_Wnt`, 400k events | 15.75 | 8.82 | 121.8 | 9.0 |
+  | KaSim `egfr_net`, 40k events | 13.30 | 5.87 | 685.0 | 463.0 |
+  | KaSim `tgf_21`, 200k events | 12.72 | 6.28 | 53.0 | 26.0 |
+  | KaStor `--none`, link_passing_strong3 trace | 2.20 | 1.62 | 75.1 | 49.4 |
+  | KaStor `--none`, link_passing_strong1 trace | 0.84 | 0.61 | 37.0 | 22.9 |
+  | KaStor `--weak`, link_passing_strong3 trace | 2.61 | 1.39 | 63.9 | 51.8 |
+  | KaStor `--weak`, link_passing_strong1 trace | 0.77 | 0.53 | 31.0 | 22.0 |
+  | KaStor `--strong`, link_passing_strong3 trace | 2.71 | 1.47 | 66.1 | 51.9 |
+  | KaStor `--strong`, link_passing_strong1 trace | 2.16 | 1.46 | 31.0 | **32.4** |
+  | KaMoHa `ProjectParse`, `n_phos_sites_10` (an error answer since 9eab3046a) | 0.20 | 0.19 | 58.7 | 49.5 |
+  | KaMoHa `ProjectParse`, incremental-KaSa `tgf/20180419/full.ka` | 0.04 | 0.02 | 22.0 | 6.3 |
+  | KaSaAgent INIT + contact map + dead rules, `n_phos_sites_10` | 31.47 | 18.62 | 2692.6 | 1965.7 |
+  | KaSimAgent session, `toy_Wnt` to 200k events | 6.70 | 3.99 | 88.9 | 9.0 |
 
-  Re-measured on 2026-12-27 at fa24e7da9 (same node, script and OCaml
-  binaries; PBS 375896, `runs/11/s4b/`), after the KaStor story-form fix
-  (UB-155) and the KaSa parallel-bonds fix (UB-154): every Rust time and
-  peak is within run-to-run noise of the table (largest change KaSim
-  `minikai` 20.52 s → 21.03 s, +2.5%; KaStor `--weak`/`--strong` unchanged).
+  Rust is faster on every case, from 0.95× (KaMoHa's error answer on
+  `n_phos_sites_10`) to 16 times faster (KaDE `n_phos_sites_10`); KaSim
+  is 1.7–2.3 times faster, KaStor 1.4–1.9 times, KaSa 1.1–3 times. Rust
+  uses less memory on every case except two: KaSa `--compute-symmetries`
+  on TGF_21 (equal) and KaStor `--strong` on the link_passing_strong1
+  trace (+5%, in bold). The KaSimAgent row's Rust peak is bounded by the
+  Python driver that is measured with it.
 
-  Rust is faster on every case: from about equal (KaSa parsing
-  `n_phos_sites_10`, 0.92×) to 16 times faster (KaDE `n_phos_sites_10`);
-  KaSim is 1.6–2.3 times faster, KaStor 1.3–1.6 times. Rust uses less
-  memory on every case except two small ones, where it uses slightly more
-  (in bold): KaSa `--compute-symmetries` on TGF_21 (+2%, about the size
-  difference of the binaries) and KaStor `--strong` on the
-  link_passing_strong1 trace (+5%). The KaSimAgent row uses the patched
-  OCaml agent, because the recorded load request has the fixed AST JSON of
-  UB-10, which the unpatched agent rejects; its Rust peak is bounded by
-  the Python driver that was measured with it.
+  What changed against the measurement at the base version (S4,
+  2026-12-25, (wrap, d6796303b); Rust at c21767c1c against the unpatched
+  `7f8fd869c` OCaml tools, n085; re-measured at fa24e7da9 with the same
+  result, PBS 375896, `runs/11/s4b/`):
+  - the two KaSa `n_phos_sites` rows measured an error exit: these are
+    syntax-3 models, and KaSa ran them as syntax 4 (both sides exited
+    with `Malformed_Decl` in about 0.1 s, 25–65 MB); they now run with
+    `-syntax 3` and analyse the model;
+  - KaSa reachability on TGF_21 takes less time on both sides (base:
+    OCaml 1.33 s, Rust 0.80 s; 100.0 and 85.0 MB): upstream's KaSa
+    changed (Phase 17d);
+  - KaSa `--compute-symmetries` on TGF_21: Rust's peak is now equal to
+    OCaml's (base: 23.0 vs 23.5 MB, +2%);
+  - KaMoHa: upstream's new left-/right-hand side site check rejects
+    `n_phos_sites_10` in `ProjectParse` (base: 0.78 s and 0.38 s, 273.9
+    and 112.4 MB for the whole parse); the incremental-KaSa TGF model is
+    the parse that is measured now; `ProjectParse` takes its `force`
+    argument (17f);
+  - the KaSimAgent row uses a load request rebuilt from the 9eab3046a
+    AST (KaMoHa's parse of `toy_Wnt.ka`; base: 6.57 s and 4.01 s);
+  - every other row is within run-to-run noise of the base table.
 
 ## Differential testing against OCaml
 

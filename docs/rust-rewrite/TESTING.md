@@ -172,6 +172,13 @@ file.
 
 ### Last green run
 
+Phase 17g (17g, COMMIT17G): the sync gate (`dev/oracle/sync_expected/gates.sh`
+parts build, testsA, testsB, rest1, rest2, rest3) on the merged tree
+(upstream `9eab3046a`) against `runs/17/g/patched-17g/bin`; `check.py`
+0 unexpected, 0 expected, every class list empty. Jobs and results:
+UPSTREAM_SYNC.md, "Gates (17g)". Golden replay of set `b8-v1`: see
+"Set b8-v1". The run below is the last one of the base version.
+
 Batch ub155 ((ub155, 2117e3d42); tree 122f6785c plus the batch's
 changes; scripts and outputs in `/data/fengs/kappa-hpc/runs/11/ub155/`,
 `gates/`; `KNOWN_DIFFS_PATCHED_BIN` = runs/11/patched-b7/bin), every part
@@ -500,7 +507,7 @@ One set of environment variables drives every harness and the Rust tests.
 | Variable | Meaning |
 |---|---|
 | none of the two below | live mode, the default: the harness runs OCaml as before |
-| `KAPPA_GOLDEN=SET` | replay mode: the OCaml outputs come from the golden set `SET` (a directory such as `/data/fengs/kappa-hpc/golden/b7-v1`, the current set (ub155, 2117e3d42; before: `b6-v1`)); the OCaml binary arguments are ignored and may not exist |
+| `KAPPA_GOLDEN=SET` | replay mode: the OCaml outputs come from the golden set `SET` (a directory such as `/data/fengs/kappa-hpc/golden/b8-v1`, the current set, upstream `9eab3046a` (17g, COMMIT17G; before: `b7-v1` (ub155, 2117e3d42), `b6-v1`)); the OCaml binary arguments are ignored and may not exist |
 | `KAPPA_GOLDEN_RECORD=STAGE` | record mode: the harness runs live and also writes the OCaml outputs to `STAGE/<flavour>/<harness>/` (uncompressed); `golden.py pack` compresses a stage into a set |
 | `KAPPA_GOLDEN_FLAVOUR` | `patched` (default) or `unpatched`. In record mode it must agree with `KNOWN_DIFFS_PATCHED_BIN` (set for patched, unset for unpatched) |
 | `KAPPA_GOLDEN_CACHE` | where the archives are extracted (default `$TMPDIR/kappa-golden`) |
@@ -508,7 +515,7 @@ One set of environment variables drives every harness and the Rust tests.
 
 The two flavours are the two oracles of section 1. **patched** is what the
 gate compares with: the harness run with
-`KNOWN_DIFFS_PATCHED_BIN=runs/11/patched-b7/bin` (set `b7-v1`; `b6-v1`: patched-b6), so each harness records
+`KNOWN_DIFFS_PATCHED_BIN=runs/17/g/patched-17g/bin` (set `b8-v1`; `b7-v1`: runs/11/patched-b7, `b6-v1`: patched-b6), so each harness records
 exactly the OCaml side it uses in the gate (for KaDE: the unpatched KaDE
 plus the hook reruns of the patched one). **unpatched** is the same
 harness run without the patched oracle: the reach measurements and the
@@ -708,6 +715,27 @@ agent direct 453/453 with `fuzz099` from the record, switchman 39/39,
 malformed 540, astfuzz 2000 × 2, switchman compare 1499),
 `g11a-tests.sh` 375502 (KaStor CLI 5 passed, interactive 124 OK).
 Scripts: `runs/11/ub155/{greplay,g11a-rest1,g11a-rest2,g11a-tests,gcargo}.sh`.
+
+### Set b8-v1 (17g, COMMIT17G)
+
+`/data/fengs/kappa-hpc/golden/b8-v1` (manifest
+`dev/oracle/golden/b8-v1.json`) replaces `b7-v1` after the upstream
+sync (Phase 17, upstream `9eab3046a`). Every harness of both layers
+and both flavours was recorded again (not merged with `b7-v1`: the
+upstream changes touch most outputs) from `runs/17/g/patched-17g/bin`
+(patched) and the merged tree's `_build` (unpatched):
+`runs/17/g/scripts/rec.sh` parts A (integration, kasa cli, kasa
+incremental, kade), B (kasa agent, lockstep, kamoha, agents cli), C
+(agent stack), D (switchman), F (KaStor CLI, interactive), `recL.sh` A
+and B (the Layer-2 test binaries; B is `oracle_influence`), packed by
+`pack.sh`. New harness: `kasa_incremental` (KaSaIncremental, both
+flavours). 826 MB compressed (37.5 GiB uncompressed; `l2_oracle_influence` about 9 GB of it per flavour, `kasa_incremental` new). Recording rules learnt: run the Layer-2 recordings
+alone on their `CARGO_TARGET_TMPDIR` (the requests name directories
+under it) and `oracle_influence` without `KAPPA_KASA_OUT`. Replay with
+the oracle hidden (`runs/17/g/scripts/hide.sh`, `grest1.sh`, `grest2.sh`,
+`gtests.sh`, `gcargo.sh`): REPLAYSHORT. Archive:
+`/data/fengs/kappa-hpc/archive/golden-b8-v1.tar`, `b8-v1.json`,
+`SHA256SUMS`.
 
 ### Step 11b: the Rust tests (11b, 679588bcd)
 

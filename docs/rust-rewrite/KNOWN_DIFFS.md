@@ -1278,9 +1278,13 @@ that the unpatched KaSim rejects. Justification: UPSTREAM_BUGS.md, UB-157.
 
 ### Patched fixes of Phase 17f (UB-165, UB-166)
 
-**Status: Fixed in Rust (17f, 7057a2bb6); UB-166 in part (the local
-influence map after a patch with fewer variables still dies, in the patched
-OCaml as in Rust: UPSTREAM_BUGS.md).** Both are in the model patches
+**Status: Fixed in Rust (17f, 7057a2bb6); UB-166 in part until 17g (the
+local influence map after a patch with fewer variables died, in the patched
+OCaml as in Rust), completely since (17g, COMMIT17G): `UB-166.patch` also
+makes `Diff.fuse` (`diff.ml`, on the line of `signatures`, line-neutral)
+return the variables of the patched model, as Rust's `frontend/diff.rs`
+`fuse` (UPSTREAM_BUGS.md, UB-166; patched oracle `runs/17/g/patched-17g/bin`,
+PBS 377638).** Both are in the model patches
 of upstream 9eab3046a (KaSaIncremental `update file`, KaSaAgent `PATCH`).
 `UB-165.patch` (export.ml `permanently_remove`, 3 lines for 3,
 line-neutral): the removal of the patched rules' variables uses and updates

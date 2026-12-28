@@ -35,6 +35,7 @@ import argparse
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -385,7 +386,12 @@ def main():
     def get_edited(m):
         src, name, syn, files = m
         res = []
-        if str(syn) == "4" and len(files) == 1:
+        own = json.dumps(files[0]).encode()
+        if str(syn) == "4" and len(files) == 1 and asts.get((src, name)):
+            fm = re.search(rb'"[^"]*' + re.escape(json.dumps("/" + os.path.basename(files[0]))[1:-1].encode()) + rb'"',
+                           asts[(src, name)])
+            if fm:
+                own = fm.group(0)
             try:
                 text = open(files[0], errors="replace").read()
             except OSError:
@@ -403,8 +409,14 @@ def main():
                     except golden.Missing:
                         e = None
                     if e:
-                        # the positions of the edited copy name the model's file
-                        res.append(e.replace(json.dumps(p).encode(), json.dumps(files[0]).encode()))
+                        # the positions of the edited copy name the model's file;
+                        # a golden record names the copy under the recording's
+                        # out directory, so any directory before patch-models/ (17g)
+                        # and the model's file as its own AST names it (a fuzz
+                        # model's file is under the recording's out directory)
+                        tail = "/patch-models/%s/%s" % (os.path.basename(d), os.path.basename(p))
+                        pat = re.compile(rb'"[^"]*' + re.escape(json.dumps(tail)[1:-1].encode()) + rb'"')
+                        res.append(pat.sub(lambda _m: own, e))
         edited[(src, name)] = res
 
     with ThreadPoolExecutor(a.jobs) as ex:

@@ -90,7 +90,7 @@ mkdir -p "$OUTDIR/.bin-rust" "$OUTDIR/.bin-ocaml" "$OUTDIR/results"
 if [ "$GOLDEN" = replay ]; then
   # no OCaml tool: the rust side runs every tool of RUSTBIN
   if [ -z "$GOLDEN_RUST" ]; then
-    for t in KaSim KaStor KaSa KaDE KaSimAgent KaSaAgent KaMoHa KappaSwitchman; do
+    for t in KaSim KaStor KaSa KaDE KaSaIncremental KaSimAgent KaSaAgent KaMoHa KappaSwitchman; do  # KaSaIncremental: 17g
       cp "$RUSTBIN/$t" "$OUTDIR/.bin-rust/$t" || { echo "no Rust $t in $RUSTBIN" >&2; exit 2; }
     done
     echo "rust side (golden replay): every tool from $RUSTBIN" >&2

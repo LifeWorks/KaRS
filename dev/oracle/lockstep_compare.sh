@@ -10,7 +10,7 @@ if [ "$1" = golden ]; then
   G=$(python3 -I "$ROOT/dev/oracle/golden.py" dir lockstep) || exit 2
   set -- "$G/files" "$2"
 fi
-TD="$ROOT/rust/target/release/trace-diff"
+TD="${CARGO_TARGET_DIR:-$ROOT/rust/target}/release/trace-diff"   # (17g: $CARGO_TARGET_DIR honoured)
 [ -x "$TD" ] || (cd "$ROOT/rust" && cargo build -q --release -p trace-diff) || exit 2
 fail=0
 for ref in "$1"/*.jsonl; do
