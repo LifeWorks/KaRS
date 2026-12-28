@@ -1194,7 +1194,11 @@ so the installed `kars` is tested; `KASIM_DIR` points at the models).
 `kappy` from PyPI) into the environment first; `pip check` must pass and
 `check_wheel.py` checks that `import kappy` still gives the official
 package from its own directory. The Phase 14 text and results below keep
-their names.
+their names. Phase 18 run (PBS 378101, `runs/18/scripts/wheel.sh`): the
+platform wheel (agents of the release build) 14 passed, the pure wheel 3
+passed, the README example ran, and the platform wheel next to `kappy`
+4.1.2 from PyPI with Python 3.9 and 3.11 14 passed each; CI `pykars.yml`
+(52393574250) the same on Linux x86_64 (with kappy from PyPI) and Windows.
 
 
 **The wheel test.** `dev/kappy/test-wheel.sh WHEEL VENV [DATA]` creates a
