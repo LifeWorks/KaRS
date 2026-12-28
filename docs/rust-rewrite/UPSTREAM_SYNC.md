@@ -591,7 +591,7 @@ All on PBS, settings `SYNC_V=runs/17/c/gates/outN`,
 | agents | 17f | 4950 | 4919 |
 | new-corpus | 17g | 1 | 1 |
 
-## Phase 17d KaSa, non-incremental part (17d, uncommitted)
+## Phase 17d KaSa, non-incremental part (17d, 03f5753b6)
 
 Worktree runs/17/sync (branch sync-upstream), patched oracle
 runs/17/d/patched-17d (PBS 376498, rebuilt with the final UB-157 patch in

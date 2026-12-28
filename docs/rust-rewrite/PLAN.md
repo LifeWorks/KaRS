@@ -2117,7 +2117,7 @@ kappy wheels and the GUI are Rust. How to sync with upstream:
 happen on the user's explicit request. Merging `rust-rewrite` into `main`
 is the user's decision.
 
-### Phase 17: sync with upstream (17a, 17b done; 17c done (17c, 856303c8f); 17d partly done (17d, uncommitted))
+### Phase 17: sync with upstream (17a, 17b done; 17c done (17c, 856303c8f); 17d partly done (17d, 03f5753b6))
 Upstream `master` (`9eab3046a`, 2026-12-23) is 449 commits ahead of the
 base `7f8fd869c`: mostly incremental / parametric KaSa, grammar changes
 (syntax V4 sanity checks, bidirectional rules), new term modules, GUI and
@@ -2183,7 +2183,7 @@ with its own gates, merged into `main` when green (the user decides).
 - Not in 17c: the `*_pos` helpers of incremental KaSa (17e), `kfiles` /
   KaMoHa working sets (17f).
 
-**17d, KaSa non-incremental part — partly done (17d, uncommitted).**
+**17d, KaSa non-incremental part — partly done (17d, 03f5753b6).**
 UPSTREAM_SYNC.md "Phase 17d":
 
 - UB-157 fixed through the known-diff mechanism (`UB-157.patch`,

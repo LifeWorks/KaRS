@@ -1259,7 +1259,7 @@ tests and KaSim evidence: UPSTREAM_BUGS.md, the UB-155 and UB-154 entries.
 
 ### Patched fix of Phase 17d (UB-157)
 
-**Status: Fixed in Rust (17d, uncommitted).** `UB-157.patch` (kparser4.mly
+**Status: Fixed in Rust (17d, 03f5753b6).** `UB-157.patch` (kparser4.mly
 of upstream 9eab3046a, 3 lines for 3, line-neutral) keeps the syntax-4
 counter check for a counter test in the right-hand side of a rule (agent on
 both sides) and accepts counter values elsewhere (created agents, `%init`,
