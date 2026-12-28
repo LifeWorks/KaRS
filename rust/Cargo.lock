@@ -549,6 +549,10 @@ name = "kappa-yacc"
 version = "0.1.0"
 
 [[package]]
+name = "kars"
+version = "0.1.0"
+
+[[package]]
 name = "kasa"
 version = "0.1.0"
 dependencies = [

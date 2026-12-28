@@ -1,0 +1,16 @@
+[package]
+name = "kars"
+description = "kars, the entry point of KaRS (the Kappa tools in Rust): lists the tools and runs `kars TOOL ARGS...` as the tool TOOL found next to it (Phase 18)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "kars"
+path = "src/main.rs"
+
+[lib]
+path = "src/lib.rs"
+
+[lints]
+workspace = true
