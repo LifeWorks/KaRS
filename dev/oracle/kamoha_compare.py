@@ -11,7 +11,11 @@ timeout, or the end of the output); batch mode: every message at once on
 stdin. stdout (the answers), stderr and the exit status (signals included)
 must be identical. A message b'@OVERWRITE id' is replaced by a
 ProjectOverwrite of the AST of the last successful ProjectParse answer of
-that side.
+that side, b'@OVERWRITEAST' by a ProjectOverwriteAst of it (17f).
+ProjectParse carries its `force` argument (17f: `["ProjectParse",force]`;
+the answer is `[ast, current chapter or null]`); the sessions also set the
+current chapter (FileUpdateWS) and update it, so that the next parse is
+the one of the current chapter only (the catalog's Patched state).
 
 Sources: scripted (every directive, slots, moves, errors, negative and
 huge positions, stale ids, overwrite round trips), corpus (every .ka of
@@ -60,13 +64,35 @@ def msg(i, *d):
     return js([i, list(d)])
 
 
+def pp(i, force=None):
+    """ProjectParse with its force argument (17f); by default forced
+    for one id in three"""
+    return msg(i, 'ProjectParse', (i % 3 == 0) if force is None else force)
+
+
+def last_ast_of(a):
+    """The AST of a successful ProjectParse answer `[id,["Ok",[ast,file],200]]`"""
+    try:
+        j = json.loads(a)
+        v = j[1][1] if isinstance(j, list) and j[1][0] == 'Ok' else None
+        if isinstance(v, list) and len(v) == 2 and isinstance(v[0], dict) and 'filenames' in v[0]:
+            return js(v[0])
+    except Exception:
+        pass
+    return None
+
+
 def run_interactive(exe, msgs):
     p = subprocess.Popen([exe, '--delimiter', '\\x1e'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, preexec_fn=limit)
     out, buf, last_ast = [], b'', None
     dead = False
     for m in msgs:
-        if m.startswith(b'@OVERWRITE '):
+        if m == b'@OVERWRITEAST':
+            if last_ast is None:
+                continue
+            m = b'[78,["ProjectOverwriteAst",' + last_ast + b']]'
+        elif m.startswith(b'@OVERWRITE '):
             name = m[len(b'@OVERWRITE '):].decode()
             if last_ast is None:
                 continue
@@ -93,12 +119,7 @@ def run_interactive(exe, msgs):
         else:
             a, buf = buf.split(D, 1)
             out.append(a)
-            try:
-                j = json.loads(a)
-                if isinstance(j, list) and j[1][0] == 'Ok' and isinstance(j[1][1], dict) and 'filenames' in j[1][1]:
-                    last_ast = js(j[1][1])
-            except Exception:
-                pass
+            last_ast = last_ast_of(a) or last_ast
             continue
         if dead or out[-1] == b'<timeout>':
             break
@@ -216,22 +237,22 @@ def scripted():
     S = {}
     a = '%agent: A(x{u p})\nA(x{u}) -> A(x{p}) @ 1\n%init: 10 A()\n'
     b = '%agent: B()\n%var: \'v\' 3\n%plot: \'v\'\n'
-    S['empty'] = [msg(1, 'FileCatalog'), msg(2, 'ProjectParse'), msg(3, 'FileGet', 'x'), msg(4, 'FileDelete', 'x'),
+    S['empty'] = [msg(1, 'FileCatalog'), pp(2), msg(3, 'FileGet', 'x'), msg(4, 'FileDelete', 'x'),
                   msg(5, 'FileMove', 0, 'x'), msg(6, 'FileUpdate', 'x', 'y'), msg(7, 'Nope'), msg(8, 'FileCatalog', 1)]
     S['basic'] = [msg(1, 'FileCreate', 0, 'a.ka', a), msg(2, 'FileCreate', 1, 'b.ka', b), msg(3, 'FileCatalog'),
-                  msg(4, 'ProjectParse'), msg(5, 'ProjectParse'), msg(6, 'FileGet', 'a.ka'),
-                  msg(7, 'FileUpdate', 'b.ka', b + '%var: \'w\' 4\n'), msg(8, 'ProjectParse'),
-                  msg(9, 'FileMove', 5, 'a.ka'), msg(10, 'FileCatalog'), msg(11, 'ProjectParse'),
-                  msg(12, 'FileDelete', 'a.ka'), msg(13, 'ProjectParse'), b'@OVERWRITE c.ka', msg(14, 'FileCatalog'),
-                  msg(15, 'FileGet', 'c.ka'), msg(16, 'ProjectParse'), msg(17, 'FileGet', 'b.ka')]
+                  pp(4), pp(5), msg(6, 'FileGet', 'a.ka'),
+                  msg(7, 'FileUpdate', 'b.ka', b + '%var: \'w\' 4\n'), pp(8),
+                  msg(9, 'FileMove', 5, 'a.ka'), msg(10, 'FileCatalog'), pp(11),
+                  msg(12, 'FileDelete', 'a.ka'), pp(13), b'@OVERWRITE c.ka', msg(14, 'FileCatalog'),
+                  msg(15, 'FileGet', 'c.ka'), pp(16), msg(17, 'FileGet', 'b.ka')]
     S['dupslot'] = [msg(1, 'FileCreate', 0, 'a', a), msg(2, 'FileCreate', 0, 'b', b), msg(3, 'FileCatalog'),
-                    msg(4, 'FileGet', 'b'), msg(5, 'FileDelete', 'b'), msg(6, 'FileCatalog'), msg(7, 'ProjectParse'),
+                    msg(4, 'FileGet', 'b'), msg(5, 'FileDelete', 'b'), msg(6, 'FileCatalog'), pp(7),
                     msg(8, 'FileGet', 'a'), msg(9, 'FileCreate', 3, 'a', b), msg(10, 'FileMove', 0, 'a'),
-                    msg(11, 'FileCatalog'), msg(12, 'ProjectParse')]
-    S['move'] = [msg(1, 'FileCreate', 0, 'a', a), msg(2, 'FileCreate', 1, 'b', b), msg(3, 'ProjectParse'),
-                 msg(4, 'FileMove', 1, 'a'), msg(5, 'FileCatalog'), msg(6, 'FileGet', 'a'), msg(7, 'ProjectParse'),
+                    msg(11, 'FileCatalog'), pp(12)]
+    S['move'] = [msg(1, 'FileCreate', 0, 'a', a), msg(2, 'FileCreate', 1, 'b', b), pp(3),
+                 msg(4, 'FileMove', 1, 'a'), msg(5, 'FileCatalog'), msg(6, 'FileGet', 'a'), pp(7),
                  msg(8, 'FileMove', 7, 'zz'), msg(9, 'FileMove', 1, 'b'), msg(10, 'FileMove', 2, 'b'),
-                 msg(11, 'FileMove', 0, 'b'), msg(12, 'FileCatalog'), msg(13, 'ProjectParse')]
+                 msg(11, 'FileMove', 0, 'b'), msg(12, 'FileCatalog'), pp(13)]
     S['stale_id'] = [msg(1, 'FileCreate', 0, 'a'), b'garbage', msg(2, 'Nope'), b'{', b'', b'[3', b'[4,',
                      b'[5,[', b'[6,["FileCatalog"', b'[7,["FileCatalog"]', b'xx']
     S['trailing'] = [b'[1,["FileCatalog"]] junk', b' [1,["FileCatalog"]]', b'[1 , [ "FileCatalog" ] ]',
@@ -243,23 +264,23 @@ def scripted():
                      b'[99999999999999999999,["FileCatalog"]]', b'[13,"FileCatalog"]', b'[14,[FileCatalog]]',
                      b'[15,["File\\u0043atalog"]]', b'[16,["FileCreate",0,"x","\\ud800"]]']
     S['parse_err'] = [msg(1, 'FileCreate', 0, 'a', '%agent: A(x'), msg(2, 'FileCreate', 1, 'b',
-                      "%init: 10 B()\n%var: 'v' 1/0\n%agent: C(\n%agent: D()\n"), msg(3, 'ProjectParse'),
-                      msg(4, 'FileCreate', 2, 'c', '%init: 99999999999999999999999 A()\n'), msg(5, 'ProjectParse'),
-                      msg(6, 'FileUpdate', 'c', 'A() -> B() @ 1.0e\n'), msg(7, 'ProjectParse'),
-                      msg(8, 'FileUpdate', 'c', '\x01\x02 %agent: \xe9()\n'), msg(9, 'ProjectParse'),
+                      "%init: 10 B()\n%var: 'v' 1/0\n%agent: C(\n%agent: D()\n"), pp(3),
+                      msg(4, 'FileCreate', 2, 'c', '%init: 99999999999999999999999 A()\n'), pp(5),
+                      msg(6, 'FileUpdate', 'c', 'A() -> B() @ 1.0e\n'), pp(7),
+                      msg(8, 'FileUpdate', 'c', '\x01\x02 %agent: \xe9()\n'), pp(9),
                       msg(10, 'FileDelete', 'a'), msg(11, 'FileDelete', 'b'), msg(12, 'FileUpdate', 'c', ''),
-                      msg(13, 'ProjectParse')]
+                      pp(13)]
     S['overwrite'] = [msg(1, 'FileCreate', 3, 'a', a + "%mod: [T]>1 do $STOP;\n%obs: 'o' |A()|\n"),
-                      msg(2, 'ProjectParse'), b'@OVERWRITE z', msg(3, 'FileCatalog'), msg(4, 'FileGet', 'z'),
-                      msg(5, 'ProjectParse'), msg(6, 'FileUpdate', 'z', b), msg(7, 'ProjectParse'),
+                      pp(2), b'@OVERWRITE z', msg(3, 'FileCatalog'), msg(4, 'FileGet', 'z'),
+                      pp(5), msg(6, 'FileUpdate', 'z', b), pp(7),
                       b'[8,["ProjectOverwrite","y",{}]]', b'[9,["ProjectOverwrite","y",null]]',
                       b'[10,["ProjectOverwrite","y",{"filenames":[]}]]', msg(11, 'FileCatalog'),
                       b'[12,["ProjectOverwrite",3,{}]]', b'[13,["ProjectOverwrite","y"]]']
     S['negative'] = [msg(1, 'FileCreate', -4611686018427387904, 'a', a), msg(2, 'FileCatalog'), msg(3, 'FileGet', 'a'),
                      msg(4, 'FileCreate', -2305843009213693952, 'b', b), msg(5, 'FileCreate', 1, 'c', b),
-                     msg(6, 'FileMove', -2305843009213693951, 'c'), msg(7, 'FileCatalog'), msg(8, 'ProjectParse'),
+                     msg(6, 'FileMove', -2305843009213693951, 'c'), msg(7, 'FileCatalog'), pp(8),
                      msg(9, 'FileDelete', 'a'), msg(10, 'FileCatalog'), msg(11, 'FileMove', -1, 'c'),
-                     msg(12, 'FileCatalog'), msg(13, 'FileGet', 'c'), msg(14, 'ProjectParse'),
+                     msg(12, 'FileCatalog'), msg(13, 'FileGet', 'c'), pp(14),
                      msg(15, 'FileMove', -1, 'zz'), msg(16, 'FileCreate', -2, 'c', a), msg(17, 'FileCreate', -2, 'd', a),
                      msg(18, 'FileGet', 'd'), msg(19, 'FileCatalog')]
     # UB-144 (fixed): every negative position is refused ("Invalid
@@ -269,25 +290,59 @@ def scripted():
                            -2305843009213693951, -4611686018427387903]):
         S['neg%d' % k] = [msg(1, 'FileCreate', 0, 'a', a), msg(2, 'FileCreate', 3, 'c', a),
                           msg(3, 'FileCreate', n, 'b', b), msg(4, 'FileCatalog'), msg(5, 'FileGet', 'b'),
-                          msg(6, 'FileMove', n, 'c'), msg(7, 'FileCatalog'), msg(8, 'ProjectParse')]
+                          msg(6, 'FileMove', n, 'c'), msg(7, 'FileCatalog'), pp(8)]
     # UB-151: a huge position makes the OCaml KaMoHa allocate its slot
     # array up to it (Out_of_memory under the address-space limit); the
     # Rust catalog is sparse and answers: KNOWN(UB-151) by a registry rule
     for k, n in enumerate([1 << 40, 4611686018427387903, 1 << 33]):
         S['huge%d' % k] = [msg(1, 'FileCreate', 0, 'a', a), msg(2, 'FileCreate', n, 'b', b), msg(3, 'FileCatalog'),
-                           msg(4, 'FileGet', 'b'), msg(5, 'ProjectParse'), msg(6, 'FileMove', 1, 'b'),
+                           msg(4, 'FileGet', 'b'), pp(5), msg(6, 'FileMove', 1, 'b'),
                            msg(7, 'FileCatalog'), msg(8, 'FileMove', n, 'a'), msg(9, 'FileCatalog')]
     # former DV-5 item 3: a model ending inside an unclosed comment; the
     # unpatched OCaml loops and runs out of memory (UB-3), the patched one
     # and Rust answer the syntax error
     S['eof_comment'] = [msg(1, 'FileCreate', 0, 'a', "%agent: A(x,c)\n'aith 2 sites\n\n/* Ru.b' A(x[./1]),B(x[./"),
-                        msg(2, 'ProjectParse'), msg(3, 'FileUpdate', 'a', "%agent: A(x)\nA(x[./1]),B(x[./ /* x"),
-                        msg(4, 'ProjectParse'), msg(5, 'FileCatalog')]
+                        pp(2), msg(3, 'FileUpdate', 'a', "%agent: A(x)\nA(x[./1]),B(x[./ /* x"),
+                        pp(4), msg(5, 'FileCatalog')]
     S['large'] = [msg(1, 'FileCreate', 100000, 'a', a), msg(2, 'FileCreate', 3, 'b', b), msg(3, 'FileCatalog'),
-                  msg(4, 'ProjectParse'), msg(5, 'FileMove', 4611686018427387903 // (1 << 40), 'b'), msg(6, 'FileCatalog')]
+                  pp(4), msg(5, 'FileMove', 4611686018427387903 // (1 << 40), 'b'), msg(6, 'FileCatalog')]
+    # 17f: working sets (the current chapter), patched parses, the AST
+    # overwritten with ProjectOverwriteAst
+    w = ("%agent: A(x{u p} y)\n%working_set: [\n'r1' A(x{u}) -> A(x{p}) @ 1\n]\n"
+         "'r2' A(y[.]), A(y[.]) -> A(y[1]), A(y[1]) @ 1\n%init: 10 A()\n")
+    S['ws_basic'] = [msg(1, 'FileCreate', 0, 'a.ka', a), msg(2, 'FileCreate', 1, 'b.ka', b),
+                     msg(3, 'FileUpdateWS', 'a.ka'), pp(4, False), pp(5, False),
+                     msg(6, 'FileUpdate', 'a.ka', a + "'r3' A(x{p}) -> A(x{u}) @ 2\n"), pp(7, False), pp(8, False),
+                     b'@OVERWRITEAST', pp(9, False), msg(10, 'FileUpdate', 'a.ka', a), pp(11, True),
+                     msg(12, 'FileUpdate', 'b.ka', b + 'A() -> @ 1\n'), pp(13, False), msg(14, 'FileCatalog')]
+    S['ws_switch'] = [msg(1, 'FileCreate', 0, 'a.ka', a), msg(2, 'FileCreate', 1, 'w.ka', w), pp(3, False),
+                      msg(4, 'FileUpdateWS', 'w.ka'), pp(5, False), msg(6, 'FileUpdate', 'w.ka', w + '%init: 3 A()\n'),
+                      pp(7, False), msg(8, 'FileUpdateWS', None), pp(9, False),
+                      msg(10, 'FileUpdate', 'w.ka', w), pp(11, False), msg(12, 'FileUpdateWS', 'nope'),
+                      msg(13, 'FileUpdateWS', 'a.ka'), msg(14, 'FileUpdate', 'a.ka', 'A(x{u}) -> A(x{p}) @ 1\n'),
+                      pp(15, False), msg(16, 'FileUpdate', 'a.ka', 'A(x{ -> \n'), pp(17, False), pp(18, True)]
+    S['ws_moves'] = [msg(1, 'FileCreate', 0, 'a.ka', a), msg(2, 'FileCreate', 2, 'w.ka', w),
+                     msg(3, 'FileUpdateWS', 'w.ka'), pp(4, False), msg(5, 'FileMove', 5, 'w.ka'),
+                     msg(6, 'FileUpdate', 'w.ka', w + '%init: 1 A()\n'), pp(7, False),
+                     msg(8, 'FileUpdate', 'w.ka', w), pp(9, False), msg(10, 'FileDelete', 'a.ka'),
+                     msg(11, 'FileUpdate', 'w.ka', w + '%init: 2 A()\n'), pp(12, False),
+                     b'@OVERWRITE z.ka', msg(13, 'FileUpdate', 'z.ka', a), pp(14, False),
+                     msg(15, 'FileUpdateWS', 'z.ka'), msg(16, 'FileUpdate', 'z.ka', w), pp(17, False), pp(18, False),
+                     msg(19, 'FileCreate', 2, 'w.ka', w), msg(20, 'FileUpdateWS', 'w.ka'), msg(21, 'FileDelete', 'w.ka'),
+                     msg(22, 'FileUpdate', 'z.ka', a), pp(23, False), msg(24, 'FileCatalog')]
+    S['ws_overwrite_slot0'] = [msg(1, 'FileCreate', 0, 'w.ka', w), msg(2, 'FileUpdateWS', 'w.ka'), pp(3, False),
+                               b'@OVERWRITE o.ka', msg(4, 'FileUpdate', 'o.ka', w + '%init: 4 A()\n'), pp(5, False),
+                               b'@OVERWRITEAST', pp(6, False), msg(7, 'FileGet', 'o.ka')]
+    S['ws_malformed'] = [msg(1, 'FileCreate', 0, 'a', a), b'[2,["FileUpdateWS"]]', b'[3,["FileUpdateWS",1]]',
+                         b'[4,["FileUpdateWS","a",2]]', b'[5,["FileUpdateWS",null]]', b'[6,["ProjectParse"]]',
+                         b'[7,["ProjectParse","true"]]', b'[8,["ProjectParse",1]]', b'[9,["ProjectParse",true,1]]',
+                         b'[10,["ProjectParse",false]]', b'[11,["ProjectOverwriteAst"]]',
+                         b'[12,["ProjectOverwriteAst",{}]]', b'[13,["ProjectOverwriteAst",null]]',
+                         b'[14,["ProjectOverwriteAst",{"filenames":[]}]]', b'[15,["ProjectParse",false]]',
+                         b'[16,["ProjectOverwriteAst",{"filenames":["x"]},3]]', b'[17,["ProjectParse",false]]']
     S['strings'] = [msg(1, 'FileCreate', 0, 'é\x01"\\\x7f', a), msg(2, 'FileCatalog'), msg(3, 'FileGet', 'é\x01"\\\x7f'),
-                    msg(4, 'ProjectParse'), b'[5,["FileCreate",1,"\xff\xfe","%agent: Z()\xff"]]', msg(6, 'FileCatalog'),
-                    msg(7, 'ProjectParse'), b'@OVERWRITE \xc3\xa9', msg(8, 'FileCatalog')]
+                    pp(4), b'[5,["FileCreate",1,"\xff\xfe","%agent: Z()\xff"]]', msg(6, 'FileCatalog'),
+                    pp(7), b'@OVERWRITE \xc3\xa9', msg(8, 'FileCatalog')]
     return S
 
 
@@ -296,11 +351,14 @@ def corpus_sessions(files):
     for k, f in enumerate(files):
         c = read(f)
         rel = os.path.relpath(f, ROOT)
-        S['corpus-%04d' % k] = [msg(1, 'FileCreate', 0, rel, c), msg(2, 'ProjectParse'), msg(3, 'FileCatalog'),
-                                b'@OVERWRITE over.ka', msg(4, 'FileGet', 'over.ka'), msg(5, 'ProjectParse'),
+        S['corpus-%04d' % k] = [msg(1, 'FileCreate', 0, rel, c), pp(2), msg(3, 'FileCatalog'),
+                                b'@OVERWRITE over.ka', msg(4, 'FileGet', 'over.ka'), pp(5),
                                 msg(6, 'FileCreate', 1, rel, c), msg(7, 'FileUpdate', 'over.ka', c),
-                                msg(8, 'ProjectParse'), msg(9, 'FileMove', 2, 'over.ka'), msg(10, 'FileCatalog'),
-                                msg(11, 'FileDelete', 'over.ka'), msg(12, 'ProjectParse')]
+                                pp(8), msg(9, 'FileMove', 2, 'over.ka'), msg(10, 'FileCatalog'),
+                                msg(11, 'FileDelete', 'over.ka'), pp(12),
+                                # 17f: the file as the current chapter, updated: a parse of the chapter only
+                                msg(13, 'FileUpdateWS', rel), pp(14, False), msg(15, 'FileUpdate', rel, c + '\n'),
+                                pp(16, False), b'@OVERWRITEAST', pp(17, False)]
     # multi-file models: the files of one integration test directory, in slot order
     dirs = sorted({os.path.dirname(f) for f in files if '/tests/integration/' in f})
     for k, d in enumerate(dirs):
@@ -308,7 +366,7 @@ def corpus_sessions(files):
         if len(fs) < 2:
             continue
         m = [msg(i + 1, 'FileCreate', i, os.path.basename(x), read(x)) for i, x in enumerate(fs)]
-        m += [msg(50, 'ProjectParse'), b'@OVERWRITE all.ka', msg(51, 'FileGet', 'all.ka'), msg(52, 'ProjectParse')]
+        m += [pp(50), b'@OVERWRITE all.ka', msg(51, 'FileGet', 'all.ka'), pp(52)]
         S['multi-%04d' % k] = m
     return S
 
@@ -354,7 +412,7 @@ def random_sessions(files, n, seed):
             if r < 0.25:
                 m.append(msg(i, 'FileCreate', pos, fid, c))
             elif r < 0.45:
-                m.append(msg(i, 'ProjectParse'))
+                m.append(pp(i, rng.random() < 0.3))
             elif r < 0.55:
                 m.append(msg(i, 'FileUpdate', fid, c))
             elif r < 0.63:
@@ -365,8 +423,12 @@ def random_sessions(files, n, seed):
                 m.append(msg(i, 'FileGet', fid))
             elif r < 0.87:
                 m.append(msg(i, 'FileCatalog'))
-            elif r < 0.95:
+            elif r < 0.91:
                 m.append(('@OVERWRITE ' + fid).encode('utf-8', 'surrogateescape'))
+            elif r < 0.935:
+                m.append(msg(i, 'FileUpdateWS', fid if rng.random() < 0.8 else None))
+            elif r < 0.95:
+                m.append(b'@OVERWRITEAST')
             else:
                 m.append(msg(i, rng.choice(['Nope', 'fileCatalog', 'FileCreate'])))
         S['random-%06d' % (seed + k)] = m
@@ -375,7 +437,7 @@ def random_sessions(files, n, seed):
 
 def malformed_sessions(n, seed):
     base = [msg(1, 'FileCreate', 0, 'a.ka', '%agent: A(x)\nA(x[.]),A(x[.]) -> A(x[1]),A(x[1]) @ 1\n%init: 3 A()\n'),
-            msg(2, 'ProjectParse'), msg(3, 'FileCatalog'), msg(4, 'FileGet', 'a.ka'), msg(5, 'FileMove', 2, 'a.ka'),
+            pp(2, False), msg(3, 'FileCatalog'), msg(4, 'FileGet', 'a.ka'), msg(5, 'FileMove', 2, 'a.ka'),
             msg(6, 'FileUpdate', 'a.ka', '%agent: B()'), msg(7, 'FileDelete', 'a.ka')]
     S = {}
     fixed = [b'', b' ', b'x', b'[', b']', b'[]', b'null', b'"s"', b'1', b'[1]', b'[1,]', b'[1,2]', b'[1,[]]',
@@ -389,7 +451,9 @@ def malformed_sessions(n, seed):
              b'["abc",["FileCatalog"]]', b'[1 ,["FileCatalog"]]', b'[1\n,\n[\n"FileCatalog"\n]\n]',
              b'[1,["FileCatalog"]/*x*/]', b'[1,["FileCatalog"]//x\n]', b'[1,["FileCatalog" /* unterminated',
              b'[1,["File', b'[1,["\\', b'[1,["\\q"]]', b'[1,["\\u00"]]', b'\xff', b'[1,["\xff"]]',
-             b'[1,[<FileCatalog>]]', b'[1,("FileCatalog")]', b'{"id":1,"data":["FileCatalog"]}']
+             b'[1,[<FileCatalog>]]', b'[1,("FileCatalog")]', b'{"id":1,"data":["FileCatalog"]}',
+             b'[1,["ProjectParse"]]', b'[1,["ProjectParse",null]]', b'[1,["ProjectParse",tru]]',
+             b'[1,["FileUpdateWS"]]', b'[1,["FileUpdateWS",[]]]', b'[1,["ProjectOverwriteAst",[]]]']
     for k, f in enumerate(fixed):
         S['malf-%03d' % k] = base[:2] + [f, msg(9, 'FileCatalog'), b'garbage']
     rng = random.Random(seed)

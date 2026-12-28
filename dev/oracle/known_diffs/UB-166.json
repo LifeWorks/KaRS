@@ -1,0 +1,19 @@
+{
+  "ub": "UB-166",
+  "status": "fixed",
+  "commit": "",
+  "summary": "Upstream 9eab3046a (model patches): export.ml patch keeps the quark map, the Low and Medium internal influence maps and the positions of the rules and variables of the former model (reset_reachability_memoized_values drops only the High and Full internal influence maps); a later influence-map request converts the stale map with the nrules + nvars of the patched handler: Invalid_argument \"index out of bounds\" when the patch has fewer variables (the agent dies), a silently stale map otherwise. Fixed: Remanent_state.reset_patch_memoized_values (quark map, pos_of_rules_and_vars, every internal influence map) right after the patched handler is stored. UB-166.patch (export.ml line-neutral; remanent_state.ml/.mli: a function appended, no __POS__); Rust kasa incremental.rs patch (17f, uncommitted). Part of the patched KaSa (patched_kasa), strict.",
+  "oracle_patch": "UB-166.patch",
+  "patched_kasa": true,
+  "patched_oracle": {
+    "tools": [
+      "KaSa",
+      "KaSaAgent",
+      "KaSaIncremental",
+      "oracle_kasa_reachability"
+    ],
+    "mode": "strict",
+    "env": "KNOWN_DIFFS_PATCHED_BIN"
+  },
+  "rules": []
+}

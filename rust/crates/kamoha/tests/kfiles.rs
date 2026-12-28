@@ -29,25 +29,25 @@ fn ub145_refused_move_keeps_the_slot() {
     let mut c = Catalog::create();
     c.file_create(0, "a", "A".into()).unwrap();
     c.file_create(1, "b", "B".into()).unwrap();
-    c.ast = Some(std::rc::Rc::new(kappa_grammar::ast::empty_compil()));
+    c.ast = kamoha::kfiles::AstState::Current(std::rc::Rc::new(kappa_grammar::ast::empty_compil()));
     let r = c.file_move(1, "a");
     assert_eq!(r, Err("Slot 1 is not available. There is already b".to_string()));
     assert_eq!(ids(&c), vec![(0, "a".to_string()), (1, "b".to_string())]);
     assert_eq!(c.file_get("a"), Ok(("A".to_string(), 0)));
     // the parse cache is kept (nothing changed)
-    assert!(c.ast.is_some());
+    assert!(matches!(c.ast, kamoha::kfiles::AstState::Current(_)));
 }
 
 #[test]
 fn ub145_move_to_own_slot() {
     let mut c = Catalog::create();
     c.file_create(2, "a", "A".into()).unwrap();
-    c.ast = Some(std::rc::Rc::new(kappa_grammar::ast::empty_compil()));
+    c.ast = kamoha::kfiles::AstState::Current(std::rc::Rc::new(kappa_grammar::ast::empty_compil()));
     assert_eq!(c.file_move(2, "a"), Ok(()));
     assert_eq!(ids(&c), vec![(2, "a".to_string())]);
     assert_eq!(c.file_get("a"), Ok(("A".to_string(), 2)));
     // as in OCaml, a successful move resets the parse cache
-    assert!(c.ast.is_none());
+    assert!(matches!(c.ast, kamoha::kfiles::AstState::Empty));
     assert_eq!(c.file_move(0, "a"), Ok(()));
     assert_eq!(ids(&c), vec![(0, "a".to_string())]);
 }
@@ -61,12 +61,12 @@ fn ub144_negative_positions() {
         assert!(ids(&c).is_empty());
     }
     c.file_create(0, "a", "A".into()).unwrap();
-    c.ast = Some(std::rc::Rc::new(kappa_grammar::ast::empty_compil()));
+    c.ast = kamoha::kfiles::AstState::Current(std::rc::Rc::new(kappa_grammar::ast::empty_compil()));
     for n in [-1, -(1 << 62)] {
         assert_eq!(c.file_move(n, "a"), Err(format!("Invalid position {n}")));
         assert_eq!(ids(&c), vec![(0, "a".to_string())]);
         assert_eq!(c.file_get("a"), Ok(("A".to_string(), 0)));
-        assert!(c.ast.is_some());
+        assert!(matches!(c.ast, kamoha::kfiles::AstState::Current(_)));
     }
     // the error of a missing file comes first
     assert_eq!(c.file_move(-1, "zz"), Err("Missing file \"zz\" in the catalog".to_string()));

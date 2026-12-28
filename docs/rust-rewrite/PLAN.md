@@ -2228,3 +2228,13 @@ UPSTREAM_SYNC.md "Phase 17d":
   `PATCH` requests in `kasa_agent_diff.py`; UB-165, UB-166 (reproduced),
   the UB-47 fix extended to `remove_rule_list`. The 24 `incremental`
   expected entries are gone.
+- 17f, agents (17f, uncommitted), UPSTREAM_SYNC.md "Phase 17f": KaMoHa
+  working sets (`kfiles` AST states, `FileUpdateWS`, `ProjectParse` with
+  `force`, `ProjectOverwriteAst`), the switchman's incremental
+  `project_parse` (KaSa `PATCH`, then `ProjectOverwriteAst`), `PATCH`,
+  `WORKING_SET_ELEMENTS`, `RULE_ENABLE_OR_DISABLE`; UB-165 fixed and
+  UB-166 fixed in part (known-diff patches; the local influence map after
+  a patch with fewer variables still dies), UB-167, UB-168 and UB-169
+  (reproduced); the 17e `enable_or_disable_rule` error flow fixed; kappy
+  tests of the new methods; the GUI's incremental analysis (GUI.md §16).
+  The agents class (4812) is gone (gate run 2, 0 unexpected).

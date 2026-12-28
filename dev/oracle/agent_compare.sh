@@ -136,9 +136,18 @@ for f in "$OUT"/swrec/*.req; do
   KASIMAGENT_REC=$OUT/junk timeout 600 python3 "$A/diff_sw.py" "$OUT/kbin-ocaml/bin/KappaSwitchman" "$OUT/kbin-rust/bin/KappaSwitchman" "$f" "$OUT/sw/$(basename "$f" .req)" 2>&1 | tail -1
 done > "$OUT/switchman.txt"
 echo "switchman: $(grep -c '^OK' "$OUT/switchman.txt") OK / $(wc -l < "$OUT/switchman.txt")"
-# 4
-(cd tests/kappy && KAPPY_DIR=$OUT/kbin-rust KASIM_DIR=$ROOT PYTHONPATH=$ROOT "$PY" test_std.py > "$OUT/kappy.txt" 2>&1)
-echo "tests/kappy (Rust KaSimAgent${RUST_SWITCHMAN:+, KappaSwitchman}${RUST_KAMOHA:+, KaMoHa}${RUST_KASA_AGENT:+, KaSaAgent}): $(grep -E '^(OK|FAILED)' "$OUT/kappy.txt")"
+# 4 (17f: with pytest when PYTHON has it, as dev/kappy/test-wheel.sh runs
+# tests/kappy; else nose, as upstream's run_nose; neither: a FAILED line)
+if "$PY" -c 'import pytest' 2> /dev/null; then
+  (cd tests/kappy && KAPPY_DIR=$OUT/kbin-rust KASIM_DIR=$ROOT PYTHONPATH=$ROOT "$PY" -B -m pytest -p no:cacheprovider -rfE -k "not _KappaClientTest" test_std.py test_snapshots.py > "$OUT/kappy.txt" 2>&1)
+  KR=$(grep -E '^=+ .*(passed|failed|error).* =+$' "$OUT/kappy.txt" | tail -1)
+elif "$PY" -c 'import nose' 2> /dev/null; then
+  (cd tests/kappy && KAPPY_DIR=$OUT/kbin-rust KASIM_DIR=$ROOT PYTHONPATH=$ROOT "$PY" test_std.py > "$OUT/kappy.txt" 2>&1)
+  KR=$(grep -E '^(OK|FAILED)' "$OUT/kappy.txt")
+else
+  echo "FAILED (no pytest or nose in $PY)" > "$OUT/kappy.txt"; KR=$(cat "$OUT/kappy.txt")
+fi
+echo "tests/kappy (Rust KaSimAgent${RUST_SWITCHMAN:+, KappaSwitchman}${RUST_KAMOHA:+, KaMoHa}${RUST_KASA_AGENT:+, KaSaAgent}): $KR"
 # 5
 L=$(ls "$OUT"/corpus/examples__abc.ka/*.req | head -1)
 python3 "$A/malformed.py" "$OEXE" "$R/KaSimAgent" "$L" "$OUT/malformed" > "$OUT/malformed.txt" 2>&1

@@ -88,6 +88,15 @@ pub fn read_string(lb: &mut Lb) -> R<String> {
     lb.read_string().map(|b| ocaml_compat::ostr::of_bytes(&b))
 }
 
+/// `JsonUtil.read_option Yojson.Basic.read_string`
+pub fn read_string_option(lb: &mut Lb) -> R<Option<String>> {
+    if lb.read_null_if_possible() {
+        Ok(None)
+    } else {
+        read_string(lb).map(Some)
+    }
+}
+
 /// `Ast.read_parsing_compil` (`compil_of_json (Yojson.Basic.read_json)`)
 pub fn read_parsing_compil(lb: &mut Lb) -> R<kappa_grammar::ast::ParsingCompil> {
     let j = lb.read_json()?;
@@ -235,11 +244,30 @@ impl Agent {
                 let id = next(lb, read_string)?;
                 null(self.catalog.file_delete(&id))
             }
-            "ProjectParse" => match self.catalog.parse(&mut self.env) {
-                Parsed::Ok(c) => Ok(kappa_grammar::ast::compil_to_json_string(&c)),
-                Parsed::Errors(l) => Err(l.into_iter().map(|(text, range)| Msg { text, range }).collect()),
-                Parsed::Exn(e) => return Err(Stop::Exn(Exn::Raw(e))),
-            },
+            "FileUpdateWS" => {
+                let id = next(lb, read_string_option)?;
+                null(self.catalog.file_set_working_set(id.as_deref()))
+            }
+            "ProjectParse" => {
+                let force = next(lb, |lb| lb.read_bool())?;
+                match self.catalog.parse(&mut self.env, force) {
+                    Parsed::Ok(c, patch) => {
+                        // JsonUtil.write_compact_pair Ast.write_parsing_compil
+                        // (JsonUtil.write_option Yojson.Basic.write_string)
+                        let mut o = String::from("[");
+                        o.push_str(&kappa_grammar::ast::compil_to_json_string(&c));
+                        o.push(',');
+                        match patch {
+                            None => o.push_str("null"),
+                            Some(x) => Json::String(x).write(&mut o),
+                        }
+                        o.push(']');
+                        Ok(o)
+                    }
+                    Parsed::Errors(l) => Err(l.into_iter().map(|(text, range)| Msg { text, range }).collect()),
+                    Parsed::Exn(e) => return Err(Stop::Exn(Exn::Raw(e))),
+                }
+            }
             "ProjectOverwrite" => {
                 let id = next(lb, read_string)?;
                 let content = next(lb, read_parsing_compil)?;
@@ -247,6 +275,11 @@ impl Agent {
                     kappa_grammar::ast::print_parsing_compil_kappa(f, &content);
                 });
                 self.catalog.overwrite(&id, ocaml_compat::ostr::of_bytes(&text), Rc::new(content));
+                Ok("null".to_string())
+            }
+            "ProjectOverwriteAst" => {
+                let content = next(lb, read_parsing_compil)?;
+                self.catalog.update_ast(Rc::new(content));
                 Ok("null".to_string())
             }
             x => Err(vec![Msg::new(format!("Invalid directive: {x}"))]),

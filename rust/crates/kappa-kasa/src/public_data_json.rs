@@ -876,12 +876,22 @@ pub fn ast_origin_to_json(a: &crate::frontend::cckappa_sig::AstOrigin<i64, i64>)
 
 /// `json_to_ast_origin JsonUtil.to_int JsonUtil.to_int` (17d2, uncommitted)
 pub fn json_to_ast_origin(j: &Json) -> JResult<crate::frontend::cckappa_sig::AstOrigin<i64, i64>> {
+    json_to_ast_origin_gen(j, false)
+}
+
+/// `json_to_ast_origin`; `strict`: the rule ids read with `JsonUtil.to_int`
+/// only, as the clients of KaSa (`Kasa_client`, the switchman) read them,
+/// so that a rule id written by `Ckappa_sig.rule_id_to_json` (the
+/// conditionally dead agents of KaSa) raises (UB-167)
+pub fn json_to_ast_origin_gen(j: &Json, strict: bool) -> JResult<crate::frontend::cckappa_sig::AstOrigin<i64, i64>> {
     use crate::frontend::cckappa_sig::AstOrigin;
     match j {
         // a rule id is an integer, or `Ckappa_sig.rule_id_of_json` (the
         // conditionally dead agents)
         Json::Assoc(l) if l.len() == 1 && l[0].0 == "from_rule" => match &l[0].1 {
-            Json::Assoc(m) if m.len() == 1 && m[0].0 == "rule_id" => Ok(AstOrigin::FromRule(jr::to_int(&m[0].1)?)),
+            Json::Assoc(m) if !strict && m.len() == 1 && m[0].0 == "rule_id" => {
+                Ok(AstOrigin::FromRule(jr::to_int(&m[0].1)?))
+            }
             r => Ok(AstOrigin::FromRule(jr::to_int(r)?)),
         },
         Json::Assoc(l) if l.len() == 1 && l[0].0 == "from_init" => Ok(AstOrigin::FromInit(jr::to_int(&l[0].1)?)),
@@ -917,6 +927,11 @@ pub fn agent_kind_to_json_gen(a: &AgentKind, wrap_rule_id: bool) -> Json {
 }
 
 pub fn json_to_agent_kind(j: &Json) -> JResult<AgentKind> {
+    json_to_agent_kind_gen(j, false)
+}
+
+/// `json_to_agent_kind` (`strict`: see [`json_to_ast_origin_gen`])
+pub fn json_to_agent_kind_gen(j: &Json, strict: bool) -> JResult<AgentKind> {
     match j {
         Json::Assoc(l) if l.len() == 3 => catch_nf(
             (|| {
@@ -924,7 +939,7 @@ pub fn json_to_agent_kind(j: &Json) -> JResult<AgentKind> {
                     jr::to_list_msg(jr::assoc_nf(l, POSITION_LIST)?, &cant_import("locality list"), |x| {
                         to_pair(x, "first", "second", &cant_import("pair"), loc_of_json, |y| match y {
                             Json::Null => Ok(None),
-                            y => json_to_ast_origin(y).map(Some),
+                            y => json_to_ast_origin_gen(y, strict).map(Some),
                         })
                     })?;
                 let agent_ast = jr::to_string(jr::assoc_nf(l, AST)?)?;
@@ -943,26 +958,48 @@ pub fn json_of_dead_agents(l: &DeadAgents) -> Json {
 }
 
 pub fn json_to_dead_agents(j: &Json) -> JResult<DeadAgents> {
+    json_to_dead_agents_gen(j, false)
+}
+
+/// `json_to_dead_agents (fun a -> JsonUtil.to_int a) ...` of the clients of KaSa
+pub fn json_to_dead_agents_strict(j: &Json) -> JResult<DeadAgents> {
+    json_to_dead_agents_gen(j, true)
+}
+
+fn json_to_dead_agents_gen(j: &Json, strict: bool) -> JResult<DeadAgents> {
     match j {
         Json::Assoc(l) if l.len() == 1 && l[0].0 == DEAD_AGENTS => {
-            catch_nf(jr::to_list(&l[0].1, json_to_agent_kind), &cant_import(DEAD_AGENTS), j)
+            catch_nf(jr::to_list(&l[0].1, |x| json_to_agent_kind_gen(x, strict)), &cant_import(DEAD_AGENTS), j)
         }
         x => Err(type_error(&cant_import(DEAD_AGENTS), x)),
     }
 }
 
 pub fn conditionally_dead_agents_to_json(l: &AgentDeadnessConditions) -> Json {
+    conditionally_dead_agents_to_json_gen(l, true)
+}
+
+/// `conditionally_dead_agents_to_json`: the rule ids wrapped as KaSa writes
+/// them (`wrap_rule_id`) or as integers (the switchman's `JsonUtil.of_int`)
+pub fn conditionally_dead_agents_to_json_gen(l: &AgentDeadnessConditions, wrap_rule_id: bool) -> Json {
     Json::assoc(vec![(
         CONDITIONALLY_DEAD_AGENTS,
-        of_list(l, |(a, f)| of_pair("first", "second", agent_kind_to_json_gen(a, true), string_formula_to_json(f))),
+        of_list(l, |(a, f)| of_pair("first", "second", agent_kind_to_json_gen(a, wrap_rule_id), string_formula_to_json(f))),
     )])
 }
 
 pub fn conditionally_dead_agents_of_json(j: &Json) -> JResult<AgentDeadnessConditions> {
+    conditionally_dead_agents_of_json_gen(j, false)
+}
+
+/// `Public_data.conditionally_dead_agents_of_json (fun a -> JsonUtil.to_int
+/// a) (fun a -> JsonUtil.to_int a)` of the clients of KaSa when `strict`
+/// (UB-167: the rule ids that KaSa writes as `{"rule_id": n}` raise)
+pub fn conditionally_dead_agents_of_json_gen(j: &Json, strict: bool) -> JResult<AgentDeadnessConditions> {
     match j {
         Json::Assoc(l) if l.len() == 1 && l[0].0 == CONDITIONALLY_DEAD_AGENTS => catch_nf(
             jr::to_list(&l[0].1, |x| {
-                to_pair(x, "first", "second", &cant_import("pair"), json_to_agent_kind, |f| {
+                to_pair(x, "first", "second", &cant_import("pair"), |a| json_to_agent_kind_gen(a, strict), |f| {
                     string_formula_of_json(f, "wrong condition for dead agents")
                 })
             }),
@@ -1209,4 +1246,52 @@ pub fn interface_light_of_json(j: &Json) -> JResult<Vec<LightSite>> {
 /// `Not_found` as a reader error (for callers that mimic `List.assoc`)
 pub fn not_found<T>() -> JResult<T> {
     Err(NOT_FOUND.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// working sets (17f, the switchman's `Ws_elements_kasa` handle)
+
+/// `Public_data.element_in_working_set`: `(rule_ws_id, rule_ws_position,
+/// rule_ws_enabled)`
+pub type WsElementT = (i64, Loc, Option<bool>);
+
+/// `Public_data.json_to_ws_element`
+pub fn json_to_ws_element(x: &Json) -> JResult<WsElementT> {
+    match x {
+        Json::Assoc(l) if l.len() == 3 => catch_nf(
+            (|| {
+                let id = jr::to_int(jr::assoc_nf(l, "id")?)?;
+                let pos = loc_of_json(jr::assoc_nf(l, "location")?)?;
+                let en = jr::to_option(jr::assoc_nf(l, "enabled")?, jr::to_bool)?;
+                Ok((id, pos, en))
+            })(),
+            &cant_import(" working set element"),
+            x,
+        ),
+        x => Err(type_error("working set element", x)),
+    }
+}
+
+/// `Public_data.ws_element_to_json`
+pub fn ws_element_to_json(e: &WsElementT) -> Json {
+    Json::assoc(vec![
+        ("id", Json::Int(e.0)),
+        ("location", loc_to_json(&e.1)),
+        ("enabled", of_option(&e.2, |b| kappa_ds::json::of_bool(*b))),
+    ])
+}
+
+/// `Public_data.working_set_elements_of_json`
+pub fn working_set_elements_of_json(x: &Json) -> JResult<Vec<WsElementT>> {
+    match x {
+        Json::Assoc(l) if l.len() == 1 && l[0].0 == "working set elements" => {
+            catch_nf(jr::to_list(&l[0].1, json_to_ws_element), &cant_import("working set elements"), x)
+        }
+        x => Err(type_error(&cant_import("working set elements"), x)),
+    }
+}
+
+/// `Public_data.working_set_elements_to_json`
+pub fn working_set_elements_to_json(l: &[WsElementT]) -> Json {
+    Json::assoc(vec![("working set elements", of_list(l, ws_element_to_json))])
 }

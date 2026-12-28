@@ -51,6 +51,11 @@ pub struct Views {
     /// why the last KaSa view failed
     pub kasa_error: Option<String>,
 
+    /// incremental analysis (17f): the rules of the working set, and the
+    /// current chapter of the last `UpdateProject` (`None`: no working set)
+    pub working_set: Vec<kappa_gui_api::WorkingSetRule>,
+    pub chapter: Option<String>,
+
     pub snapshots: Vec<String>,
     pub snapshot_selected: Option<String>,
     pub snapshot: Option<SnapshotView>,

@@ -105,7 +105,9 @@ pub struct Agent {
     stderr: Arc<Mutex<Vec<u8>>>,
     next: i64,
     /// the files of the switchman's project (KaMoHa's catalog)
-    files: Vec<String>,
+    files: Vec<ProjectFile>,
+    /// a current chapter was set (`FileUpdateWS`, 17f)
+    chapter_set: bool,
     /// the parsed project (for the views; `None`: it does not parse)
     ast: Option<kappa_grammar::ast::ParsingCompil>,
     /// the KaSa session of the views (made at the first view)
@@ -269,6 +271,7 @@ impl Agent {
             stderr,
             next: 0,
             files: Vec::new(),
+            chapter_set: false,
             ast: None,
             kasa: None,
             store_trace: None,
@@ -335,40 +338,89 @@ impl Agent {
         let failed = |diagnostics| ProjectStatus { ok: false, diagnostics, observables: Vec::new() };
         for f in std::mem::take(&mut self.files) {
             // a file the catalog no longer has is no error here
-            let _ = self.call(&format!("[\"FileDelete\",{}]", jstr(&f)));
+            let _ = self.call(&format!("[\"FileDelete\",{}]", jstr(&f.name)));
+        }
+        if std::mem::take(&mut self.chapter_set) {
+            let _ = self.call("[\"FileUpdateWS\",null]");
         }
         let mut diagnostics = Vec::new();
         for (i, f) in files.iter().enumerate() {
             match self.call(&format!("[\"FileCreate\",{i},{},{}]", jstr(&f.name), jstr(&f.content))) {
-                Ok(_) => self.files.push(f.name.clone()),
+                Ok(_) => self.files.push(f.clone()),
                 Err(e) => diagnostics.extend(e.messages),
             }
         }
         if !diagnostics.is_empty() {
             return Ok(failed(diagnostics));
         }
+        self.parse_and_warn(files, false)
+    }
+
+    /// `UpdateProject` (17f): the old UI's `State_file` through the
+    /// switchman (`FileDelete`, `FileMove`, `FileCreate`, `FileUpdate`,
+    /// `FileUpdateWS`), then `ProjectParse` with `force` (the switchman
+    /// patches KaSa's analysis when only the current chapter changed)
+    fn update(&mut self, files: Vec<ProjectFile>, chapter: Option<String>, force: bool) -> Result<ProjectStatus, ApiError> {
+        self.ast = None;
+        self.kasa = None;
+        let failed = |diagnostics| ProjectStatus { ok: false, diagnostics, observables: Vec::new() };
+        let mut diagnostics = Vec::new();
+        for f in std::mem::take(&mut self.files) {
+            if !files.iter().any(|g| g.name == f.name) {
+                if let Err(e) = self.call(&format!("[\"FileDelete\",{}]", jstr(&f.name))) {
+                    diagnostics.extend(e.messages);
+                }
+            } else {
+                self.files.push(f);
+            }
+        }
+        for (i, f) in files.iter().enumerate() {
+            let r = match self.files.iter().position(|g| g.name == f.name) {
+                None => self.call(&format!("[\"FileCreate\",{i},{},{}]", jstr(&f.name), jstr(&f.content))).map(|_| ()),
+                Some(k) => {
+                    let mut r = self.call(&format!("[\"FileMove\",{i},{}]", jstr(&f.name))).map(|_| ());
+                    if r.is_ok() && self.files[k].content != f.content {
+                        r = self.call(&format!("[\"FileUpdate\",{},{}]", jstr(&f.name), jstr(&f.content))).map(|_| ());
+                    }
+                    self.files.remove(k);
+                    r
+                }
+            };
+            match r {
+                Ok(()) => self.files.push(f.clone()),
+                Err(e) => diagnostics.extend(e.messages),
+            }
+        }
+        let ws = match &chapter {
+            Some(c) => jstr(c),
+            None => "null".into(),
+        };
+        match self.call(&format!("[\"FileUpdateWS\",{ws}]")) {
+            Ok(_) => self.chapter_set = chapter.is_some(),
+            Err(e) => diagnostics.extend(e.messages),
+        }
+        if !diagnostics.is_empty() {
+            return Ok(failed(diagnostics));
+        }
+        self.parse_and_warn(files, force)
+    }
+
+    /// The `ProjectParse` of [`Agent::load`] and [`Agent::update`], then
+    /// the KaSa agent's dead rules and agents
+    fn parse_and_warn(&mut self, files: Vec<ProjectFile>, force: bool) -> Result<ProjectStatus, ApiError> {
+        let failed = |diagnostics| ProjectStatus { ok: false, diagnostics, observables: Vec::new() };
         let sharing = kappa_terms::pattern::SharingLevel::CompatiblePatterns.to_json().to_compact_string();
-        if let Err(e) = self.call(&format!("[\"ProjectParse\",{sharing},[]]")) {
+        if let Err(e) = self.call(&format!("[\"ProjectParse\",{sharing},[],{force}]")) {
             return Ok(failed(e.messages));
         }
-        let mut diagnostics = match (self.call("[\"DEAD_RULES\"]"), self.call("[\"DEAD_AGENTS\"]")) {
-            (Ok(r), Ok(a)) => {
-                let rules = ocaml_json(&r).and_then(|j| kappa_kasa::public_data_json::dead_rules_of_json(&j).map_err(|e| format!("{e:?}")));
-                let agents = ocaml_json(&a).and_then(|j| kappa_kasa::public_data_json::json_to_dead_agents(&j).map_err(|e| format!("{e:?}")));
-                match (rules, agents) {
-                    (Ok(r), Ok(a)) => crate::dead_warnings(&r, &a),
-                    (Err(e), _) | (_, Err(e)) => return Err(bad_answer("DEAD_RULES/DEAD_AGENTS", e)),
-                }
-            }
-            (Err(e), _) | (_, Err(e)) => e.messages.into_iter().map(|m| Diagnostic { severity: Severity::Warning, ..m }).collect(),
-        };
+        let mut diagnostics = self.dead_warnings()?;
         // the observables: the model parsed and compiled here as well
         let mut catalog = Catalog::create();
         for (i, f) in files.into_iter().enumerate() {
             let _ = catalog.file_create(i as i64, &f.name, f.content);
         }
         let mut observables = Vec::new();
-        if let Parsed::Ok(ast) = catalog.parse(&mut ParserEnv::new()) {
+        if let Parsed::Ok(ast, _) = catalog.parse(&mut ParserEnv::new(), false) {
             let ast = (*ast).clone();
             if let Ok(f) = kasim::agent::facade::Facade::parse(
                 kappa_terms::pattern::SharingLevel::CompatiblePatterns,
@@ -386,6 +438,22 @@ impl Agent {
             });
         }
         Ok(ProjectStatus { ok: true, diagnostics, observables })
+    }
+
+    /// The editor's warnings of the KaSa agent's `DEAD_RULES` and
+    /// `DEAD_AGENTS`
+    fn dead_warnings(&mut self) -> Result<Vec<Diagnostic>, ApiError> {
+        Ok(match (self.call("[\"DEAD_RULES\"]"), self.call("[\"DEAD_AGENTS\"]")) {
+            (Ok(r), Ok(a)) => {
+                let rules = ocaml_json(&r).and_then(|j| kappa_kasa::public_data_json::dead_rules_of_json(&j).map_err(|e| format!("{e:?}")));
+                let agents = ocaml_json(&a).and_then(|j| kappa_kasa::public_data_json::json_to_dead_agents(&j).map_err(|e| format!("{e:?}")));
+                match (rules, agents) {
+                    (Ok(r), Ok(a)) => crate::dead_warnings(&r, &a),
+                    (Err(e), _) | (_, Err(e)) => return Err(bad_answer("DEAD_RULES/DEAD_AGENTS", e)),
+                }
+            }
+            (Err(e), _) | (_, Err(e)) => e.messages.into_iter().map(|m| Diagnostic { severity: Severity::Warning, ..m }).collect(),
+        })
     }
 
     fn start(&mut self, p: &SimulationParameter) -> Result<i64, ApiError> {
@@ -526,11 +594,40 @@ impl Backend for Agent {
             Request::Polymers { accuracy_cm, accuracy_scc } => {
                 self.kasa()?.run(|s| views::polymers(accuracy_cm, accuracy_scc, s)).map(Response::Panels)
             }
-            Request::NonWeaklyReversible => {
-                let v = self.call("[\"NON_WEAKLY_REVERSIBLE_TRANSITIONS\"]")?;
+            Request::UpdateProject { files, chapter, force } => self.update(files, chapter, force).map(Response::Project),
+            Request::WorkingSet => {
+                let v = self.call("[\"WORKING_SET_ELEMENTS\"]")?;
                 let l = ocaml_json(&v)
-                    .and_then(|j| kappa_kasa::public_data_json::separating_transitions_of_json(&j).map_err(|e| format!("{e:?}")))
-                    .map_err(|e| bad_answer("NON_WEAKLY_REVERSIBLE_TRANSITIONS", e))?;
+                    .and_then(|j| kappa_kasa::public_data_json::working_set_elements_of_json(&j).map_err(|e| format!("{e:?}")))
+                    .map_err(|e| bad_answer("WORKING_SET_ELEMENTS", e))?;
+                Ok(Response::WorkingSet(
+                    l.iter()
+                        .map(|(id, loc, enabled)| kappa_gui_api::WorkingSetRule {
+                            id: *id,
+                            range: crate::range_of_loc(loc),
+                            enabled: *enabled,
+                        })
+                        .collect(),
+                ))
+            }
+            Request::SetRuleEnabled { id, enabled } => {
+                self.call(&format!("[\"RULE_ENABLE_OR_DISABLE\",{id},{enabled}]"))?;
+                // the views' KaSa session (made here) starts again
+                self.kasa = None;
+                Ok(Response::Diagnostics(self.dead_warnings()?))
+            }
+            Request::RemoveRule { .. } => Err(not_available("Removing a rule from the analysis")),
+            Request::RestartAnalysis => {
+                let sharing = kappa_terms::pattern::SharingLevel::CompatiblePatterns.to_json().to_compact_string();
+                self.call(&format!("[\"ProjectParse\",{sharing},[],true]"))?;
+                self.kasa = None;
+                Ok(Response::Diagnostics(self.dead_warnings()?))
+            }
+            // computed here, on a new KaSa session of the parsed project:
+            // the KaSa agent's `NON_WEAKLY_REVERSIBLE_TRANSITIONS` answers an
+            // error once the dead rules were asked for (UB-169)
+            Request::NonWeaklyReversible => {
+                let l = self.kasa()?.separating_transitions()?;
                 Ok(Response::Diagnostics(crate::non_weakly_reversible_warnings(&l)))
             }
             Request::LaunchStories(options) => {

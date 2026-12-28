@@ -140,7 +140,9 @@ fn jexn(e: String) -> Exn {
 enum V {
     /// a value written as it came (or nothing, for `unit`)
     Raw(Vec<u8>),
-    Ast(Rc<ParsingCompil>),
+    /// `Kamoha_client`'s `Ast` handle: the AST and `Some file` when it is
+    /// the current chapter `file` only (17f)
+    Parsed(Rc<ParsingCompil>, Option<String>),
     Json(Json),
     /// `KaSimAgent`'s `response_content`: its name and argument
     Sim(Vec<u8>, Option<Vec<u8>>),
@@ -163,6 +165,9 @@ enum SaTarget {
     /// whose result fills the slot
     Init(usize),
     Locator(usize),
+    /// `project_parse` of a patched project (17f): `patch_static_analyser
+    /// filename out >>= ... project_overwrite_ast`, then the locators
+    Patch(usize),
 }
 
 type Fatal = String;
@@ -366,6 +371,10 @@ pub struct Switchman {
     /// `project_parse`s whose request failed after they were started
     /// (`[id,["ProjectParse",...] junk`): they go on in the background
     bg: Vec<(usize, kappa_terms::pattern::SharingLevel, Overwrites)>,
+    /// KaMoHa requests whose answer goes on in a continuation: the slot of
+    /// `project_overwrite_ast`'s answer, and the locators slot of its
+    /// `project_parse` (17f)
+    moha_cont: HashMap<usize, usize>,
 }
 
 /// The handles of `kappaswitchman_mpi.ml` (how an answer is written)
@@ -411,6 +420,7 @@ impl Switchman {
             kasa_locator: Vec::new(),
             current_id: None,
             bg: Vec::new(),
+            moha_cont: HashMap::new(),
         }
     }
 
@@ -453,6 +463,45 @@ impl Switchman {
         } else {
             self.fill(s, err_str("kamoha agent has died"))
         }
+    }
+
+    /// `project_overwrite_ast` posted as the continuation of a patch: its
+    /// answer then goes on to the locators of `locators`
+    fn moha_then(&mut self, request: &[u8], locators: usize) {
+        let s = self.new_slot();
+        self.moha_cont.insert(s, locators);
+        if self.is_running() {
+            let mut m = format!("[{},", self.moha_id).into_bytes();
+            m.extend_from_slice(request);
+            m.push(b']');
+            let d = self.delimiter;
+            self.kids[MOHA].post(&m, d);
+            self.moha_box.insert(self.moha_id, (MohaH::Nothing, s));
+            self.moha_id += 1;
+        } else {
+            self.slots[s] = Some(err_str("kamoha agent has died"));
+            self.moha_filled(s);
+        }
+    }
+
+    /// A KaMoHa answer came into slot `s`: the continuation waiting for it
+    /// (`process_kasa_locator` of a patched `project_parse`)
+    fn moha_filled(&mut self, s: usize) {
+        let Some(locators) = self.moha_cont.remove(&s) else { return };
+        match self.slots[s].take() {
+            Some(Err(e)) => {
+                self.kasa_locator = Vec::new();
+                self.slots[locators] = Some(Err(e));
+            }
+            _ => self.locator_request(locators),
+        }
+    }
+
+    /// `self#secret_get_pos_of_rules_and_vars`, its result into `s`
+    fn locator_request(&mut self, s: usize) {
+        let req = Json::List(vec![Json::str("INFLUENCE_MAP_NODES_LOCATION")]);
+        self.kasa_raw(|_| SaTarget::Locator(s), &jbytes(&req));
+        // (the slot made by kasa_raw stays unused)
     }
 
     /// `Kasa_client.raw_message` (`request`: the data)
@@ -606,7 +655,20 @@ impl Switchman {
             // read_result f = read_next_item (Result_util.read_t f ...)
             let v = next(&mut lb, |lb| {
                 read_result(lb, |lb| match h {
-                    MohaH::Ast => read_parsing_compil(lb).map(|c| V::Ast(Rc::new(c))),
+                    // JsonUtil.read_compact_pair Ast.read_parsing_compil
+                    // (JsonUtil.read_option Yojson.Basic.read_string)
+                    MohaH::Ast => {
+                        lb.read_lbr()?;
+                        lb.read_space()?;
+                        let c = read_parsing_compil(lb)?;
+                        lb.read_space()?;
+                        lb.read_comma()?;
+                        lb.read_space()?;
+                        let f = kamoha::mpi::read_string_option(lb)?;
+                        lb.read_space()?;
+                        lb.read_rbr()?;
+                        Ok(V::Parsed(Rc::new(c), f))
+                    }
                     MohaH::Nothing => {
                         lb.skip_json()?;
                         Ok(V::Raw(b"null".to_vec()))
@@ -615,6 +677,7 @@ impl Switchman {
                 })
             })?;
             self.slots[s] = Some(v);
+            self.moha_filled(s);
             self.run_bg();
             self.moha_box.remove(&id);
             lb.read_rbr()
@@ -632,8 +695,8 @@ impl Switchman {
                 continue;
             }
             let (s, sharing, ov) = self.bg.remove(k);
-            if let Some(Ok((V::Ast(c), _))) = self.slots[s].take() {
-                self.after_parse(&c, sharing, &ov);
+            if let Some(Ok((V::Parsed(c, f), _))) = self.slots[s].take() {
+                self.after_parse(&c, f, sharing, &ov);
             }
         }
     }
@@ -717,13 +780,29 @@ impl Switchman {
                         self.kasa_locator = Vec::new();
                         self.slots[s] = Some(Err(e));
                     }
-                    Ok(_) => {
-                        let req = Json::List(vec![Json::str("INFLUENCE_MAP_NODES_LOCATION")]);
-                        self.kasa_raw(|_| SaTarget::Locator(s), &jbytes(&req));
-                        // (the slot made by kasa_raw stays unused)
-                    }
+                    Ok(_) => self.locator_request(s),
                 }
             }
+            // Kasa_client.patch_static_analyser's `ok`: `Ast.compil_of_json`
+            // (an exception fails the chain), then project_overwrite_ast
+            SaTarget::Patch(s) => match out {
+                Err(e) => {
+                    self.kasa_locator = Vec::new();
+                    self.slots[s] = Some(Err(e));
+                }
+                Ok((V::Json(x), _)) => match kappa_grammar::ast::compil_of_json(&x) {
+                    Ok(ast) => {
+                        let mut r = b"[\"ProjectOverwriteAst\",".to_vec();
+                        r.extend(cbytes(&ast));
+                        r.push(b']');
+                        self.moha_then(&r, s);
+                    }
+                    Err(e) => {
+                        self.slots[s] = Some(Err((Errs::Raw(ocaml_compat::ostr::into_bytes(jexn(e).to_ocaml())), "FATAL")))
+                    }
+                },
+                Ok(_) => self.locator_request(s),
+            },
             SaTarget::Locator(s) => {
                 let r = match out {
                     Ok((V::Json(x), _)) => match pj::pos_of_rules_and_vars_of_json(&x) {
@@ -858,12 +937,12 @@ impl Switchman {
         sharing: kappa_terms::pattern::SharingLevel,
         overwrites: Vec<(String, kappa_ds::nbr::Nbr)>,
     ) -> Result<Res<V>, Fatal> {
-        let out = match self.wait(s)? {
-            Ok((V::Ast(c), _)) => c,
+        let (out, patch_file) = match self.wait(s)? {
+            Ok((V::Parsed(c, f), _)) => (c, f),
             Ok(_) => return Ok(ok(V::Raw(b"null".to_vec()))),
             Err(e) => return Ok(Err(e)),
         };
-        let (load, locators) = self.after_parse(&out, sharing, &overwrites);
+        let (load, locators) = self.after_parse(&out, patch_file, sharing, &overwrites);
         let load = sim_result(b"SimulationLoad", self.wait(load)?);
         match load {
             Err(e) => Ok(Err(e)),
@@ -878,10 +957,13 @@ impl Switchman {
     }
 
     /// `project_parse` once the AST came: the load and the KaSa locators
-    /// are started (their slots)
+    /// are started (their slots); with `patch_file`, the AST is the current
+    /// chapter only: the static analysis is patched (and KaMoHa's AST
+    /// replaced by the patched one) instead of started again
     fn after_parse(
         &mut self,
         out: &ParsingCompil,
+        patch_file: Option<String>,
         sharing: kappa_terms::pattern::SharingLevel,
         overwrites: &[(String, kappa_ds::nbr::Nbr)],
     ) -> (usize, usize) {
@@ -904,12 +986,26 @@ impl Switchman {
         }
         req.push_str("]}]");
         let load = self.sim(&ocaml_compat::ostr::into_bytes(req));
-        // init_static_analyser, then the locators
-        let mut init = b"[ \"INIT\", ".to_vec();
-        init.extend_from_slice(&ocaml_compat::ostr::into_bytes(ast));
-        init.push(b']');
         let locators = self.new_slot();
-        self.kasa_raw(|_| SaTarget::Init(locators), &init);
+        match patch_file {
+            Some(filename) => {
+                // Kasa_client.patch_static_analyser: `List [`String "PATCH";
+                // of_string filename; compil_to_json out]`
+                let mut r = b"[\"PATCH\",".to_vec();
+                r.extend(jbytes(&Json::String(filename)));
+                r.push(b',');
+                r.extend_from_slice(&ocaml_compat::ostr::into_bytes(ast));
+                r.push(b']');
+                self.kasa_raw(|_| SaTarget::Patch(locators), &r);
+            }
+            None => {
+                // init_static_analyser, then the locators
+                let mut init = b"[ \"INIT\", ".to_vec();
+                init.extend_from_slice(&ocaml_compat::ostr::into_bytes(ast));
+                init.push(b']');
+                self.kasa_raw(|_| SaTarget::Init(locators), &init);
+            }
+        }
         (load, locators)
     }
 
@@ -975,6 +1071,20 @@ impl Switchman {
                 r.push(b']');
                 Slot(H::Nothing, self.moha(MohaH::Nothing, &r))
             }
+            "FileUpdateWS" => {
+                let id = next(lb, kamoha::mpi::read_string_option)?;
+                let mut r = b"[\"FileUpdateWS\",".to_vec();
+                r.extend(id.map_or(b"null".to_vec(), |id| jbytes(&Json::String(id))));
+                r.push(b']');
+                Slot(H::Nothing, self.moha(MohaH::Nothing, &r))
+            }
+            "ProjectOverwriteAst" => {
+                let content = next(lb, read_parsing_compil)?;
+                let mut r = b"[\"ProjectOverwriteAst\",".to_vec();
+                r.extend(cbytes(&content));
+                r.push(b']');
+                Slot(H::Nothing, self.moha(MohaH::Nothing, &r))
+            }
             // KaSa
             "INIT" => {
                 let compil = next(lb, read_parsing_compil)?;
@@ -982,6 +1092,20 @@ impl Switchman {
                 r.extend(cbytes(&compil));
                 r.push(b']');
                 Pending::KasaInit(self.kasa_raw(SaTarget::Slot, &r))
+            }
+            "PATCH" => {
+                let file_name = next(lb, read_string)?;
+                let compil = next(lb, read_parsing_compil)?;
+                let mut r = b"[\"PATCH\",".to_vec();
+                r.extend(jbytes(&Json::String(file_name)));
+                r.push(b',');
+                r.extend(cbytes(&compil));
+                r.push(b']');
+                Kasa(
+                    Box::new(|x| Ok(V::Raw(cbytes(&kappa_grammar::ast::compil_of_json(x)?)))),
+                    H::Raw,
+                    self.kasa_raw(SaTarget::Slot, &r),
+                )
             }
             "CONTACT_MAP" => {
                 let acc = accuracy(lb)?;
@@ -1064,15 +1188,18 @@ impl Switchman {
                 self.kasa(&Json::List(vec![Json::str("CONDITIONALLY_DEAD_RULES")])),
             ),
             "DEAD_AGENTS" => Kasa(
-                Box::new(|x| Ok(V::Raw(jbytes(&pj::json_of_dead_agents(&pj::json_to_dead_agents(x)?))))),
+                Box::new(|x| Ok(V::Raw(jbytes(&pj::json_of_dead_agents(&pj::json_to_dead_agents_strict(x)?))))),
                 H::Raw,
                 self.kasa(&Json::List(vec![Json::str("DEAD_AGENTS")])),
             ),
             "CONDITIONALLY_DEAD_AGENTS" => Kasa(
                 Box::new(|x| {
-                    Ok(V::Raw(jbytes(&pj::conditionally_dead_agents_to_json(&pj::conditionally_dead_agents_of_json(
-                        x,
-                    )?))))
+                    // UB-167: the rule ids read as integers (KaSa writes them
+                    // as `{"rule_id": n}` here: the switchman dies)
+                    Ok(V::Raw(jbytes(&pj::conditionally_dead_agents_to_json_gen(
+                        &pj::conditionally_dead_agents_of_json_gen(x, true)?,
+                        false,
+                    ))))
                 }),
                 H::Raw,
                 self.kasa(&Json::List(vec![Json::str("CONDITIONALLY_DEAD_AGENTS")])),
@@ -1119,6 +1246,21 @@ impl Switchman {
                     self.kasa(&Json::List(l)),
                 )
             }
+            "WORKING_SET_ELEMENTS" => Kasa(
+                Box::new(|x| Ok(V::Raw(jbytes(&pj::working_set_elements_to_json(&pj::working_set_elements_of_json(x)?))))),
+                H::Raw,
+                self.kasa(&Json::List(vec![Json::str("WORKING_SET_ELEMENTS")])),
+            ),
+            "RULE_ENABLE_OR_DISABLE" => {
+                let rule_id = next(lb, read_int)?;
+                let enable = next(lb, |lb| lb.read_bool())?;
+                let req = Json::List(vec![
+                    Json::str("RULE_ENABLE_OR_DISABLE"),
+                    Json::Int(rule_id),
+                    kappa_ds::json::of_bool(enable),
+                ]);
+                Kasa(Box::new(|_| Ok(V::Raw(b"null".to_vec()))), H::Nothing, self.kasa(&req))
+            }
             // KaSim
             "ProjectParse" => {
                 let sharing = next(lb, |lb| {
@@ -1141,8 +1283,10 @@ impl Switchman {
                         Ok((x, y))
                     })
                 })?;
+                let force = next(lb, |lb| lb.read_bool())?;
                 // secret_project_parse is posted at once
-                let s = self.moha(MohaH::Ast, b"[\"ProjectParse\"]");
+                let req = if force { &b"[\"ProjectParse\",true]"[..] } else { &b"[\"ProjectParse\",false]"[..] };
+                let s = self.moha(MohaH::Ast, req);
                 Pending::ProjectParse(s, sharing, overwrites)
             }
             "SimulationContinue" => {
@@ -1430,7 +1574,7 @@ fn answer(id: i64, h: H, r: Res<V>) -> Result<Vec<u8>, Fatal> {
                 (H::Nothing, _) => b"null".to_vec(),
                 (_, V::Raw(b)) => b,
                 (_, V::Json(j)) => jbytes(&j),
-                (_, V::Ast(c)) => cbytes(&c),
+                (_, V::Parsed(c, _)) => cbytes(&c),
                 (_, V::Sim(_, a)) => a.unwrap_or_else(|| b"null".to_vec()),
             },
             st,

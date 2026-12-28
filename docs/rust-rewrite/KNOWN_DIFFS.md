@@ -1276,6 +1276,30 @@ oracle, `oracle_engine` skips the last parser step of a corpus file that
 the unpatched oracle rejects, and `lockstep_tier_a` skips the counter tests
 that the unpatched KaSim rejects. Justification: UPSTREAM_BUGS.md, UB-157.
 
+### Patched fixes of Phase 17f (UB-165, UB-166)
+
+**Status: Fixed in Rust (17f, uncommitted); UB-166 in part (the local
+influence map after a patch with fewer variables still dies, in the patched
+OCaml as in Rust: UPSTREAM_BUGS.md).** Both are in the model patches
+of upstream 9eab3046a (KaSaIncremental `update file`, KaSaAgent `PATCH`).
+`UB-165.patch` (export.ml `permanently_remove`, 3 lines for 3,
+line-neutral): the removal of the patched rules' variables uses and updates
+the analysis's bdu handler, and the state gets that handler back.
+`UB-166.patch` (export.ml 1 line for 1; remanent_state.ml/.mli the new
+`reset_patch_memoized_values` appended at the end, so no `__POS__` moves):
+`patch` drops the quark map, the positions of rules and variables and the
+internal, public and bidirectional influence maps of the former model.
+`UB-165.json`, `UB-166.json`: `"oracle_patch"`, `"patched_kasa": true`,
+strict against `$KNOWN_DIFFS_PATCHED_BIN` (runs/17/f/patched-17f/bin,
+PBS 377502) for KaSa, KaSaAgent, KaSaIncremental,
+`oracle_kasa_reachability`. Reach (patched-17f against the 17e2 patched
+oracle): `kasa_incremental_compare.py --sources patch` 46 of 1506 cases
+(the 3 `Stack overflow` cases finish, 10 cases that timed out finish, the
+others print the patched analysis), `kasa_agent_diff.py` 6 of 790 streams
+of seed 0 and 13 of 1567 of seed 3 (influence maps after a `PATCH`). Rust =
+patched OCaml everywhere (PBS 377506, 377507, 377516, 377517).
+Justification: UPSTREAM_BUGS.md, UB-165 and UB-166.
+
 ## Option alias substitution (UB-141)
 
 Some fixes make an option behave exactly like another option does in the

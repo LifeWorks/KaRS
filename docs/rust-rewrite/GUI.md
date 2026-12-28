@@ -135,6 +135,12 @@ Errors are `ApiError { messages: [Diagnostic] }`; a `Diagnostic` has a
 severity, a text and an optional `Range` (`Loc.t`: file, lines from 1,
 characters from 0).
 
+17f adds the incremental analysis (§16): `UpdateProject { files,
+chapter, force }` → `Project`, `WorkingSet` → `WorkingSet([WorkingSetRule])`,
+`SetRuleEnabled { id, enabled }`, `RemoveRule { id }`, `RestartAnalysis`
+→ `Diagnostics` (KaMoHa `FileUpdateWS`/`FileUpdate` + `ProjectParse` with
+`force`, KaSa `PATCH`, `WORKING_SET_ELEMENTS`, `RULE_ENABLE_OR_DISABLE`).
+
 15f adds `NonWeaklyReversible` → `Diagnostics([Diagnostic])` (the KaSa
 agent's `NON_WEAKLY_REVERSIBLE_TRANSITIONS`, worded as the old editor)
 and `EngineSpec` (where a project's engine runs, §13).
@@ -838,3 +844,85 @@ The main workspace (`rust/`) is unchanged.
   `runs/11/p15f/p2/`), `install.sh --uninstall`. The macOS and Windows
   packages are made by the release workflow only (no such runners here):
   not run yet.
+
+## 16. Incremental analysis (17f, uncommitted)
+
+Upstream 9eab3046a added an incremental static analysis to the old UI:
+KaMoHa's working set (the current chapter: the file whose rules may be
+enabled and disabled), KaSa's model patches (an edit of the current
+chapter updates the analysis instead of starting it again), a checkbox
+in the editor's gutter for each rule of the working set, a "restart KaSa"
+button and the preference "Enable incremental analysis" (on by default
+there). The egui app has the same features:
+
+- **Preference.** Preferences > Static analyses > "Enable incremental
+  analysis" (`Preferences.incremental`, saved with the workspace; **off
+  by default**, so a project behaves as before unless asked). With it on,
+  the file shown in the editor is the current chapter (another file
+  shown: the project is updated at the next frame, as upstream's
+  `State_file.update_ws_if_incremental`), and each reload is an
+  `UpdateProject { files, chapter: Some(file shown), force: false }`
+  instead of a `LoadProject`.
+- **Working set.** Above the editor, "Working set (N rules)": the rules
+  of the current chapter, in the order of their lines, each with a
+  checkbox "line L: <its text>" (unchecked: disabled in KaSa's analysis,
+  `SetRuleEnabled`) and a "remove" button (out of the analysis for good,
+  KaSaIncremental's permanent removal, `RemoveRule`; a removed rule is
+  shown "(removed)"); "Restart analysis" (`RestartAnalysis`: a new KaSa
+  analysis of the parsed project, every rule enabled again, upstream's
+  "restart KaSa"). Each answers the editor's KaSa warnings of the new
+  analysis (dead rules and agents), shown at once; the static-analysis
+  views (contact map, influences, constraints, polymers) are asked for
+  again.
+- **Model update by patch.** `Engine::update` (kappa-gui-core) keeps the
+  KaMoHa catalog between updates (files deleted, moved, created, updated,
+  then `file_set_working_set`) and parses with `force`: when only the
+  current chapter changed, the catalog parses that file alone and the
+  KaSa session patches its analysis with it (`views::Kasa::patch`, the
+  KaSa agent's `PATCH`: `kasa::incremental::patch` with the session's
+  summary), KaMoHa keeps KaSa's patched whole project
+  (`Catalog::update_ast`, `ProjectOverwriteAst`); any other parse starts
+  a new KaSa session (`INIT`). The simulation of the next `Start` is the
+  patched whole project (the switchman loads the KaSim agent with the
+  chapter alone: UB-168, reproduced by the Rust switchman, not by the
+  in-process engine).
+- **Non relational properties.** Upstream's views domain also lists its
+  non relational properties among the refinement lemmas (the patch adds
+  their signatures for new agents and sites, 050cc2ea3): the constraints
+  tab shows them as the panel "Views domain - non relational
+  properties".
+- **Backends.** In process and `kappa-gui-server` (the same `Engine`);
+  `KappaSwitchman` (`Agent`): `UpdateProject` = `FileDelete` /
+  `FileMove` / `FileCreate` / `FileUpdate` of what changed,
+  `FileUpdateWS`, `ProjectParse` with `force`, then `DEAD_RULES` and
+  `DEAD_AGENTS`; `WorkingSet` = `WORKING_SET_ELEMENTS`; `SetRuleEnabled`
+  = `RULE_ENABLE_OR_DISABLE` then the dead rules and agents;
+  `RestartAnalysis` = `ProjectParse` with `force`; `RemoveRule` is not
+  available (the agents have no permanent removal: an error says so).
+  The switchman's static-analysis views are still computed in the app's
+  process (§13) on the parsed project, so they do not show a rule
+  disabled through the switchman. `LoadProject` on the switchman now
+  sends `ProjectParse` with `force` false (upstream's 4th argument) and
+  clears a current chapter set by an earlier `UpdateProject`.
+- **Non weakly reversible transitions.** Upstream 9eab3046a answers an
+  error once the analysis has run (UB-169); the engine (in process and
+  for the `KappaSwitchman` engine) computes the warnings on a new KaSa
+  session of the project (`views::Kasa::separating_transitions`), so the
+  preference "Show non weakly reversible transitions" keeps working
+  (core/tests/remote.rs, app/tests/engines.rs unchanged).
+- **Tests.** `core/tests/incremental.rs`: upstream's use case
+  (examples/incremental_analysis/use_case: wrong_model.ka, then
+  correct_model.ka) through `UpdateProject`: no chapter, no working set;
+  the chapter's 9 rules, enabled; the corrected model patched in: 1 dead
+  rule, **the same diagnostics as a new analysis of it**; rule 1 disabled:
+  7 dead rules, enabled again: 1; disabled then "restart": 1, all
+  enabled; an update without change: 1; in process, `RemoveRule` and a
+  chapter that is not a file of the project (refused); the constraints
+  panels include the non relational properties; `agent_agrees`: the same
+  steps through a spawned `KappaSwitchman` give the same answers
+  (diagnostics and working sets, in order) as the in-process engine.
+  `app/tests/incremental.rs` (kittest): the preference on, the use case
+  typed in the editor: "Working set (9 rules)" and the rules'
+  checkboxes; the corrected model: 1 dead rule; a checkbox clicked off
+  and on (7, then 1 dead rules), "Restart analysis", "remove" (the rule
+  "(removed)"), the preference off: no working set.

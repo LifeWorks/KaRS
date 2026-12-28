@@ -1,0 +1,19 @@
+{
+  "ub": "UB-165",
+  "status": "fixed",
+  "commit": "",
+  "summary": "Upstream 9eab3046a (model patches): export.ml permanently_remove builds the list of the guard variables to remove in the mvbdu handler of the remanent state, removes them from the mvbdus of the analysis with the handler of the analysis' dynamic information (a different handler: the hash-consing and memoisation tables of the two diverge, so ids of lists and mvbdus made in one name other values in the other), and stores the analysis without its handler in the state; update_reachability_result then resumes the analysis with the state's handler. The memoised results of other mvbdus found under the same ids break the progress of project_keep_only (clean_head), which repeats itself until Stack_overflow. Fixed: permanently_remove takes the handler of the analysis, gives it the list, and stores the analysis with the local set_reachability_result (the state gets the analysis' handler). UB-165.patch (export.ml, line-neutral); Rust kasa incremental.rs permanently_remove (17f, uncommitted). Part of the patched KaSa (patched_kasa), strict.",
+  "oracle_patch": "UB-165.patch",
+  "patched_kasa": true,
+  "patched_oracle": {
+    "tools": [
+      "KaSa",
+      "KaSaAgent",
+      "KaSaIncremental",
+      "oracle_kasa_reachability"
+    ],
+    "mode": "strict",
+    "env": "KNOWN_DIFFS_PATCHED_BIN"
+  },
+  "rules": []
+}

@@ -388,8 +388,8 @@ fn kasa_agent(model: &str, requests: &[String]) -> R<Vec<kappa_ds::json::Json>> 
     use kappa_ds::json::Json;
     let mut c = Catalog::create();
     c.file_create(0, "model.ka", model.to_string())?;
-    let ast = match c.parse(&mut ParserEnv::new()) {
-        Parsed::Ok(ast) => (*ast).clone(),
+    let ast = match c.parse(&mut ParserEnv::new(), false) {
+        Parsed::Ok(ast, _) => (*ast).clone(),
         Parsed::Errors(l) => return Err(format!("{l:?}")),
         Parsed::Exn(e) => return Err(e),
     };

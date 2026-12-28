@@ -145,10 +145,10 @@ step compares OCaml with Rust.
 | informational: `integration_compare.sh $O $O OUT ...` without the patched oracle | The upstream `.ref` files against the **unpatched** OCaml (both sides OCaml): which `.ref` files the unpatched suite itself does not match (section "Upstream `.ref` files") |
 | `kasa_agent_compare.sh $O $B OUT 4 9610000:200` | KaSaAgent on the AST of every corpus model and on random request streams (with `PATCH` requests (17e2, 7110648d3)) |
 | `lockstep_suite.sh "$B/" OUT 100`, then `lockstep_compare.sh REF OUT` | Event-by-event traces of the Tier-A integration tests against the **patched** reference ([LOCKSTEP.md](LOCKSTEP.md)) |
-| `kamoha_compare.py --random 2000 --mutants 1500 --seed 1111` | KaMoHa sessions: scripted (incl. negative positions, UB-144, and huge positions, KNOWN(UB-151)), random and malformed |
+| `kamoha_compare.py --random 2000 --mutants 1500 --seed 1111` | KaMoHa sessions: scripted (incl. negative positions, UB-144, and huge positions, KNOWN(UB-151)), random and malformed; working sets (`FileUpdateWS`, `ProjectParse` with `force`, `ProjectOverwriteAst`: scripted `ws_*` sessions, and in the corpus and random sessions) (17f, uncommitted) |
 | `agents_cli_compare.py $OP $B OUT` | KaMoHa and KappaSwitchman command lines, including missing agent binaries (UB-152) |
-| `RUST_SWITCHMAN=1 RUST_KAMOHA=1 RUST_KASA_AGENT=1 agent_compare.sh $O $B OUT` | KaSimAgent directly (453), kappy scenarios through the all-Rust switchman stack (39), `tests/kappy`, malformed requests (540), AST mutants (2000 × 2) |
-| `switchman_compare.py --left $OP --right $B --recorded ".../ag-rust/swrec/*.req" --random 700 --mutants 500` | The OCaml agent stack against the Rust stack |
+| `RUST_SWITCHMAN=1 RUST_KAMOHA=1 RUST_KASA_AGENT=1 agent_compare.sh $O $B OUT` | KaSimAgent directly (453), kappy scenarios through the all-Rust switchman stack (39), `tests/kappy` (with pytest when `PYTHON` has it, else nose; neither: a `FAILED` line, so the gate no longer skips it silently; the gate takes `KAPPY_PYTHON`) (17f, uncommitted), malformed requests (540), AST mutants (2000 × 2) |
+| `switchman_compare.py --left $OP --right $B --recorded ".../ag-rust/swrec/*.req" --random 700 --mutants 500` | The OCaml agent stack against the Rust stack; `ProjectParse` with `force`, current chapters (`FileUpdateWS`), edits of the chapter (KaSa `PATCH` through the switchman), `WORKING_SET_ELEMENTS`, `RULE_ENABLE_OR_DISABLE` (17f, uncommitted) |
 | `git status --porcelain` stray check | No gate wrote into the source tree: no untracked file, nothing under `output/`, no `profiling.html` |
 
 In this table, `$O` is `_build/install/default/bin`, `$B` is

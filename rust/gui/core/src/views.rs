@@ -58,11 +58,77 @@ pub struct Kasa {
     /// `None` before the first analysis, and after an analysis that raised
     /// (the next one starts a fresh session)
     state: Option<State>,
+    /// what KaSa's patches know of the analysed files (the KaSa agent's
+    /// `gSummary`, 17f)
+    summary: kappa_kasa::frontend::diff::Summary,
 }
 
 impl Kasa {
     pub fn new(compil: kappa_grammar::ast::ParsingCompil) -> Kasa {
-        Kasa { compil, state: None }
+        Kasa { compil, state: None, summary: Default::default() }
+    }
+
+    /// The KaSa agent's `PATCH` (17f): `compil`, the new parse of the
+    /// current chapter `file`, patched into the analysis (a session that
+    /// was not started yet starts on the project first, as the agent's
+    /// `run`); the whole patched project's AST, which KaMoHa then keeps
+    /// (`ProjectOverwriteAst`). An exception keeps the session as it was.
+    pub fn patch(
+        &mut self,
+        file: &str,
+        compil: kappa_grammar::ast::ParsingCompil,
+    ) -> Result<std::rc::Rc<kappa_grammar::ast::ParsingCompil>, ApiError> {
+        let state0 = self.state.take();
+        let summary0 = self.summary.clone();
+        let base = self.compil.clone();
+        let summary = std::mem::take(&mut self.summary);
+        let state1 = state0.clone();
+        let r = kappa_params::exception::catch(move || {
+            let state = match state1 {
+                Some(s) => s,
+                None => kasa::export_to::init_server(base)?,
+            };
+            let (summary, state) = kasa::incremental::patch(None, false, file, summary, state, move || {
+                kasa::export_to::init_server_patch(compil)
+            })?;
+            let (state, ast) = kasa::export::get_compilation(state)?;
+            Ok((summary, state, ast))
+        });
+        match r {
+            Ok(Ok((summary, state, ast))) => {
+                self.state = Some(state);
+                self.summary = summary;
+                self.compil = (*ast).clone();
+                Ok(ast)
+            }
+            Ok(Err(f)) => {
+                (self.state, self.summary) = (state0, summary0);
+                Err(ApiError::msg(format!("KaSa: static analysis failed: {}", fatal_text(f))))
+            }
+            Err(e) => {
+                (self.state, self.summary) = (state0, summary0);
+                Err(ApiError::msg(format!("KaSa: static analysis failed: {}", e.to_printexc())))
+            }
+        }
+    }
+
+    /// The analysed project (17f)
+    pub fn compil(&self) -> &kappa_grammar::ast::ParsingCompil {
+        &self.compil
+    }
+
+    /// The non weakly reversible transitions on a new session of the
+    /// project (17f): upstream 9eab3046a no longer reruns the reachability
+    /// analysis for them, so a session whose analysis already ran (the
+    /// editor's dead rules) answers an error (UB-169)
+    pub fn separating_transitions(&self) -> Result<kappa_kasa::public_data::SeparatingTransitions, ApiError> {
+        Kasa::new(self.compil.clone()).run(kasa::export_api::get_separating_transitions)
+    }
+
+    /// A new analysis of the same project (the old editor's "restart KaSa")
+    pub fn restart(&mut self) {
+        self.state = None;
+        self.summary = Default::default();
     }
 
     /// Run `f` on the session (the agent's `run`): its answer, or KaSa's

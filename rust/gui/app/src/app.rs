@@ -97,6 +97,11 @@ enum Tag {
     /// the non weakly reversible transitions of a `LoadProject` of this
     /// generation
     Transitions(u64),
+    /// the working set of the project of this generation (17f)
+    WorkingSet(u64),
+    /// the KaSa warnings after a rule was enabled, disabled or removed, or
+    /// the analysis restarted (17f)
+    Analysis,
 }
 
 /// A file of the project (the project is its files, parsed in order)
@@ -837,6 +842,11 @@ impl KappaApp {
                         if p.ok && self.prefs.show_non_weakly_reversible {
                             self.send(Tag::Transitions(g), Request::NonWeaklyReversible);
                         }
+                        if p.ok && self.prefs.incremental {
+                            self.send(Tag::WorkingSet(g), Request::WorkingSet);
+                        } else {
+                            self.views.working_set.clear();
+                        }
                     }
                     Ok(r) => self.error(format!("unexpected answer {r:?}")),
                     Err(e) => {
@@ -928,6 +938,23 @@ impl KappaApp {
                     Err(e) => self.errors(e),
                 }
             }
+            (Tag::WorkingSet(g), Ok(Response::WorkingSet(l))) => {
+                if g == self.load_gen {
+                    self.views.working_set = l;
+                }
+            }
+            (Tag::Analysis, Ok(Response::Diagnostics(d))) => {
+                // a new analysis: its warnings, and the views and the
+                // working set asked for again
+                let prefs = &self.prefs;
+                self.diagnostics = d.into_iter().filter(|d| prefs.shows(d)).collect();
+                self.load_gen += 1;
+                let g = self.load_gen;
+                if self.prefs.show_non_weakly_reversible {
+                    self.send(Tag::Transitions(g), Request::NonWeaklyReversible);
+                }
+                self.send(Tag::WorkingSet(g), Request::WorkingSet);
+            }
             (Tag::Stories, Err(_)) => {}
             // the answers to the polling of a simulation that is gone
             (Tag::Plot | Tag::Log | Tag::Files | Tag::FileLines(_), Err(_)) => {}
@@ -939,6 +966,14 @@ impl KappaApp {
     /// The work of a frame that is not drawing: answers, the reload of
     /// an edited project, the polling of a running simulation
     pub fn tick(&mut self, ctx: &egui::Context) {
+        // another file shown: the new current chapter (17f)
+        if self.prefs.incremental
+            && self.edited_at.is_none()
+            && self.project_ok.is_some()
+            && self.views.chapter.as_deref() != self.files.get(self.current).map(|f| f.name.as_str())
+        {
+            self.edited_at = Instant::now().checked_sub(RELOAD_DELAY).or_else(|| Some(Instant::now()));
+        }
         let mut i = 0;
         while i < self.pending.len() {
             if let Some(a) = self.pending[i].1.poll() {
@@ -952,7 +987,17 @@ impl KappaApp {
             self.edited_at = None;
             self.load_gen += 1;
             let files = self.files.iter().map(|f| ProjectFile { name: f.name.clone(), content: f.text.clone() }).collect();
-            self.send(Tag::Load(self.load_gen), Request::LoadProject { files });
+            if self.prefs.incremental {
+                // the file shown is the current chapter (upstream's
+                // `State_file.update_ws_if_incremental`)
+                let chapter = self.files.get(self.current).map(|f| f.name.clone());
+                self.views.chapter = chapter.clone();
+                self.send(Tag::Load(self.load_gen), Request::UpdateProject { files, chapter, force: false });
+            } else {
+                self.views.chapter = None;
+                self.views.working_set.clear();
+                self.send(Tag::Load(self.load_gen), Request::LoadProject { files });
+            }
         }
         if let Some((url, rx)) = &self.fetching {
             match rx.try_recv() {
@@ -1213,6 +1258,9 @@ impl KappaApp {
         if add {
             self.new_file();
         }
+        if self.prefs.incremental {
+            self.working_set_ui(ui);
+        }
         let Some(label) = label else { return };
         let i = self.current.min(self.files.len().saturating_sub(1));
         let Some(f) = self.files.get_mut(i) else { return };
@@ -1222,6 +1270,52 @@ impl KappaApp {
         }
         if out.selection.is_some() {
             self.selection = out.selection;
+        }
+    }
+
+    /// The working set of the current chapter (17f; upstream's editor:
+    /// a checkbox in the gutter of each rule, and "restart KaSa"): enable
+    /// or disable a rule, remove it from the analysis, start the analysis
+    /// again
+    fn working_set_ui(&mut self, ui: &mut egui::Ui) {
+        let ready = self.project_ok == Some(true) && self.edited_at.is_none() && !self.waiting(|t| matches!(t, Tag::Load(_) | Tag::Analysis));
+        let name = self.files.get(self.current).map(|f| f.name.clone()).unwrap_or_default();
+        let text = self.files.get(self.current).map(|f| f.text.clone()).unwrap_or_default();
+        let mut rules: Vec<kappa_gui_api::WorkingSetRule> =
+            self.views.working_set.iter().filter(|r| r.range.as_ref().is_some_and(|r| r.file == name)).cloned().collect();
+        rules.sort_by_key(|r| r.range.as_ref().map(|r| (r.from_line, r.from_chr)));
+        let mut request = None;
+        egui::CollapsingHeader::new(format!("Working set ({} rules)", rules.len())).id_salt("working-set").default_open(true).show(
+            ui,
+            |ui| {
+                if ui.add_enabled(ready, egui::Button::new("Restart analysis")).on_hover_text("Start KaSa's analysis again, every rule enabled").clicked() {
+                    request = Some(Request::RestartAnalysis);
+                }
+                egui::ScrollArea::vertical().id_salt("working-set-scroll").max_height(260.0).show(ui, |ui| {
+                    for r in &rules {
+                        let line = r.range.as_ref().map(|r| r.from_line).unwrap_or(0);
+                        let src: String = text.lines().nth((line - 1).max(0) as usize).unwrap_or("").chars().take(60).collect();
+                        ui.horizontal(|ui| match r.enabled {
+                            Some(enabled) => {
+                                let mut on = enabled;
+                                let c = ui.add_enabled(ready, egui::Checkbox::new(&mut on, format!("line {line}: {src}")));
+                                if c.changed() {
+                                    request = Some(Request::SetRuleEnabled { id: r.id, enabled: on });
+                                }
+                                if ui.add_enabled(ready, egui::Button::new("remove").small()).on_hover_text("Remove the rule from the analysis for good").clicked() {
+                                    request = Some(Request::RemoveRule { id: r.id });
+                                }
+                            }
+                            None => {
+                                ui.weak(format!("line {line}: {src} (removed)"));
+                            }
+                        });
+                    }
+                });
+            },
+        );
+        if let Some(r) = request {
+            self.send(Tag::Analysis, r);
         }
     }
 

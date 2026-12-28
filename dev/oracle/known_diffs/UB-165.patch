@@ -1,0 +1,29 @@
+--- a/core/KaSa_rep/export/export.ml
++++ b/core/KaSa_rep/export/export.ml
+@@ -2704,7 +2704,7 @@
+         match Remanent_state.get_reachability_result state with
+         | None -> state
+         | Some x ->
+-          let bdu_handler = Remanent_state.get_bdu_handler state in
++          let bdu_handler = Reachability.get_bdu_handler (snd x) in (* UB-165: the handler of the analysis *)
+           let errors = get_errors state in
+           let errors, bdu_handler, l =
+             Ckappa_sig.Views_bdu.build_variables_list parameters bdu_handler
+@@ -2719,7 +2719,7 @@
+                   bdu_handler errors mvbdu l)
+               errors
+               (snd (fst x))
+-              (snd x)
++              (Reachability.set_bdu_handler bdu_handler (snd x))
+           in
+           let lrules =
+             List.rev_map Ckappa_sig.rule_id_of_int (List.rev lrules)
+@@ -2731,7 +2731,7 @@
+           in
+           let b = Reachability.set_global_dynamic_information gb b in
+           let state =
+-            Remanent_state.set_reachability_result ((g, a), b) state
++            set_reachability_result ((g, a), b) state (* UB-165: the state gets its handler *)
+           in
+           set_errors errors state
+       in

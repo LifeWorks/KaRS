@@ -53,6 +53,11 @@ pub struct Preferences {
     /// default): KaSa's warnings "Rule ... may induce non weakly
     /// reversible events ..." in the editor (15f-egui)
     pub show_non_weakly_reversible: bool,
+    /// upstream's "Enable incremental analysis" (17f; on in upstream's
+    /// UI, off here so that a project behaves as before unless asked):
+    /// the file shown is the current chapter, its rules get the working
+    /// set's checkboxes, and an edit of it patches KaSa's analysis
+    pub incremental: bool,
     pub cm_accuracy: Accuracy,
     pub im_accuracy: Accuracy,
     pub stories: StoryOptions,
@@ -70,6 +75,7 @@ impl Default for Preferences {
             show_dead_rules: true,
             show_dead_agents: true,
             show_non_weakly_reversible: false,
+            incremental: false,
             cm_accuracy: Accuracy::Low,
             im_accuracy: Accuracy::Low,
             stories: StoryOptions::default(),
@@ -680,6 +686,7 @@ impl KappaApp {
             if before.show_dead_rules != self.prefs.show_dead_rules
                 || before.show_dead_agents != self.prefs.show_dead_agents
                 || before.show_non_weakly_reversible != self.prefs.show_non_weakly_reversible
+                || before.incremental != self.prefs.incremental
             {
                 self.edited();
             }
@@ -724,6 +731,7 @@ impl KappaApp {
         ui.checkbox(&mut p.show_dead_rules, "Show dead rules");
         ui.checkbox(&mut p.show_dead_agents, "Show dead agents");
         ui.checkbox(&mut p.show_non_weakly_reversible, "Show non weakly reversible transitions");
+        ui.checkbox(&mut p.incremental, "Enable incremental analysis");
         Self::accuracy_choice(ui, "pref-cm-accuracy", "Contact map accuracy", &mut p.cm_accuracy, &[Accuracy::Low, Accuracy::High]);
         Self::accuracy_choice(
             ui,

@@ -70,11 +70,25 @@ pub struct CatalogItem {
     pub id: String,
 }
 
+/// `Kfiles.ast_parsing_compil_option`
+#[derive(Clone)]
+pub enum AstState {
+    /// the AST of the whole project
+    Current(Rc<ParsingCompil>),
+    /// a file was updated since the last AST: only the current chapter
+    /// needs a new parse (an incremental update of the static analysis)
+    Patched,
+    Empty,
+}
+
 /// `Kfiles.catalog`
 pub struct Catalog {
     elements: HashMap<String, Item>,
     pub index: DynArr,
-    pub ast: Option<Rc<ParsingCompil>>,
+    pub ast: AstState,
+    /// the slot of the current chapter (the file whose rules are in the
+    /// working set)
+    pub current_ws: Option<i64>,
     /// set when `parse` parsed a file, then `Lwt.pause`d: Lwt's
     /// auto-flusher then writes out the earlier answers
     pub yielded: bool,
@@ -90,7 +104,7 @@ pub type Answer<T> = Result<T, String>;
 
 impl Catalog {
     pub fn create() -> Catalog {
-        Catalog { elements: HashMap::new(), index: DynArr::create(), ast: None, yielded: false }
+        Catalog { elements: HashMap::new(), index: DynArr::create(), ast: AstState::Empty, current_ws: None, yielded: false }
     }
 
     /// The checks of a request that puts a file at `rank`: the position
@@ -112,7 +126,7 @@ impl Catalog {
         self.check_slot(rank, None)?;
         self.elements.insert(id.to_string(), Item { rank, content });
         self.index.set(rank, Some(id.to_string()));
-        self.ast = None;
+        self.ast = AstState::Empty;
         Ok(())
     }
 
@@ -142,9 +156,31 @@ impl Catalog {
             None => Err(format!("Unknown file \"{id}\"")),
             Some(item) => {
                 item.content = content;
-                self.ast = None;
+                self.ast = match self.ast {
+                    AstState::Current(_) | AstState::Patched => AstState::Patched,
+                    AstState::Empty => AstState::Empty,
+                };
                 Ok(())
             }
+        }
+    }
+
+    /// `Kfiles.file_set_working_set ~id`
+    pub fn file_set_working_set(&mut self, id: Option<&str>) -> Answer<()> {
+        match id {
+            None => {
+                self.current_ws = None;
+                self.ast = AstState::Empty;
+                Ok(())
+            }
+            Some(id) => match self.elements.get(id) {
+                None => Err(format!("Unknown file \"{id}\"")),
+                Some(item) => {
+                    self.current_ws = Some(item.rank);
+                    self.ast = AstState::Empty;
+                    Ok(())
+                }
+            },
         }
     }
 
@@ -155,7 +191,7 @@ impl Catalog {
                 let rank = item.rank;
                 self.index.set(rank, None);
                 self.elements.remove(id);
-                self.ast = None;
+                self.ast = AstState::Empty;
                 Ok(())
             }
         }
@@ -186,7 +222,12 @@ impl Catalog {
         self.elements.insert(filename.to_string(), Item { rank: 0, content });
         self.index.data.clear();
         self.index.set(0, Some(filename.to_string()));
-        self.ast = Some(ast);
+        self.ast = AstState::Current(ast);
+    }
+
+    /// `Kfiles.update_ast`
+    pub fn update_ast(&mut self, ast: Rc<ParsingCompil>) {
+        self.ast = AstState::Current(ast);
     }
 }
 
@@ -202,7 +243,9 @@ pub fn write_catalog_item(o: &mut String, it: &CatalogItem) {
 
 /// The outcome of [`Catalog::parse`]
 pub enum Parsed {
-    Ok(Rc<ParsingCompil>),
+    /// the AST, and `Some file` when it is the current chapter `file` only
+    /// (the catalog was patched since the last AST)
+    Ok(Rc<ParsingCompil>, Option<String>),
     /// the error messages `(text, range)` (`None`: a dummy location)
     Errors(Vec<(String, Option<kappa_ds::loc::Loc>)>),
     /// an exception escaped synchronously (`Printexc.to_string`)
@@ -276,73 +319,111 @@ fn parse_one(env: &mut ParserEnv, id: &str, content: &str) -> One {
     }
 }
 
-impl Catalog {
-    /// `Kfiles.parse yield catalog`
-    pub fn parse(&mut self, env: &mut ParserEnv) -> Parsed {
-        if let Some(c) = &self.ast {
-            return Parsed::Ok(c.clone());
+type Errs = Vec<(Vec<u8>, kappa_ds::loc::Loc)>;
+
+/// `handle_error`
+fn handle_error(err: Errs) -> Parsed {
+    Parsed::Errors(
+        err.into_iter()
+            .map(|(m, l)| {
+                let r = if l.is_dummy() { None } else { Some(l) };
+                (ocaml_compat::ostr::of_bytes(&m), r)
+            })
+            .collect(),
+    )
+}
+
+/// `parse_one_file x filenames compile all_rules_in_ws err` (the file's
+/// content already found): `compile` with `x` in front of `filenames`
+fn parse_one_file(
+    env: &mut ParserEnv,
+    x: &str,
+    content: &str,
+    filenames: Vec<String>,
+    compile: ParsingCompil,
+    all_rules_in_ws: bool,
+    err: &mut Errs,
+) -> ParsingCompil {
+    let mut compile = compile;
+    let mut filenames = filenames;
+    filenames.insert(0, x.to_string());
+    compile.filenames = filenames;
+    // `compile` is only touched once the parse succeeded: a caught
+    // exception returns it as it is (OCaml keeps the same value)
+    match parse_one(env, x, content) {
+        One::Ok(instrs, mut e) => {
+            e.append(err);
+            *err = e;
+            kappa_grammar::cst::append_to_ast_compil(instrs, all_rules_in_ws, &[], compile)
         }
-        // `fold_righti` builds the chain from the last slot down: the file
-        // of the last slot is found and parsed at once, the `Hashtbl.find`
-        // of every other slot happens before any of them is parsed
-        let slots: Vec<String> = self.index.rev_slots().map(|(_, x)| x.clone()).collect();
+        One::Caught(m, l) => {
+            err.insert(0, (m, l));
+            compile
+        }
+    }
+}
+
+impl Catalog {
+    /// `Kfiles.parse yield catalog ~force`
+    pub fn parse(&mut self, env: &mut ParserEnv, force: bool) -> Parsed {
+        if force {
+            self.ast = AstState::Empty;
+            return self.parse_all_files(env);
+        }
+        match (&self.ast, self.current_ws) {
+            (AstState::Current(c), _) => Parsed::Ok(c.clone(), None),
+            (AstState::Patched, Some(current)) => match self.index.get(current).cloned() {
+                None => {
+                    self.ast = AstState::Empty;
+                    self.parse_all_files(env)
+                }
+                Some(x) => {
+                    let Some(content) = self.elements.get(&x).map(|i| i.content.clone()) else {
+                        return Parsed::Exn("Not_found".into());
+                    };
+                    let mut err = Vec::new();
+                    let compile = parse_one_file(
+                        env,
+                        &x,
+                        &content,
+                        Vec::new(),
+                        kappa_grammar::ast::empty_compil(),
+                        true,
+                        &mut err,
+                    );
+                    self.yielded = true;
+                    if err.is_empty() {
+                        Parsed::Ok(Rc::new(compile), Some(x))
+                    } else {
+                        handle_error(err)
+                    }
+                }
+            },
+            (AstState::Empty, _) | (_, None) => self.parse_all_files(env),
+        }
+    }
+
+    /// `parse_all_files ()`: `fold_righti` builds the chain from the last
+    /// slot down; the file of the last slot is found and parsed at once,
+    /// each other one once the parse before it has yielded
+    fn parse_all_files(&mut self, env: &mut ParserEnv) -> Parsed {
+        let slots: Vec<(i64, String)> = self.index.rev_slots().map(|(p, x)| (p, x.clone())).collect();
         let mut compile = kappa_grammar::ast::empty_compil();
-        let mut err: Vec<(Vec<u8>, kappa_ds::loc::Loc)> = Vec::new();
-        let step = |env: &mut ParserEnv,
-                    x: &str,
-                    content: &str,
-                    compile: ParsingCompil,
-                    err: &mut Vec<(Vec<u8>, kappa_ds::loc::Loc)>|
-         -> ParsingCompil {
-            let mut compile = compile;
-            compile.filenames.insert(0, x.to_string());
-            // `compile` is only touched once the parse succeeded: a caught
-            // exception returns it as it is (OCaml keeps the same value)
-            match parse_one(env, x, content) {
-                One::Ok(instrs, mut e) => {
-                    e.append(err);
-                    *err = e;
-                    // the working sets of the agents (Current/Patched files)
-                    // are not ported yet (17f): no rule is in a working set
-                    kappa_grammar::cst::append_to_ast_compil(instrs, false, &[], compile)
-                }
-                One::Caught(m, l) => {
-                    err.insert(0, (m, l));
-                    compile
-                }
-            }
-        };
-        let mut rest = slots.iter();
-        if let Some(x) = rest.next() {
-            let Some(content) = self.elements.get(x).map(|i| i.content.as_str()) else {
+        let mut err: Errs = Vec::new();
+        for (position, x) in &slots {
+            let Some(content) = self.elements.get(x).map(|i| i.content.clone()) else {
                 return Parsed::Exn("Not_found".into());
             };
-            compile = step(env, x, content, compile, &mut err);
+            let filenames = std::mem::take(&mut compile.filenames);
+            compile = parse_one_file(env, x, &content, filenames, compile, self.current_ws == Some(*position), &mut err);
             self.yielded = true;
-            let mut contents = Vec::new();
-            for x in rest {
-                match self.elements.get(x) {
-                    Some(i) => contents.push((x, i.content.as_str())),
-                    None => return Parsed::Exn("Not_found".into()),
-                }
-            }
-            for (x, content) in contents {
-                compile = step(env, x, content, compile, &mut err);
-            }
         }
         if err.is_empty() {
             let c = Rc::new(compile);
-            self.ast = Some(c.clone());
-            Parsed::Ok(c)
+            self.ast = AstState::Current(c.clone());
+            Parsed::Ok(c, None)
         } else {
-            Parsed::Errors(
-                err.into_iter()
-                    .map(|(m, l)| {
-                        let r = if l.is_dummy() { None } else { Some(l) };
-                        (ocaml_compat::ostr::of_bytes(&m), r)
-                    })
-                    .collect(),
-            )
+            handle_error(err)
         }
     }
 }

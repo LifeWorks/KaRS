@@ -475,6 +475,41 @@ pub enum Request {
     /// `NON_WEAKLY_REVERSIBLE_TRANSITIONS`; the old UI's preference "Show
     /// non weakly reversible transitions", off by default) (15f-egui)
     NonWeaklyReversible,
+    /// Incremental analysis (17f, upstream's KaMoHa working sets and
+    /// KaSa patches): replace the project's files, keeping the KaMoHa
+    /// catalog (deleted, created, updated and moved files, as the old UI's
+    /// `State_file`), make `chapter` the current chapter (the working set:
+    /// its rules get the enable/disable checkboxes; `None`: no working
+    /// set, `FileUpdateWS`), then `ProjectParse` with `force`. When only
+    /// the current chapter changed since the last analysis and `force` is
+    /// false, KaSa patches its analysis (`PATCH`) instead of starting a
+    /// new one. Answers as [`Request::LoadProject`].
+    UpdateProject { files: Vec<ProjectFile>, chapter: Option<String>, force: bool },
+    /// The rules of the working set (`WORKING_SET_ELEMENTS`)
+    WorkingSet,
+    /// Enable or disable a rule of the working set (`RULE_ENABLE_OR_DISABLE`,
+    /// the old editor's gutter checkboxes); answers the editor's KaSa
+    /// warnings (dead rules and agents) of the new analysis
+    SetRuleEnabled { id: i64, enabled: bool },
+    /// Remove a rule of the working set from the analysis for good
+    /// (KaSaIncremental's permanent removal; not offered by the agents);
+    /// answers as [`Request::SetRuleEnabled`]
+    RemoveRule { id: i64 },
+    /// Start the static analysis again from the parsed project (the old
+    /// editor's "restart KaSa", `ProjectParse` with `force`); answers as
+    /// [`Request::SetRuleEnabled`]
+    RestartAnalysis,
+}
+
+/// A rule of the working set (`Public_data.working_set_element`, 17f)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkingSetRule {
+    /// the rule's working-set id (what `SetRuleEnabled` takes)
+    pub id: i64,
+    /// where the rule is (`None`: a rule without a location)
+    pub range: Option<Range>,
+    /// enabled, disabled, or `None`: removed from the analysis
+    pub enabled: Option<bool>,
 }
 
 /// The state of a simulation (`Api_types_t.simulation_progress`)
@@ -558,6 +593,8 @@ pub enum Response {
     Stories(Stories),
     /// `NonWeaklyReversible`: warnings located in the model
     Diagnostics(Vec<Diagnostic>),
+    /// `WorkingSet` (17f)
+    WorkingSet(Vec<WorkingSetRule>),
 }
 
 /// Where a project's engine runs (15f-egui; the old UI's runtimes: its

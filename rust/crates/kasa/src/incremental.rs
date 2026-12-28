@@ -185,10 +185,13 @@ pub fn enable_or_disable_rule(bool: bool, permanently_disable: bool, working_set
     let (error, state, changed) =
         toggle_working_set_boolean_parameters_in_compilation(error, bool, state, working_set_indexes, permanently_disable)?;
     if changed {
-        let state = State { errors: error, ..state };
+        // as `export.ml`: the analysis runs on the state as the toggle left
+        // it, and the rest goes on with the toggle's `error`, so what the
+        // analysis logs here (when it was not computed yet) is dropped by
+        // `reachability_export` (17f: the switchman compare found Rust
+        // answering ERROR where OCaml answers SUCCESS)
         let (state, analyzer) = get_reachability_analysis(state)?;
         let (state, c_compil) = get_c_compilation(state)?;
-        let error = state.errors.clone();
         let error = analyzer.borrow_mut().enable_or_disable_rule(error, c_compil);
         let error = analyzer.borrow_mut().print(error, get_logger(&parameters));
         let state = reset_reachability_memoized_values(state);
@@ -663,14 +666,25 @@ fn permanently_remove(l: &[i64], lrules: &[i64], state: State) -> Result<State, 
         None => Ok(state),
         Some(x) => {
             use kappa_kasa::frontend::ckappa_sig::views_bdu;
-            let bdu_handler = rs::get_bdu_handler(&state).clone();
-            let (errors, bdu_handler, hl) = views_bdu::build_variables_list(&parameters, bdu_handler, state.errors.clone(), &vars);
-            let state = rs::set_bdu_handler(bdu_handler, state);
+            // UB-165 (fixed): the list of the variables is built in the
+            // handler of the analysis, which removes them with it, and the
+            // state gets the analysis' handler (upstream built the list in
+            // the state's handler and removed the variables with the
+            // analysis' one: the two handlers' tables diverged, and the
+            // resumed analysis repeated `project_keep_only` until
+            // `Stack_overflow`)
             let mut a = x.borrow_mut();
+            let bdu_handler = kappa_reachability::analyzer_headers::get_mvbdu_handler(&a.global).clone();
+            let (errors, bdu_handler, hl) = views_bdu::build_variables_list(&parameters, bdu_handler, state.errors.clone(), &vars);
+            let state = rs::set_bdu_handler(bdu_handler.clone(), state);
+            kappa_reachability::analyzer_headers::set_mvbdu_handler(bdu_handler, &mut a.global);
             let errors = a.map_mvbdu(errors, &mut |parameters, errors, handler, mvbdu| {
                 views_bdu::mvbdu_definitely_remove(parameters, handler, errors, mvbdu, &hl)
             });
             let errors = a.remove_rule_list(errors, lrules);
+            // the local `set_reachability_result`: the state's handler is
+            // the analysis' one
+            let state = rs::set_bdu_handler(kappa_reachability::analyzer_headers::get_mvbdu_handler(&a.global).clone(), state);
             Ok(State { errors, ..state })
         }
     }
@@ -868,6 +882,22 @@ pub fn patch(
     let handler = Rc::new(handler);
     let cc_compil = Rc::new(cc_compil);
     let state = State { errors: errors.clone(), c_compil: Some(cc_compil.clone()), handler: Some(handler.clone()), ..state };
+    // UB-166 (fixed): `Remanent_state.reset_patch_memoized_values`: the
+    // quark map, the positions of the rules and variables and every
+    // influence map (internal, public, bidirectional) of the former model
+    // are dropped (upstream kept them: a later influence map converted the
+    // stale map with the patched numbers of rules and variables,
+    // `Invalid_argument "index out of bounds"` when the patch had fewer
+    // variables, and the local influence map read the stale bidirectional
+    // map)
+    let state = State {
+        quark_map: None,
+        pos_of_rules_and_vars: None,
+        internal_influence_map: Default::default(),
+        influence_map: Default::default(),
+        bidirectional_influence_map: Default::default(),
+        ..state
+    };
     let (errors, log_info) = kappa_params::story_profiling::close_event(
         &parameters,
         errors,

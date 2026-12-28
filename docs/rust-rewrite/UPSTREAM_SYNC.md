@@ -1082,4 +1082,125 @@ Settings as 17e with `SYNC_V=runs/17/e2/gates/out1`,
 | new-corpus | 17g | 1 (intermittent) | 1 (intermittent) |
 | agents | 17f | 4812 | 4812 |
 
+## Phase 17f agents, UB-165/UB-166, kappy, GUI (17f, uncommitted)
+
+Ported (bit-exact against the patched oracle `runs/17/f/patched-17f/bin`):
+
+- **KaMoHa** (`rust/crates/kamoha/src/kfiles.rs`, `mpi.rs`): the catalog's
+  AST state (`AstState`: `Current`, `Patched` after an update of a file,
+  `Empty`) and current chapter (`current_ws`, a slot);
+  `file_set_working_set` (`FileUpdateWS`, `null` clears it; an unknown
+  file is an error); `parse(force)`: `force` parses every file, a patched
+  AST with a current chapter parses that file alone (every rule in the
+  working set) and answers `[compil, "file"]`, otherwise `[compil, null]`;
+  `parse_all_files` puts the current chapter's rules in the working set;
+  `ProjectOverwriteAst` (`update_ast`).
+- **KappaSwitchman** (`rust/crates/switchman/src/lib.rs`): `ProjectParse`
+  with its 4th argument `force`; `project_parse` as upstream's
+  `kappaswitchman_agents_client.ml`: KaMoHa's parse, `SimulationLoad`, then
+  for a patched parse KaSa `PATCH` (its answer read with
+  `Ast.compil_of_json`) and KaMoHa `ProjectOverwriteAst`, else `INIT`,
+  then the locators; the directives `FileUpdateWS`, `ProjectOverwriteAst`,
+  `PATCH`, `WORKING_SET_ELEMENTS`, `RULE_ENABLE_OR_DISABLE` (booleans
+  written with `JsonUtil.of_bool`, strings); `DEAD_AGENTS` and
+  `CONDITIONALLY_DEAD_AGENTS` with the clients' strict readers (UB-167).
+- **Harnesses:** `kamoha_compare.py` (scripted `ws_basic`, `ws_switch`,
+  `ws_moves`, `ws_overwrite_slot0`, `ws_malformed`; `FileUpdateWS`,
+  `ProjectParse` with and without `force` and `@OVERWRITEAST` in the
+  corpus and random sessions), `switchman_compare.py` (`force`; per corpus
+  model a chapter, an edit, a reparse (KaSa `PATCH`), `WORKING_SET_ELEMENTS`
+  and `RULE_ENABLE_OR_DISABLE`; scripted `ws-basic`, `ws-errors`,
+  `ws-fewer-vars`). `agent_compare.sh` runs `tests/kappy` with pytest
+  (else nose; neither: a `FAILED` line instead of the silent skip of 17e2,
+  whose gate Python had neither); `check.py` reads pytest's summary.
+- **UB-165 fixed, UB-166 fixed in part** (decision of the main session;
+  a local influence map after a patch with fewer variables still dies,
+  patched OCaml and Rust alike) through
+  `UB-165.patch` / `UB-166.patch` and the same change in
+  `rust/crates/kasa/src/incremental.rs`; causes confirmed with the patched
+  build (UPSTREAM_BUGS.md, KNOWN_DIFFS.md "Patched fixes of Phase 17f").
+- **New upstream bugs** (reproduced, not fixed): UB-167 (the clients of
+  KaSa die on the conditionally dead agents of a rule: `{"rule_id": n}`
+  read as an integer; found by `switchman_compare.py`), UB-168 (an
+  incremental parse loads the KaSim agent with the current chapter alone;
+  probe `runs/17/f/probe/ub168.py`), UB-169 (`NON_WEAKLY_REVERSIBLE_TRANSITIONS`
+  answers an error once the reachability analysis ran: upstream dropped
+  its recomputation; probe `runs/17/f/probe/ub169.py`; found by the GUI
+  tests, which had not run since 17d2).
+- **Rust port fix (17e code):** `kasa::incremental::enable_or_disable_rule`
+  went on with the state's errors after `get_reachability_analysis`;
+  `export.ml` goes on with the toggle's `error`, so the errors logged by
+  an analysis first computed during the toggle are dropped (Rust answered
+  `ERROR` where OCaml answers `SUCCESS`, then every later request:
+  `tests/integration/compiler/counters/counters.ka` as the current chapter,
+  `RULE_ENABLE_OR_DISABLE` before any other analysis request; found by the
+  gate's switchman compare, corpus-0050/55/56/60/229, whose sessions have
+  no `ProjectOverwrite` because the gate's default `--kamoha` (unpatched,
+  UB-157) does not parse counter models).
+- **kappy:** `tests/kappy/util.py` `test_incremental_force_and_chapters`
+  (`project_parse(force=True)`, `file_set_current_chapter`,
+  `analyses_working_set_elements`, `analyses_conditionally_dead_rules`,
+  `update_model_file`, `analyses_disable_rule`, `update_file`) and
+  `test_current_chapter_switch` (no chapter: empty working set; a chapter
+  switch; `update_model_string`; an unknown chapter refused). kappy itself
+  is unchanged (upstream's methods were in 17b).
+- **GUI** (GUI.md §16): `UpdateProject`, `WorkingSet`, `SetRuleEnabled`,
+  `RemoveRule`, `RestartAnalysis` in kappa-gui-api/core (in process,
+  server, `KappaSwitchman`), the preference "Enable incremental analysis",
+  the working-set panel with checkboxes, "remove" and "Restart analysis";
+  the constraints tab shows the views domain's non relational properties.
+
+Runs before the gate (`runs/17/f`): KaMoHa compare (PBS 377482) SAME 3901,
+KNOWN(UB-151) 3, DIFF 0; switchman compare (PBS 377512, patched-17f stack)
+SAME 1492, SAME(timeout) 2, DIFF 0; `kasa_agent_diff.py` Rust against
+patched-17f seeds 0, 3, 11 (PBS 377506, 377507, 377516) SAME 790, 1566
+(SKIP 1), 1567, DIFF 0; `kasa_incremental_compare.py --sources patch`
+(PBS 377517) 1506 cases, 1497 OK, 0 FAIL, 9 SKIP; tests/kappy (pytest) on
+the patched OCaml stack and on the Rust stack (PBS 377499) 14/14 each; the
+kappy wheel with the Rust agents (`build-wheel.sh --bin-dir`,
+`test-wheel.sh`, PBS 377525) full OK, 14 passed; GUI tests
+`core/tests/incremental.rs` 3/3 (with the switchman), `app/tests/incremental.rs`
+1/1 (PBS 377521).
+
+### Gates (17f, uncommitted)
+
+- Run 1 (`runs/17/f/gates/out1`, PBS 377527-377532): switchman compare 5
+  DIFF (the Rust `enable_or_disable_rule` error flow above; fixed, then
+  checked on `runs/17/f/target2`: gate-style switchman compare PBS 377549
+  SAME 1531 + 2 SAME(timeout), DIFF 0; `kasa_incremental_compare.py` PBS
+  377550 2851 cases, 2839 OK, 0 FAIL; agent diff seed 3 PBS 377551 SAME
+  1566, DIFF 0).
+- Run 2 (`runs/17/f/gates/out2`, PBS 377557 build, 377559 testsA, 377560
+  testsB, 377561 rest1, 377562 rest2, 377563 rest3; rest3 again into
+  `runs/17/f/gates/out2b`, PBS 377594, after the scripted `ws-fewer-vars`
+  session dropped its local influence map request, which kills the KaSa
+  agent on both sides: the remaining part of UB-166): `check.py` 0
+  unexpected, 1 expected (`compare_ocaml::malformed_traces_match`,
+  new-corpus, 17g), 4812 now same; `--prune` emptied `kamoha.tsv`,
+  `switchman.tsv` and `counts.tsv` (removed). Build: release, clippy 0
+  warnings, 128 test binaries; cargo tests 334 passed, 1 failed (the
+  listed one); `fuzz_regressions` 20/20; integration 159/0, every tool in
+  Rust 277/0, kasa cli 140/0, kasa_incr 2851 cases: 2839 OK, 0 FAIL, 12
+  SKIP; kade_compare OK; upstream .ref 277/0; kasa agent SAME 1545 DIFF 0;
+  lockstep 57 OK; kamoha SAME 3901 + 3 KNOWN (UB-151); agents cli 81/82 +
+  1 known; agent stack direct 446/446; switchman 39/39 (agent_compare);
+  tests/kappy 14 passed on the Rust stack; malformed 540/540; astfuzz
+  2000/2000 x2; switchman compare SAME 1532 + 1 SAME(timeout) (both
+  sides' KaSa agent still computing after 120 s, `random-1111003855`),
+  DIFF 0.
+- `check.py`: a switchman `SAME(timeout)` verdict (the same answers, then
+  no answer in time on either side) now counts as same; before 17f the
+  only one (`random-1111003855`) was listed.
+- Workspace (PBS 377565, `runs/17/f/final/f4`, after the last Rust
+  change): workspace clippy `-D warnings` clean, wasm32 clippy of the
+  engine crates clean, `KAPPA_ORACLE=none cargo test --workspace` 337
+  passed, 0 failed, 2 ignored. GUI (PBS 377564): GUI workspace clippy
+  clean, wasm32 clippy of the web GUI clean, 86 tests passed, 0 failed
+  (snapshot tests not run: `KAPPA_GUI_SNAPSHOTS` unset).
+
+| Class | Step | after 17e2 | after 17f |
+|---|---|---|---|
+| new-corpus | 17g | 1 (intermittent) | 1 (intermittent) |
+| agents | 17f | 4812 | 0 |
+
 Last synced upstream commit: `7f8fd869c` (the rewrite's base).

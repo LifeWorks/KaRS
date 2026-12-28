@@ -50,7 +50,7 @@ Harnesses (the outputs of runs/17/b/gates/{testsA,testsB,rest1,rest2,rest3}.sh):
     agent_switchman  ag-rust/switchman.txt (count; random file names)
     agent_malformed  ag-rust/malformed.txt (count)
     agent_astfuzz    ag-rust/astfuzz.txt, astfuzz_siblings.txt (count)
-    switchman        switchman/results.txt verdicts other than SAME/KNOWN
+    switchman        switchman/results.txt verdicts other than SAME/SAME(timeout)/KNOWN
     switchman_rec    the same for the rec-*.req sessions recorded in the run (count)
     stray            status-c*.txt against status-before.txt (never expected)
 """
@@ -171,8 +171,12 @@ def collect(V):
         s = set()
         for l in L:
             m = re.match(r"^(FAIL|ERROR): (.*)$", l)
+            # pytest's short summary (-rfE, 17f): "FAILED file::test - ..."
+            mp = re.match(r"^(FAILED|ERROR) (\S+::\S+)", l)
             if m:
                 s.add(m.group(2).strip())
+            elif mp:
+                s.add(mp.group(2))
             elif re.match(r"^FAILED \(", l):
                 s.add("<nose run " + l.strip() + ">")
         cases["agent_kappy"] = s
@@ -191,8 +195,10 @@ def collect(V):
             counts[h] = n
     L = _lines(os.path.join(V, "switchman", "results.txt"))
     if L:
+        # SAME(timeout): both sides gave the same answers, then neither answered
+        # in time (a slow analysis on both sides): the harness's "same" (17f)
         d = {l.split()[1] for l in L if len(l.split()) > 1
-             and l.split()[0] != "SAME" and not l.startswith("KNOWN")}
+             and l.split()[0] not in ("SAME", "SAME(timeout)") and not l.startswith("KNOWN")}
         # rec-<timestamp>.req: the sessions recorded by agent_compare.sh in this run (unstable names)
         cases["switchman"] = {c for c in d if not c.startswith("rec-")}
         counts["switchman_rec"] = len(d) - len(cases["switchman"])

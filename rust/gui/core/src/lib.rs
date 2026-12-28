@@ -62,6 +62,11 @@ pub fn range_of_loc(l: &kappa_ds::loc::Loc) -> Option<Range> {
     Some(Range { file: l.file().to_string(), from_line: from.line, from_chr: from.chr, to_line: to.line, to_chr: to.chr })
 }
 
+/// A rule of the working set, for the app (17f)
+fn working_set_rule(e: &kasa::incremental::WsElement) -> kappa_gui_api::WorkingSetRule {
+    kappa_gui_api::WorkingSetRule { id: e.rule_ws_id, range: range_of_loc(&e.rule_ws_position), enabled: e.rule_ws_enabled }
+}
+
 fn error(text: String, range: Option<Range>) -> Diagnostic {
     Diagnostic { severity: Severity::Error, text, range }
 }
@@ -406,10 +411,22 @@ impl Engine {
                 Some(t) => Ok(Response::Text(t)),
                 None => Err(ApiError::msg(format!("story {file} not found"))),
             },
-            Request::NonWeaklyReversible => self
+            Request::UpdateProject { files, chapter, force } => Ok(Response::Project(self.update(files, chapter, force))),
+            Request::WorkingSet => self
                 .kasa()?
-                .run(kasa::export_api::get_separating_transitions)
-                .map(|l| Response::Diagnostics(non_weakly_reversible_warnings(&l))),
+                .run(kasa::incremental::get_working_set_elements)
+                .map(|l| Response::WorkingSet(l.iter().map(working_set_rule).collect())),
+            Request::SetRuleEnabled { id, enabled } => self.toggle_rule(enabled, false, id),
+            Request::RemoveRule { id } => self.toggle_rule(false, true, id),
+            Request::RestartAnalysis => {
+                let k = self.kasa()?;
+                k.restart();
+                Ok(Response::Diagnostics(warnings_of(k)))
+            }
+            // on a new KaSa session of the project (UB-169)
+            Request::NonWeaklyReversible => {
+                self.kasa()?.separating_transitions().map(|l| Response::Diagnostics(non_weakly_reversible_warnings(&l)))
+            }
             Request::Version => Ok(Response::Version(format!(
                 "kappa-gui-core {} (Kappa Simulator: {})",
                 env!("CARGO_PKG_VERSION"),
@@ -436,8 +453,8 @@ impl Engine {
             self.model = Some(Err(Vec::new()));
             return ProjectStatus { ok: false, diagnostics, observables: Vec::new() };
         }
-        let ast = match self.catalog.parse(&mut self.parser_env) {
-            Parsed::Ok(ast) => ast,
+        let ast = match self.catalog.parse(&mut self.parser_env, false) {
+            Parsed::Ok(ast, _) => ast,
             Parsed::Errors(l) => {
                 let diagnostics: Vec<Diagnostic> =
                     l.into_iter().map(|(text, loc)| error(text, loc.as_ref().and_then(range_of_loc))).collect();
@@ -464,6 +481,111 @@ impl Engine {
                 ProjectStatus { ok: false, diagnostics, observables: Vec::new() }
             }
         }
+    }
+
+    /// `UpdateProject` (17f): the old UI's `State_file` on the KaMoHa
+    /// catalog (files deleted, moved, created, updated; the current
+    /// chapter, `FileUpdateWS`), then the switchman's `project_parse`
+    /// with `force`: a parse of the current chapter only (the catalog's
+    /// patched AST) is patched into the KaSa session (`PATCH`) and the
+    /// patched project's AST replaces KaMoHa's (`ProjectOverwriteAst`);
+    /// any other parse starts a new KaSa session (`INIT`). The model
+    /// simulated from the next `Start` is the whole project (KaSa's
+    /// patched AST; the switchman loads the KaSim agent with the parse of
+    /// the chapter alone, UB-168).
+    pub fn update(&mut self, files: Vec<ProjectFile>, chapter: Option<String>, force: bool) -> ProjectStatus {
+        let failed = |engine: &mut Engine, diagnostics: Vec<Diagnostic>| {
+            engine.model = Some(Err(Vec::new()));
+            engine.kasa = None;
+            ProjectStatus { ok: false, diagnostics, observables: Vec::new() }
+        };
+        let mut diagnostics = Vec::new();
+        let old: Vec<String> = self.catalog.catalog().into_iter().map(|i| i.id).collect();
+        for id in old.iter().filter(|id| !files.iter().any(|f| &f.name == *id)) {
+            if let Err(e) = self.catalog.file_delete(id) {
+                diagnostics.push(error(e, None));
+            }
+        }
+        for (i, f) in files.iter().enumerate() {
+            let r = match self.catalog.file_get(&f.name) {
+                Err(_) => self.catalog.file_create(i as i64, &f.name, f.content.clone()),
+                Ok((c, p)) => {
+                    let moved = if p != i as i64 { self.catalog.file_move(i as i64, &f.name) } else { Ok(()) };
+                    if moved.is_ok() && c != f.content {
+                        self.catalog.file_patch(&f.name, f.content.clone())
+                    } else {
+                        moved
+                    }
+                }
+            };
+            if let Err(e) = r {
+                diagnostics.push(error(e, None));
+            }
+        }
+        if let Err(e) = self.catalog.file_set_working_set(chapter.as_deref()) {
+            diagnostics.push(error(e, None));
+        }
+        if !diagnostics.is_empty() {
+            return failed(self, diagnostics);
+        }
+        let (ast, patch_file) = match self.catalog.parse(&mut self.parser_env, force) {
+            Parsed::Ok(ast, f) => (ast, f),
+            Parsed::Errors(l) => {
+                let diagnostics = l.into_iter().map(|(text, loc)| error(text, loc.as_ref().and_then(range_of_loc))).collect();
+                return failed(self, diagnostics);
+            }
+            Parsed::Exn(e) => return failed(self, vec![error(e, None)]),
+        };
+        let ast = match (patch_file, self.kasa.as_mut()) {
+            (Some(file), Some(k)) => match k.patch(&file, (*ast).clone()) {
+                Ok(patched) => {
+                    self.catalog.update_ast(patched.clone());
+                    patched
+                }
+                Err(e) => return failed(self, e.messages),
+            },
+            (Some(_), None) => {
+                // nothing analysed yet (the last parse failed): the whole
+                // project, as KaMoHa parses it after an error
+                match self.catalog.parse(&mut self.parser_env, true) {
+                    Parsed::Ok(ast, _) => ast,
+                    Parsed::Errors(l) => {
+                        let diagnostics =
+                            l.into_iter().map(|(text, loc)| error(text, loc.as_ref().and_then(range_of_loc))).collect();
+                        return failed(self, diagnostics);
+                    }
+                    Parsed::Exn(e) => return failed(self, vec![error(e, None)]),
+                }
+            }
+            (None, _) => {
+                self.kasa = None;
+                ast
+            }
+        };
+        match Facade::parse(SharingLevel::CompatiblePatterns, (*ast).clone(), &[]) {
+            Ok(f) => {
+                let observables = f.sink.legend.iter().skip(1).cloned().collect();
+                self.model = Some(Ok(Rc::new(RefCell::new(f))));
+                let k = self.kasa.get_or_insert_with(|| views::Kasa::new((*ast).clone()));
+                let diagnostics = warnings_of(k);
+                ProjectStatus { ok: true, diagnostics, observables }
+            }
+            Err(l) => {
+                let diagnostics = of_messages(l.clone());
+                self.model = Some(Err(l));
+                self.kasa = None;
+                ProjectStatus { ok: false, diagnostics, observables: Vec::new() }
+            }
+        }
+    }
+
+    /// `SetRuleEnabled`, `RemoveRule` (17f): the KaSa agent's
+    /// `RULE_ENABLE_OR_DISABLE` (KaSaIncremental's permanent removal for
+    /// `permanently`), then the editor's warnings of the new analysis
+    fn toggle_rule(&mut self, enabled: bool, permanently: bool, id: i64) -> ApiResult {
+        let k = self.kasa()?;
+        k.run(|s| Ok((kasa::incremental::enable_or_disable_rule(enabled, permanently, &[id], s)?, ())))?;
+        Ok(Response::Diagnostics(warnings_of(k)))
     }
 
     /// The KaSa session of the project, if it compiled

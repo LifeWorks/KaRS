@@ -1,0 +1,40 @@
+--- a/core/KaSa_rep/export/export.ml
++++ b/core/KaSa_rep/export/export.ml
+@@ -2882,7 +2882,7 @@
+       in
+       let state = set_errors errors state in
+       let state = Remanent_state.set_c_compil cc_compil state in
+-      let state = Remanent_state.set_handler handler state in
++      let state = Remanent_state.reset_patch_memoized_values (Remanent_state.set_handler handler state) in (* UB-166 *)
+       let errors, log_info =
+         StoryProfiling.StoryStats.close_event parameters errors
+           KaSaIncremental_diff None log_info
+--- a/core/KaSa_rep/remanent_state/remanent_state.ml
++++ b/core/KaSa_rep/remanent_state/remanent_state.ml
+@@ -955,3 +955,17 @@
+   { s with patch }
+ 
+ let get_patch s = s.patch
++
++(* UB-166: a model patch changes the rules and variables: the quark map,
++   the influence maps (internal, public and bidirectional, every accuracy)
++   and the positions of the rules and variables computed for the former
++   model are dropped *)
++let reset_patch_memoized_values state =
++  {
++    state with
++    quark_map = None;
++    pos_of_rules_and_vars = None;
++    internal_influence_map = Public_data.AccuracyMap.empty;
++    influence_map = Public_data.AccuracyMap.empty;
++    bidirectional_influence_map = Public_data.AccuracyMap.empty;
++  }
+--- a/core/KaSa_rep/remanent_state/remanent_state.mli
++++ b/core/KaSa_rep/remanent_state/remanent_state.mli
+@@ -519,3 +519,6 @@
+ 
+ val reset_patch :
+   ('global, 'static, 'compile) state -> ('global, 'static, 'compile) state
++
++val reset_patch_memoized_values :
++  ('global, 'static, 'compile) state -> ('global, 'static, 'compile) state

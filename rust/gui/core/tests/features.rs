@@ -154,8 +154,8 @@ fn compare(cli: &[Vec<String>], p: &Plot, until: f64) -> R<usize> {
 fn compil(name: &str, text: &str) -> R<kappa_grammar::ast::ParsingCompil> {
     let mut c = Catalog::create();
     c.file_create(0, name, text.to_string())?;
-    match c.parse(&mut ParserEnv::new()) {
-        Parsed::Ok(ast) => Ok((*ast).clone()),
+    match c.parse(&mut ParserEnv::new(), false) {
+        Parsed::Ok(ast, _) => Ok((*ast).clone()),
         Parsed::Errors(l) => Err(format!("{l:?}")),
         Parsed::Exn(e) => Err(e),
     }

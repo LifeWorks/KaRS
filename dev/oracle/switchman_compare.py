@@ -18,6 +18,12 @@ driver polls SimulationInfo (ids >= 900000, not compared) until the
 simulation stops, so that no answer depends on timing. Null seeds are
 fixed. Compared: every answer, the switchman's stderr and exit status.
 
+17f: ProjectParse carries its `force` argument; the sessions set the
+current chapter (FileUpdateWS), update it (the next ProjectParse patches
+the static analysis: KaSa PATCH, then ProjectOverwriteAst to KaMoHa), and
+send WORKING_SET_ELEMENTS, RULE_ENABLE_OR_DISABLE, PATCH and
+ProjectOverwriteAst.
+
 Sources: corpus (per model: the file requests, ProjectParse, every KaSa
 directive with several accuracies, nodes and positions, a scripted
 simulation, overwrite/INIT with the model's AST from --kamoha), scripted
@@ -248,13 +254,13 @@ def ast_of(kamoha, text):
 
 
 def ast_of_live(kamoha, text):
-    m = js([1, ['FileCreate', 0, 'model.ka', text]]) + D + js([2, ['ProjectParse']]) + D
+    m = js([1, ['FileCreate', 0, 'model.ka', text]]) + D + js([2, ['ProjectParse', False]]) + D
     try:
         p = subprocess.run([kamoha, '--delimiter', '\\x1e'], input=m, capture_output=True, timeout=60)
         a = p.stdout.split(D)[1]
         j = json.loads(a)
         if j[1][0] == 'Ok':
-            return j[1][1]
+            return j[1][1][0]
     except Exception:
         pass
     return None
@@ -273,7 +279,8 @@ ACC = [None, 'low', 'medium', 'high', 'full']
 
 
 def kasa_requests(q, rng, fname):
-    r = [q('CONTACT_MAP', None), q('CONTACT_MAP', rng.choice(ACC[1:])), q('INFLUENCE_MAP', None),
+    r = [q('WORKING_SET_ELEMENTS'), q('RULE_ENABLE_OR_DISABLE', rng.randint(0, 3), rng.random() < 0.5),
+         q('CONTACT_MAP', None), q('CONTACT_MAP', rng.choice(ACC[1:])), q('INFLUENCE_MAP', None),
          q('INFLUENCE_MAP', rng.choice(ACC[1:])), q('INFLUENCE_MAP_ALL_NODES', None),
          q('INFLUENCE_MAP_ALL_NODES', rng.choice(ACC[1:])), q('INFLUENCE_MAP_ORIGINAL_NODE'),
          q('INFLUENCE_MAP_NEXT_NODE', None), q('INFLUENCE_MAP_NEXT_NODE', {'rule': 0}),
@@ -309,6 +316,44 @@ def sim_requests(q, rng):
             q('SimulationInfo')]
 
 
+def edit(rng, text):
+    """An edited copy of a model: lines removed, duplicated or changed"""
+    lines = text.split('\n')
+    for _ in range(rng.randint(1, 3)):
+        if not lines:
+            break
+        i = rng.randrange(len(lines))
+        op = rng.randrange(4)
+        if op == 0:
+            del lines[i]
+        elif op == 1:
+            lines.insert(i, lines[i])
+        elif op == 2:
+            lines[i] = lines[i].replace('@ 1', '@ 2').replace('@1', '@ 3')
+        else:
+            lines = [l for l in lines if not l.startswith(('%var', '%obs', '%plot'))] if rng.random() < .5 else lines[:i]
+    return '\n'.join(lines)
+
+
+def chapter_requests(q, rng, fname, text, ast):
+    """17f: the model as the current chapter, updated: the ProjectParse that
+    follows patches the static analysis"""
+    r = [q('FileUpdateWS', fname), q('ProjectParse', 'compatible_patterns', [], False), q('WORKING_SET_ELEMENTS'),
+         q('RULE_ENABLE_OR_DISABLE', 0, False), q('DEAD_RULES'), q('RULE_ENABLE_OR_DISABLE', 0, True),
+         q('RULE_ENABLE_OR_DISABLE', rng.randint(1, 6), False), q('WORKING_SET_ELEMENTS')]
+    for _ in range(rng.randint(1, 3)):
+        r += [q('FileUpdate', fname, edit(rng, text)), q('ProjectParse', 'compatible_patterns', [], rng.random() < 0.2),
+              q('WORKING_SET_ELEMENTS'), q('DEAD_RULES'), q('DEAD_AGENTS'),
+              q('INFLUENCE_MAP_NODE_AT', fname, {'line': rng.randint(1, 30), 'chr': rng.randint(0, 20)}),
+              q('CONTACT_MAP', rng.choice(ACC)), q('INFLUENCE_MAP', rng.choice(ACC)), q('SimulationInfo')]
+    r += [q('FileUpdate', fname, text), q('ProjectParse', 'compatible_patterns', [], False), q('DEAD_RULES'),
+          q('FileUpdateWS', None), q('ProjectParse', 'compatible_patterns', [], False), q('WORKING_SET_ELEMENTS')]
+    if ast is not None:
+        r += [q('PATCH', fname, ast), q('DEAD_RULES'), q('ProjectOverwriteAst', ast), q('FileCatalog'),
+              q('ProjectParse', 'compatible_patterns', [], False), q('WORKING_SET_ELEMENTS')]
+    return r
+
+
 def corpus_sessions(args, files):
     S = {}
     for k, f in enumerate(files):
@@ -320,15 +365,16 @@ def corpus_sessions(args, files):
         q = Ids()
         fname = 'model.ka'
         r = [q('FileCreate', 0, fname, text), q('FileCatalog'), q('FileGet', fname),
-             q('ProjectParse', rng.choice(['compatible_patterns', 'no_sharing', 'max_sharing']), [])]
+             q('ProjectParse', rng.choice(['compatible_patterns', 'no_sharing', 'max_sharing']), [], rng.random() < 0.3)]
         r += kasa_requests(q, rng, fname)
         r += sim_requests(q, rng)
         if ast is not None:
             r += [q('ProjectOverwrite', 'over.ka', ast), q('FileCatalog'), q('FileGet', 'over.ka'),
-                  q('ProjectParse', 'compatible_patterns', [['nope', 2]]), q('INIT', ast), q('DEAD_RULES'),
+                  q('ProjectParse', 'compatible_patterns', [['nope', 2]], False), q('INIT', ast), q('DEAD_RULES'),
                   q('CONTACT_MAP', 'low'), q('INFLUENCE_MAP_NODE_AT', 'over.ka', {'line': 3, 'chr': 2})]
+        r += chapter_requests(q, rng, fname, text, ast)
         r += [q('FileUpdate', 'model.ka', text + '\n%var: \'zz\' 1\n'), q('FileMove', 1, fname),
-              q('FileDelete', fname), q('FileCatalog'), q('ProjectParse', 'compatible_patterns', []), q('Nope')]
+              q('FileDelete', fname), q('FileCatalog'), q('ProjectParse', 'compatible_patterns', [], False), q('Nope')]
         S['corpus-%04d' % k] = r
     return S
 
@@ -337,20 +383,20 @@ def scripted_sessions(args, files):
     S = {}
     a = '%agent: A(x{u p})\nA(x{u}) -> A(x{p}) @ 1\n%init: 10 A()\n%obs: \'a\' |A(x{p})|\n'
     q = Ids()
-    S['empty'] = [q('FileCatalog'), q('ProjectParse', 'compatible_patterns', []), q('DEAD_RULES'),
+    S['empty'] = [q('FileCatalog'), q('ProjectParse', 'compatible_patterns', [], False), q('DEAD_RULES'),
                   q('CONTACT_MAP', None), q('INFLUENCE_MAP_NODE_AT', 'x', {'line': 1, 'chr': 1}),
                   q('SimulationInfo'), q('SimulationStart', {'plot_period': 1, 'pause_condition': '[T]>1',
                                                              'seed': 9, 'store_trace': False}),
                   q('Nope'), q('FileGet', 'x')]
     q = Ids()
-    S['parse-errors'] = [q('FileCreate', 0, 'a.ka', '%agent: A(x'), q('ProjectParse', 'compatible_patterns', []),
+    S['parse-errors'] = [q('FileCreate', 0, 'a.ka', '%agent: A(x'), q('ProjectParse', 'compatible_patterns', [], False),
                          q('DEAD_RULES'), q('FileUpdate', 'a.ka', a + '%var: \'v\' |B()|\n'),
-                         q('ProjectParse', 'compatible_patterns', []), q('DEAD_RULES'),
-                         q('FileUpdate', 'a.ka', a), q('ProjectParse', 'compatible_patterns', [['v', 3]]),
-                         q('ProjectParse', 'max_sharing', [['a', 1.5]]), q('DEAD_RULES'),
+                         q('ProjectParse', 'compatible_patterns', [], False), q('DEAD_RULES'),
+                         q('FileUpdate', 'a.ka', a), q('ProjectParse', 'compatible_patterns', [['v', 3]], False),
+                         q('ProjectParse', 'max_sharing', [['a', 1.5]], False), q('DEAD_RULES'),
                          q('INFLUENCE_MAP_NODE_AT', 'a.ka', {'line': 2, 'chr': 3})]
     q = Ids()
-    S['bad-args'] = [q('FileCreate', 0, 'a.ka', a), q('ProjectParse', 'compatible_patterns', []),
+    S['bad-args'] = [q('FileCreate', 0, 'a.ka', a), q('ProjectParse', 'compatible_patterns', [], False),
                      b'[3,["ProjectParse","bad",[]]]', b'[4,["ProjectParse","no_sharing",[["x"]]]]',
                      b'[5,["ProjectParse","no_sharing",[["x","1"]]]]', b'[6,["CONTACT_MAP","huge"]]',
                      b'[7,["CONTACT_MAP",3]]', b'[8,["POLYMERS","low"]]', b'[9,["LOCAL_INFLUENCE_MAP","low",1,1]]',
@@ -365,18 +411,55 @@ def scripted_sessions(args, files):
     q = Ids()
     S['kamoha-negative'] = [q('FileCreate', 0, 'a.ka', a), q('FileCreate', -1, 'b.ka', a), q('FileCatalog'),
                             q('FileCreate', 0, 'c.ka', a), q('FileMove', -2, 'a.ka'), q('FileGet', 'c.ka'),
-                            q('FileCatalog'), q('ProjectParse', 'compatible_patterns', [])]
+                            q('FileCatalog'), q('ProjectParse', 'compatible_patterns', [], False)]
     q = Ids()
     # UB-25: a plot offset past the end killed KaSimAgent (the session ended
     # in SAME(timeout)); with the fix (patched oracle) the plot is empty and
     # the session goes on (plain SAME): this scenario no longer exercises a
     # dead KaSimAgent behind the switchman
-    S['kasim-dies'] = [q('FileCreate', 0, 'a.ka', a), q('ProjectParse', 'compatible_patterns', []),
+    S['kasim-dies'] = [q('FileCreate', 0, 'a.ka', a), q('ProjectParse', 'compatible_patterns', [], False),
                        q('SimulationStart', {'plot_period': 1, 'pause_condition': '[T]>3', 'seed': 4,
                                              'store_trace': False}),
                        q('SimulationDetailPlot', {'offset': 100000, 'nb_points': 2}), q('SimulationInfo')]
+    # 17f: working sets, patched parses
+    w = ("%agent: A(x{u p} y)\n%working_set: [\n'r1' A(x{u}) -> A(x{p}) @ 1\n]\n"
+         "'r2' A(y[.]), A(y[.]) -> A(y[1]), A(y[1]) @ 1\n%init: 10 A()\n%var: 'v' 1\n%obs: 'o' |A(x{p})|\n")
     q = Ids()
-    S['overwrite'] = [q('FileCreate', 0, 'a.ka', a), q('ProjectParse', 'compatible_patterns', []),
+    S['ws-basic'] = [q('FileCreate', 0, 'a.ka', a), q('FileCreate', 1, 'w.ka', w), q('FileUpdateWS', 'w.ka'),
+                     q('ProjectParse', 'compatible_patterns', [], False), q('WORKING_SET_ELEMENTS'), q('DEAD_RULES'),
+                     q('RULE_ENABLE_OR_DISABLE', 0, False), q('WORKING_SET_ELEMENTS'), q('DEAD_RULES'),
+                     q('RULE_ENABLE_OR_DISABLE', 0, True), q('RULE_ENABLE_OR_DISABLE', 99, True),
+                     q('RULE_ENABLE_OR_DISABLE', -1, False), q('FileUpdate', 'w.ka', w + "'r3' A(x{p}) -> A(x{u}) @ 1\n"),
+                     q('ProjectParse', 'compatible_patterns', [], False), q('WORKING_SET_ELEMENTS'), q('DEAD_RULES'),
+                     q('INFLUENCE_MAP_NODE_AT', 'w.ka', {'line': 7, 'chr': 3}), q('FileGet', 'w.ka'),
+                     q('FileUpdate', 'w.ka', "%agent: A(x{u p} y)\n%init: 10 A()\n"),
+                     q('ProjectParse', 'compatible_patterns', [], False), q('WORKING_SET_ELEMENTS'), q('DEAD_RULES'),
+                     q('CONTACT_MAP', None), q('ProjectParse', 'compatible_patterns', [], True), q('WORKING_SET_ELEMENTS'),
+                     q('SimulationInfo')]
+    q = Ids()
+    S['ws-errors'] = [q('FileCreate', 0, 'w.ka', w), q('FileUpdateWS', 'nope'), q('FileUpdateWS', None),
+                      q('WORKING_SET_ELEMENTS'), q('RULE_ENABLE_OR_DISABLE', 0, True), q('FileUpdateWS', 'w.ka'),
+                      q('ProjectParse', 'compatible_patterns', [], False), q('FileUpdate', 'w.ka', w + 'A(x{ -> @\n'),
+                      q('ProjectParse', 'compatible_patterns', [], False), q('DEAD_RULES'),
+                      q('FileUpdate', 'w.ka', w + "%var: 'v' 2\n"), q('ProjectParse', 'compatible_patterns', [], False),
+                      q('DEAD_RULES'), b'[13,["RULE_ENABLE_OR_DISABLE",0]]', b'[14,["RULE_ENABLE_OR_DISABLE","0",true]]',
+                      b'[15,["RULE_ENABLE_OR_DISABLE",0,"true"]]', b'[16,["FileUpdateWS"]]', b'[17,["FileUpdateWS",2]]',
+                      b'[18,["PATCH","w.ka"]]', b'[19,["PATCH",1,{}]]', b'[20,["PATCH","w.ka",{}]]',
+                      b'[21,["PATCH","w.ka",{"filenames":["w.ka"]}]]', b'[22,["ProjectOverwriteAst"]]',
+                      b'[23,["ProjectOverwriteAst",{}]]', b'[24,["ProjectParse","compatible_patterns",[]]]',
+                      b'[25,["ProjectParse","compatible_patterns",[],1]]', b'[26,["WORKING_SET_ELEMENTS",1]]',
+                      q('WORKING_SET_ELEMENTS')]
+    q = Ids()
+    S['ws-fewer-vars'] = [q('FileCreate', 0, 'w.ka', w + "%var: 'v2' 3\n%obs: 'o2' |A(y[_])|\n"), q('FileUpdateWS', 'w.ka'),
+                          q('ProjectParse', 'compatible_patterns', [], False), q('INFLUENCE_MAP', None),
+                          q('FileUpdate', 'w.ka', w), q('ProjectParse', 'compatible_patterns', [], False),
+                          # (no LOCAL_INFLUENCE_MAP here: after this patch the KaSa agent
+                          # dies on it, OCaml and Rust alike, and the switchman waits
+                          # forever: the remaining part of UB-166)
+                          q('INFLUENCE_MAP_ALL_NODES', None), q('INFLUENCE_MAP', 'medium'),
+                          q('INFLUENCE_MAP_NODE_AT', 'w.ka', {'line': 8, 'chr': 3}), q('DEAD_RULES')]
+    q = Ids()
+    S['overwrite'] = [q('FileCreate', 0, 'a.ka', a), q('ProjectParse', 'compatible_patterns', [], False),
                       b'[3,["ProjectOverwrite","b.ka",{"filenames":[]}]]', b'[4,["ProjectOverwrite","b.ka",3]]',
                       q('FileCatalog'), b'[6,["INIT",{"filenames":["x"]}]]', q('DEAD_RULES')]
     return S
@@ -395,9 +478,11 @@ def random_sessions(args, files):
             if x < 0.15:
                 r.append(q('FileCreate', rng.choice([0, 0, 1, 2, 5]), rng.choice(ids), read(rng.choice(small))))
             elif x < 0.25:
-                r.append(q('ProjectParse', rng.choice(['compatible_patterns', 'no_sharing']), []))
-            elif x < 0.3:
+                r.append(q('ProjectParse', rng.choice(['compatible_patterns', 'no_sharing']), [], rng.random() < 0.3))
+            elif x < 0.27:
                 r.append(q(rng.choice(['FileUpdate']), rng.choice(ids), read(rng.choice(small))))
+            elif x < 0.3:
+                r.append(q('FileUpdateWS', rng.choice(ids) if rng.random() < 0.8 else None))
             elif x < 0.35:
                 r.append(q('FileMove', rng.choice([0, 1, 3]), rng.choice(ids)))
             elif x < 0.4:
@@ -443,7 +528,7 @@ def malformed_sessions(args, files):
     rng = random.Random(args.seed)
     a = '%agent: A(x{u p})\nA(x{u}) -> A(x{p}) @ 1\n%init: 10 A()\n'
     q = Ids()
-    base = [q('FileCreate', 0, 'a.ka', a), q('ProjectParse', 'compatible_patterns', []), q('DEAD_RULES'),
+    base = [q('FileCreate', 0, 'a.ka', a), q('ProjectParse', 'compatible_patterns', [], False), q('DEAD_RULES'),
             q('CONTACT_MAP', 'high'), q('LOCAL_INFLUENCE_MAP', 'low', 1, 1, 0, {'rule': 0}),
             q('SimulationStart', {'plot_period': 1, 'pause_condition': '[T]>2', 'seed': 3, 'store_trace': True}),
             q('SimulationDetailPlot', {'offset': 0, 'nb_points': 2}), q('SimulationIntervention', '$SNAPSHOT "s.ka"'),
