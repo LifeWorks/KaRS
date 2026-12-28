@@ -95,7 +95,7 @@ impl<const K: usize> Internalize<K> {
     /// `export_handler error`
     pub fn export_handler(error: Errors) -> (Errors, Option<Handler>) {
         match Self::handler() {
-            None => warn(&Self::parameter(), error, (FILE, 1085), "", Exn::Exit, None),
+            None => warn(&Self::parameter(), error, (FILE, 1089), "", Exn::Exit, None),
             Some(h) => (error, Some(h)),
         }
     }
@@ -116,7 +116,7 @@ impl<const K: usize> Internalize<K> {
         let (error2, output) = crate::mvbdu_wrapper::USED
             .with(|u| make::init_used(&u[Self::SLOT], parameters, error.clone()));
         STATE.with(|s| s[K].borrow_mut().parameter = Some(parameters.clone()));
-        Self::check(1101, error, &error2, output)
+        Self::check(1105, error, &error2, output)
     }
 
     /// `is_init ()`
@@ -165,22 +165,22 @@ impl<const K: usize> Internalize<K> {
     }
 
     pub fn mvbdu_true() -> Mvbdu {
-        Self::lift(1126, make::mvbdu_true)
+        Self::lift(1130, make::mvbdu_true)
     }
     pub fn mvbdu_false() -> Mvbdu {
-        Self::lift(1127, make::mvbdu_false)
+        Self::lift(1131, make::mvbdu_false)
     }
     pub fn mvbdu_id(x: &Mvbdu) -> Mvbdu {
-        Self::lift(1136, |p, h, e| make::mvbdu_id(p, h, e, x))
+        Self::lift(1140, |p, h, e| make::mvbdu_id(p, h, e, x))
     }
     pub fn mvbdu_not(x: &Mvbdu) -> Mvbdu {
-        Self::lift(1137, |p, h, e| via_m!(Self::OPT, mvbdu_not(p, h, e, x)))
+        Self::lift(1141, |p, h, e| via_m!(Self::OPT, mvbdu_not(p, h, e, x)))
     }
     pub fn mvbdu_height(x: &Mvbdu) -> i64 {
-        Self::lift(1138, |p, h, e| make::mvbdu_height(p, h, e, x))
+        Self::lift(1142, |p, h, e| make::mvbdu_height(p, h, e, x))
     }
     pub fn mvbdu_width(x: &Mvbdu) -> i64 {
-        Self::lift(1139, |p, h, e| make::mvbdu_width(p, h, e, x))
+        Self::lift(1143, |p, h, e| make::mvbdu_width(p, h, e, x))
     }
     pub fn mvbdu_unary_true(_x: &Mvbdu) -> Mvbdu {
         Self::mvbdu_true()
@@ -195,13 +195,13 @@ impl<const K: usize> Internalize<K> {
         Self::mvbdu_false()
     }
     pub fn mvbdu_and(x: &Mvbdu, y: &Mvbdu) -> Mvbdu {
-        Self::lift(1166, |p, h, e| via_m!(Self::OPT, mvbdu_and(p, h, e, x, y)))
+        Self::lift(1170, |p, h, e| via_m!(Self::OPT, mvbdu_and(p, h, e, x, y)))
     }
     pub fn mvbdu_or(x: &Mvbdu, y: &Mvbdu) -> Mvbdu {
-        Self::lift(1167, |p, h, e| via_m!(Self::OPT, mvbdu_or(p, h, e, x, y)))
+        Self::lift(1171, |p, h, e| via_m!(Self::OPT, mvbdu_or(p, h, e, x, y)))
     }
     pub fn mvbdu_nand(x: &Mvbdu, y: &Mvbdu) -> Mvbdu {
-        Self::lift(1168, |p, h, e| make::mvbdu_nand(p, h, e, x, y))
+        Self::lift(1172, |p, h, e| make::mvbdu_nand(p, h, e, x, y))
     }
     pub fn mvbdu_snd(_x: &Mvbdu, y: &Mvbdu) -> Mvbdu {
         y.clone()
@@ -216,63 +216,67 @@ impl<const K: usize> Internalize<K> {
         Self::mvbdu_not(x)
     }
     pub fn mvbdu_xor(x: &Mvbdu, y: &Mvbdu) -> Mvbdu {
-        Self::lift(1173, |p, h, e| via_m!(Self::OPT, mvbdu_xor(p, h, e, x, y)))
+        Self::lift(1177, |p, h, e| via_m!(Self::OPT, mvbdu_xor(p, h, e, x, y)))
     }
     pub fn mvbdu_nor(x: &Mvbdu, y: &Mvbdu) -> Mvbdu {
-        Self::lift(1174, |p, h, e| via_m!(Self::OPT, mvbdu_nor(p, h, e, x, y)))
+        Self::lift(1178, |p, h, e| via_m!(Self::OPT, mvbdu_nor(p, h, e, x, y)))
     }
     pub fn mvbdu_imply(x: &Mvbdu, y: &Mvbdu) -> Mvbdu {
-        Self::lift(1175, |p, h, e| {
+        Self::lift(1179, |p, h, e| {
             via_m!(Self::OPT, mvbdu_imply(p, h, e, x, y))
         })
     }
     pub fn mvbdu_nimply(x: &Mvbdu, y: &Mvbdu) -> Mvbdu {
-        Self::lift(1176, |p, h, e| {
+        Self::lift(1180, |p, h, e| {
             via_m!(Self::OPT, mvbdu_nimply(p, h, e, x, y))
         })
     }
     pub fn mvbdu_rev_imply(x: &Mvbdu, y: &Mvbdu) -> Mvbdu {
-        Self::lift(1177, |p, h, e| {
+        Self::lift(1181, |p, h, e| {
             via_m!(Self::OPT, mvbdu_rev_imply(p, h, e, x, y))
         })
     }
     pub fn mvbdu_nrev_imply(x: &Mvbdu, y: &Mvbdu) -> Mvbdu {
-        Self::lift(1178, |p, h, e| {
+        Self::lift(1182, |p, h, e| {
             via_m!(Self::OPT, mvbdu_nrev_imply(p, h, e, x, y))
         })
     }
     pub fn mvbdu_equiv(x: &Mvbdu, y: &Mvbdu) -> Mvbdu {
-        Self::lift(1179, |p, h, e| {
+        Self::lift(1183, |p, h, e| {
             via_m!(Self::OPT, mvbdu_equiv(p, h, e, x, y))
         })
     }
     pub fn mvbdu_redefine(x: &Mvbdu, l: &HconsedAssociationList) -> Mvbdu {
-        Self::lift(1180, |p, h, e| make::mvbdu_redefine(p, h, e, x, l))
+        Self::lift(1184, |p, h, e| make::mvbdu_redefine(p, h, e, x, l))
     }
     pub fn mvbdu_redefine_range(x: &Mvbdu, l: &HconsedRangeList) -> Mvbdu {
-        Self::lift(1181, |p, h, e| make::mvbdu_redefine_range(p, h, e, x, l))
+        Self::lift(1185, |p, h, e| make::mvbdu_redefine_range(p, h, e, x, l))
     }
     pub fn mvbdu_rename(x: &Mvbdu, l: &HconsedRenamingList) -> Mvbdu {
-        Self::lift(1182, |p, h, e| make::mvbdu_rename(p, h, e, x, l))
+        Self::lift(1186, |p, h, e| make::mvbdu_rename(p, h, e, x, l))
     }
     pub fn mvbdu_project_keep_only(x: &Mvbdu, l: &HconsedVariablesList) -> Mvbdu {
-        Self::lift(1183, |p, h, e| make::mvbdu_project_keep_only(p, h, e, x, l))
+        Self::lift(1188, |p, h, e| make::mvbdu_project_keep_only(p, h, e, x, l))
     }
     pub fn mvbdu_project_abstract_away(x: &Mvbdu, l: &HconsedVariablesList) -> Mvbdu {
-        Self::lift(1186, |p, h, e| {
+        Self::lift(1191, |p, h, e| {
             make::mvbdu_project_abstract_away(p, h, e, x, l)
         })
     }
+    /// upstream 9eab3046a (`Optimize` includes `Make`'s)
+    pub fn mvbdu_definitely_remove(x: &Mvbdu, l: &HconsedVariablesList) -> Mvbdu {
+        Self::lift(1187, |p, h, e| make::mvbdu_definitely_remove(p, h, e, x, l))
+    }
     pub fn build_association_list(l: &[(i64, i64)]) -> HconsedAssociationList {
-        Self::lift(1188, |p, h, e| make::build_association_list(p, h, e, l))
+        Self::lift(1193, |p, h, e| make::build_association_list(p, h, e, l))
     }
     pub fn build_sorted_association_list(l: &[(i64, i64)]) -> HconsedAssociationList {
-        Self::lift(1191, |p, h, e| {
+        Self::lift(1196, |p, h, e| {
             make::build_sorted_association_list(p, h, e, l)
         })
     }
     pub fn build_reverse_sorted_association_list(l: &[(i64, i64)]) -> HconsedAssociationList {
-        Self::lift(1194, |p, h, e| {
+        Self::lift(1199, |p, h, e| {
             make::build_reverse_sorted_association_list(p, h, e, l)
         })
     }
@@ -280,18 +284,18 @@ impl<const K: usize> Internalize<K> {
         Self::build_association_list(&[])
     }
     pub fn build_renaming_list(l: &[(i64, i64)]) -> HconsedRenamingList {
-        Self::lift(1197, |p, h, e| make::build_renaming_list(p, h, e, l))
+        Self::lift(1202, |p, h, e| make::build_renaming_list(p, h, e, l))
     }
     pub fn build_sorted_renaming_list(l: &[(i64, i64)]) -> HconsedRenamingList {
-        Self::lift(1200, |p, h, e| make::build_sorted_renaming_list(p, h, e, l))
+        Self::lift(1205, |p, h, e| make::build_sorted_renaming_list(p, h, e, l))
     }
     pub fn build_reverse_sorted_renaming_list(l: &[(i64, i64)]) -> HconsedRenamingList {
-        Self::lift(1203, |p, h, e| {
+        Self::lift(1208, |p, h, e| {
             make::build_reverse_sorted_renaming_list(p, h, e, l)
         })
     }
     pub fn mvbdu_to_formula(cartesian_decomposition: bool, x: &Mvbdu) -> Formula<i64> {
-        Self::lift(1206, |p, h, e| {
+        Self::lift(1211, |p, h, e| {
             make::mvbdu_to_formula(cartesian_decomposition, p, h, e, x)
         })
     }
@@ -299,13 +303,13 @@ impl<const K: usize> Internalize<K> {
         Self::build_renaming_list(&[])
     }
     pub fn build_range_list(l: &[(i64, Range)]) -> HconsedRangeList {
-        Self::lift(1209, |p, h, e| make::build_range_list(p, h, e, l))
+        Self::lift(1214, |p, h, e| make::build_range_list(p, h, e, l))
     }
     pub fn build_sorted_range_list(l: &[(i64, Range)]) -> HconsedRangeList {
-        Self::lift(1210, |p, h, e| make::build_sorted_range_list(p, h, e, l))
+        Self::lift(1215, |p, h, e| make::build_sorted_range_list(p, h, e, l))
     }
     pub fn build_reverse_sorted_range_list(l: &[(i64, Range)]) -> HconsedRangeList {
-        Self::lift(1213, |p, h, e| {
+        Self::lift(1218, |p, h, e| {
             make::build_reverse_sorted_range_list(p, h, e, l)
         })
     }
@@ -357,15 +361,15 @@ impl<const K: usize> Internalize<K> {
         Self::mvbdu_redefine_range(&t, &l)
     }
     pub fn build_variables_list(l: &[i64]) -> HconsedVariablesList {
-        Self::lift(1235, |p, h, e| make::build_variables_list(p, h, e, l))
+        Self::lift(1240, |p, h, e| make::build_variables_list(p, h, e, l))
     }
     pub fn build_sorted_variables_list(l: &[i64]) -> HconsedVariablesList {
-        Self::lift(1238, |p, h, e| {
+        Self::lift(1243, |p, h, e| {
             make::build_sorted_variables_list(p, h, e, l)
         })
     }
     pub fn build_reverse_sorted_variables_list(l: &[i64]) -> HconsedVariablesList {
-        Self::lift(1241, |p, h, e| {
+        Self::lift(1246, |p, h, e| {
             make::build_reverse_sorted_variables_list(p, h, e, l)
         })
     }
@@ -376,47 +380,47 @@ impl<const K: usize> Internalize<K> {
         l1: &HconsedVariablesList,
         l2: &HconsedVariablesList,
     ) -> HconsedVariablesList {
-        Self::lift(1246, |p, h, e| make::merge_variables_lists(p, h, e, l1, l2))
+        Self::lift(1251, |p, h, e| make::merge_variables_lists(p, h, e, l1, l2))
     }
     pub fn nbr_variables(l: &HconsedVariablesList) -> i64 {
-        Self::lift(1248, |p, h, e| make::nbr_variables(p, h, e, l))
+        Self::lift(1253, |p, h, e| make::nbr_variables(p, h, e, l))
     }
     pub fn overwrite_association_lists(
         l1: &HconsedAssociationList,
         l2: &HconsedAssociationList,
     ) -> HconsedAssociationList {
-        Self::lift(1251, |p, h, e| {
+        Self::lift(1256, |p, h, e| {
             make::overwrite_association_lists(p, h, e, l1, l2)
         })
     }
     pub fn variables_list_of_mvbdu(x: &Mvbdu) -> HconsedVariablesList {
-        Self::lift(1253, |p, h, e| make::variables_list_of_mvbdu(p, h, e, x))
+        Self::lift(1258, |p, h, e| make::variables_list_of_mvbdu(p, h, e, x))
     }
     pub fn mvbdu_cartesian_abstraction(x: &Mvbdu) -> Vec<Mvbdu> {
-        Self::lift(1256, |p, h, e| {
+        Self::lift(1261, |p, h, e| {
             make::mvbdu_cartesian_abstraction(p, h, e, x)
         })
     }
     pub fn extensional_of_association_list(l: &HconsedAssociationList) -> Rc<Vec<(i64, i64)>> {
-        Self::lift(1259, |p, h, e| {
+        Self::lift(1264, |p, h, e| {
             make::extensional_of_association_list(p, h, e, l)
         })
     }
     pub fn extensional_of_variables_list(l: &HconsedVariablesList) -> Rc<Vec<i64>> {
-        Self::lift(1262, |p, h, e| {
+        Self::lift(1267, |p, h, e| {
             make::extensional_of_variables_list(p, h, e, l)
         })
     }
     pub fn extensional_of_mvbdu(x: &Mvbdu) -> Rc<Vec<Vec<(i64, i64)>>> {
-        Self::lift(1265, |p, h, e| make::extensional_of_mvbdu(p, h, e, x))
+        Self::lift(1270, |p, h, e| make::extensional_of_mvbdu(p, h, e, x))
     }
     pub fn mvbdu_full_cartesian_decomposition(x: &Mvbdu) -> Vec<Mvbdu> {
-        Self::lift(1268, |p, h, e| {
+        Self::lift(1273, |p, h, e| {
             via_m!(Self::OPT, mvbdu_full_cartesian_decomposition(p, h, e, x))
         })
     }
     pub fn mvbdu_cartesian_decomposition_depth(x: &Mvbdu, int: i64) -> (Option<Mvbdu>, Vec<Mvbdu>) {
-        Self::lift(1271, |p, h, e| {
+        Self::lift(1276, |p, h, e| {
             via_m!(
                 Self::OPT,
                 mvbdu_cartesian_decomposition_depth(p, h, e, x, int)

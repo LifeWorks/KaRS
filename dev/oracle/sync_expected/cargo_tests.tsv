@@ -1,22 +1,7 @@
 # Expected differences of harness cargo_tests between the Rust port (base version)
 # and the new upstream oracle (dev/oracle/sync_expected/check.py; UPSTREAM_SYNC.md).
 # CASE<TAB>CLASS
+compare_ocaml::malformed_traces_match	new-corpus
 oracle_frontend::frontend_vs_oracle_kasa_frontend	kasa-stage
 oracle_influence::<exit 124>	kasa-stage
-oracle_misc::graphs_matches	data-structures
-oracle_misc::hash_matches	line-shifts
-oracle_misc::union_find_nearly_inf	line-shifts
-oracle_misc::union_find_quick_nearly_inf	line-shifts
-oracle_mvbdu::mvbdu_vs_oracle_kasa_mvbdu	line-shifts
 oracle_reachability::reachability_vs_oracle_kasa_reachability	kasa-stage
-oracle_setmap::map_wrapper_int_setmap	line-shifts
-oracle_storage::int_int_storage	data-structures
-oracle_storage::int_storage_imperatif	data-structures
-oracle_storage::nearly_inf_imperatif	data-structures
-oracle_storage::nearly_inf_int_int_int_storage	data-structures
-oracle_storage::nearly_inf_int_int_storage	data-structures
-oracle_storage::quick_key_list_int_storage	data-structures
-oracle_storage::quick_nearly_inf_imperatif	data-structures
-sanity_test::sanity_test_expected	kasa-stage
-# (17c, uncommitted) kept although it passed in the last 17c run (out4): the KaStor mutant segfault is intermittent (failed in out3, 1 of 40 runs)
-compare_ocaml::malformed_traces_match	new-corpus

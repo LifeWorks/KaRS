@@ -9,8 +9,9 @@ use kappa_logging::channel::{Fmt, OutChannel};
 use kappa_logging::graph_loggers_sig::{Color, Headkind, Shape};
 use std::cell::RefCell;
 
-pub const DATE: &str = "<2015.01.23";
-pub const VERSION: &str = "4.01";
+// upstream 9eab3046a (17d, uncommitted)
+pub const DATE: &str = "<2016.04.03";
+pub const VERSION: &str = "4.01 (incremental)";
 
 /// The `ref`s of config.ml
 #[derive(Debug, Clone)]
@@ -117,6 +118,12 @@ pub struct Config {
     pub backdoor_timing: bool,
     pub backdoor_file: String,
     pub backdoor_directory: String,
+    // choosing a working set (for the incremental analysis; upstream
+    // 9eab3046a, options only: the incremental engine is not ported)
+    pub current_chapter: Vec<String>,
+    pub rules_in_working_set: Vec<i64>,
+    pub rules_to_remove: Vec<i64>,
+    pub do_restart_fixpoint_iterations: bool,
 }
 
 impl Default for Config {
@@ -216,6 +223,10 @@ impl Default for Config {
             backdoor_timing: false,
             backdoor_file: "benchmark.tex".into(),
             backdoor_directory: String::new(),
+            current_chapter: Vec::new(),
+            rules_in_working_set: Vec::new(),
+            rules_to_remove: Vec::new(),
+            do_restart_fixpoint_iterations: true,
         }
     }
 }

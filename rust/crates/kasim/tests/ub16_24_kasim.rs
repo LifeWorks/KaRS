@@ -88,17 +88,11 @@ fn ub16_species_of_file_name_in_order() {
 #[test]
 fn ub150_snapshot_counter_values_and_read_back() {
     let d = work("ub150");
-    // syntax 3: the syntax-4 parser rejects counter values in %init and in
-    // the rhs of a rule since upstream 9eab3046a (UB-157)
-    std::fs::write(
-        d.join("model.ka"),
-        "%agent: A(c:5+=10, x~u~p)\n%init: 3 A(x~u)\n%init: 2 A(c:7, x~u)\nA(x~u) -> A(x~p, c += 1) @ 1\n%mod: [E] = 1 do $SNAPSHOT \"s1.ka\"\n",
-    )
-    .unwrap();
-    let o = run(
+    let sig = "%agent: A(c{=5 / +=10}, x{u p})\n";
+    let o = kasim(
         &d,
-        &["-i", "model.ka", "-mode", "batch", "-syntax", "3", "-seed", "1", "-u", "event", "-l", "3", "-d", "out"],
-        None,
+        &format!("{sig}%init: 3 A(x{{u}})\n%init: 2 A(c{{=7}}, x{{u}})\nA(x{{u}}) -> A(x{{p}}, c{{+=1}}) @ 1\n%mod: [E] = 1 do $SNAPSHOT \"s1.ka\";\n"),
+        &["-seed", "1", "-u", "event", "-l", "3"],
     );
     assert_eq!(o.status, Some(0), "{}", o.stderr);
     let s = read(&d, "out/s1.ka");
@@ -107,13 +101,10 @@ fn ub150_snapshot_counter_values_and_read_back() {
     let vals: Vec<&str> = s.lines().filter(|l| l.starts_with("%init:")).collect();
     assert!(vals.iter().all(|l| ["c{=5}", "c{=6}", "c{=7}", "c{=8}"].iter().any(|c| l.contains(c))), "{s}");
     assert!(!s.contains("c{=0}") && !s.contains("c{=1}") && !s.contains("c{=2}"), "{s}");
-    // the snapshot (syntax 4) no longer reads back: its counter values are
-    // rejected by the syntax-4 parser's checks (UB-157)
-    let sig = "%agent: A(c{=5 / +=10}, x{u p})\n";
+    // the snapshot reads back with the same signature
     std::fs::write(d.join("back.ka"), format!("{sig}{s}")).unwrap();
     let o2 = run(&d, &["-i", "back.ka", "-mode", "batch", "-syntax", "4", "-seed", "1", "-l", "0", "-d", "out2"], None);
-    let msg = format!("{}{}", o2.stdout, o2.stderr);
-    assert!(msg.contains("Counter should not be tested in the rhs of a rule."), "{msg}");
+    assert_eq!(o2.status, Some(0), "{}", o2.stderr);
 }
 
 #[test]

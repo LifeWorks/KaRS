@@ -69,6 +69,7 @@ const WRITTEN: &[Opt] = &[
     Opt { key: "--debugging-mode", spec: Spec::Bool(|c| &mut c.trace), msg: "dump debugging information", cats: &[(DEBUG, 3)], level: Level::Hidden },
     Opt { key: "--unsafe-mode", spec: Spec::Bool(|c| &mut c.unsafe_), msg: "exceptions are gathered at the end of the computation, instead of halting it ", cats: &[(DEBUG, 4)], level: Level::Expert },
     Opt { key: "--print-efficiency", spec: Spec::Bool(|c| &mut c.print_efficiency), msg: "prompt CPU time and various datas", cats: &[(DEBUG, 5)], level: Level::Expert },
+    Opt { key: "--do-restart-fixpoint-iterations", spec: Spec::Bool(|c| &mut c.do_restart_fixpoint_iterations), msg: "if false -> do not restart itterations in incremental analysis", cats: &[], level: Level::Hidden },
     Opt { key: "--backdoor-dump-nbr-rules", spec: Spec::Bool(|c| &mut c.backdoor_nbr_of_rules), msg: "dump the number of rules", cats: &[], level: Level::Hidden },
     Opt { key: "--backdoor-dump-nbr-constraints", spec: Spec::Bool(|c| &mut c.backdoor_nbr_of_constraints), msg: "dump the number of refinement constraints", cats: &[], level: Level::Hidden },
     Opt { key: "--backdoor-dump-nbr-nr-constraints", spec: Spec::Bool(|c| &mut c.backdoor_nbr_of_nr_constraints), msg: "dump the number of non relational refinement constraints", cats: &[], level: Level::Hidden },
@@ -80,7 +81,11 @@ const WRITTEN: &[Opt] = &[
     Opt { key: "--backdoor-dump-average-scc", spec: Spec::Bool(|c| &mut c.backdoor_average_size_of_scc), msg: "dump the average size of strongly connected components", cats: &[], level: Level::Hidden },
     Opt { key: "--backdoor-dump-timing", spec: Spec::Bool(|c| &mut c.backdoor_timing), msg: "dump CPU time", cats: &[], level: Level::Hidden },
     Opt { key: "--backdoor-file", spec: Spec::String(|c| &mut c.backdoor_file), msg: "select the file to dump backdoor information", cats: &[], level: Level::Hidden },
-    Opt { key: "--backdoor-directory", spec: Spec::String(|c| &mut c.backdoor_directory), msg: "select the directory for the file to dump backdoor information", cats: &[], level: Level::Hidden },];
+    Opt { key: "--backdoor-directory", spec: Spec::String(|c| &mut c.backdoor_directory), msg: "select the directory for the file to dump backdoor information", cats: &[], level: Level::Hidden },
+    // upstream 9eab3046a: the working-set options (17d, uncommitted)
+    Opt { key: "--rules-in-working-set", spec: Spec::IntList(|c| &mut c.rules_in_working_set), msg: "comma-separated list of rule indexes that should be added in the working set", cats: &[], level: Level::Hidden },
+    Opt { key: "--current-chapter", spec: Spec::StringList(|c| &mut c.current_chapter), msg: "list of files whose rules are all added to the working set", cats: &[], level: Level::Expert },
+    Opt { key: "--remove-rules", spec: Spec::IntList(|c| &mut c.rules_to_remove), msg: "comma-separated list of rule indexes that should be removed from the model", cats: &[], level: Level::Hidden },];
 
 /// `options` (`List.rev` of the written list)
 pub fn options() -> Vec<Opt> {

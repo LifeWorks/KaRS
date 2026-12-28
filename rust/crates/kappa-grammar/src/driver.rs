@@ -62,9 +62,9 @@ fn parse_files_compil_with_stale(syntax: Syntax, files: &[String]) -> (Result<Pa
 /// [`parse_files_compil`] without the sanity checks of the syntax-4 model
 /// (`Kparser4`'s header, `crate::v4_checks`): the AST that the agents
 /// receive as JSON (`SimulationLoad`, KaSaAgent `INIT`), which nobody
-/// checks. Upstream rejects every counter value of a `%init` and of a rule's
-/// right-hand side (UB-157); the compiler's counter code (UB-11, UB-12,
-/// UB-150) is still reachable through such ASTs, and its tests use this.
+/// checks. Since the UB-157 fix the checks accept counter values in `%init`
+/// and created agents, so the compiler's counter tests use [`parse_files_compil`]
+/// again; this stays for the agents' unchecked ASTs (17d, uncommitted).
 pub fn parse_files_unchecked(syntax: Syntax, files: &[String]) -> Result<ParsingCompil, ParseOutcome> {
     parse_with_checks(
         syntax,

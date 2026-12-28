@@ -1,0 +1,40 @@
+{
+  "ub": "UB-157",
+  "status": "fixed",
+  "commit": "",
+  "summary": "Upstream 9eab3046a added sanity checks to the syntax-4 grammar (kparser4.mly header). check_interface_rhs checked the counters of every created agent and of every mixture (%init, %var/%obs/%plot expressions, $ADD/$SNAPSHOT/$SPECIES_OF/$TRACK, perturbation conditions) with check_counter_rhs, which rejects any counter_test: a counter value c{=4} is a counter_test, so '%init: 1 A(c{=4})', '|A(c{>=1})|' and a created agent's required value '. -> A(c{=0})' raised Malformed_Decl 'Counter should not be tested in the rhs of a rule.', and check_interface_both made the update of a counter that the lhs does not mention ('A(r[.]) -> A(r[1], c{+=1})', which Counters_compiler.prepare_counters supports by adding the counter to the lhs) a 'Left hand side/right hand side site mismatch'. No syntax-4 counter model with a value outside a rule lhs loaded (KaSim, KaDE, KaSa, KaMoHa file parse). Fix (UB-157.patch, kparser4.mly, 2 lines for 2, line-neutral): the counters of check_interface_rhs (created agents, mixtures) are not checked, and check_interface_both ignores the rhs counters without a test that the lhs does not mention; a counter test in the rhs of an agent present on both sides is still rejected (the message's own intent, and the compiler's ' has a test in the rhs'). Rust: kappa-grammar v4_checks.rs check_interface_rhs, check_interface_both. Compared strictly against the patched oracle; KaDE gates rerun the case with the patched KaDE (hook UB-157.py).",
+  "oracle_patch": "UB-157.patch",
+  "patched_kasa": true,
+  "patched_oracle": {
+    "tools": [
+      "KaSim",
+      "KaSa",
+      "KaDE",
+      "KaSimAgent",
+      "KaSaAgent",
+      "KaMoHa",
+      "KappaSwitchman",
+      "kappa_oracle",
+      "oracle_trace"
+    ],
+    "mode": "strict",
+    "env": "KNOWN_DIFFS_PATCHED_BIN"
+  },
+  "rules": [
+    {
+      "gates": [
+        "kade_compare",
+        "kafuzz-kade"
+      ],
+      "artifacts": [
+        "file *",
+        "stdout",
+        "stderr",
+        "exit"
+      ],
+      "expect": {
+        "hook": "UB-157.py"
+      }
+    }
+  ]
+}

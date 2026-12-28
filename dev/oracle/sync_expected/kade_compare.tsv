@@ -1,18 +1,4 @@
 # Expected differences of harness kade_compare between the Rust port (base version)
 # and the new upstream oracle (dev/oracle/sync_expected/check.py; UPSTREAM_SYNC.md).
 # CASE<TAB>CLASS
-fuzz-00025-maple-symnodom	kade-upstream-fix
-fuzz-00031-mathematica-symnodom	kade-upstream-fix
-fuzz-00103-maple-symnodom	kade-upstream-fix
-fuzz-00109-mathematica-symnodom	kade-upstream-fix
-fuzz-00116-mathematica-symnodom	kade-upstream-fix
-fuzz-00181-maple-symnodom	kade-upstream-fix
-fuzz-00187-mathematica-symnodom	kade-upstream-fix
-fuzz-00207-dotnet-symnodom	kade-upstream-fix
-fuzz-00213-sbml-symnodom	kade-upstream-fix
-fuzz-00233-matlab-symnodom	kade-upstream-fix
-fuzz-00239-oct-symnodom	kade-upstream-fix
-fuzz-00246-oct-symnodom	kade-upstream-fix
-fuzz-00272-mathematica-symnodom	kade-upstream-fix
-fuzz-00291-sbml-symnodom	kade-upstream-fix
-fuzz-00298-sbml-symnodom	kade-upstream-fix
+fuzz-00083-oct-symnodom	kasa-output

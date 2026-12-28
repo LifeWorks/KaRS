@@ -8,6 +8,10 @@
 //! take their locations from (the rule's, a mixture's, an agent name's, or
 //! the whole model's for `%init`, `%var`, `%obs`, ...) and the order in
 //! which the checks run (the first failure wins).
+//!
+//! One deviation, a fixed upstream bug (UB-157, `dev/oracle/known_diffs/UB-157.patch`,
+//! (17d, uncommitted)): the counter values of created agents and mixtures and the
+//! updates of counters the lhs does not mention are accepted, as in the base version.
 
 use crate::ast::{
     Agent, AgentMod, AgentSig, Counter, InitT, Mixture, ModifExpr, ParametricAgent, ParsingInstruction,
@@ -258,8 +262,14 @@ fn check_interface_lhs(e: &Loc, intf: &[Site<Counter>]) -> R<()> {
     check_interface_gen(check_port_lhs, check_counter_lhs, e, intf)
 }
 
+/// `check_interface_rhs`: the agents a rule creates and the agents of a
+/// mixture (`%init`, observables, perturbations). Upstream checks their
+/// counters with `check_counter_rhs`, which rejects every counter value
+/// (`c{=4}` is a `counter_test`); fixed (UB-157, `UB-157.patch`): their
+/// counters are not checked, as in the base version (the compiler needs
+/// the value of a created agent's counter)
 fn check_interface_rhs(e: &Loc, intf: &[Site<Counter>]) -> R<()> {
-    check_interface_gen(check_port_rhs, check_counter_rhs, e, intf)
+    check_interface_gen(check_port_rhs, |_, _| Ok(()), e, intf)
 }
 
 fn check_interface_sig(e: &Loc, intf: &[Site<CounterSig>]) -> R<()> {
@@ -268,7 +278,25 @@ fn check_interface_sig(e: &Loc, intf: &[Site<CounterSig>]) -> R<()> {
 
 /// `check_interface_both e inta intb`
 fn check_interface_both(e: &Loc, inta: &[Site<Counter>], intb: &[Site<Counter>]) -> R<()> {
-    let (inta, intb) = (sort_interface(inta), sort_interface(intb));
+    // UB-157 (fixed, `UB-157.patch`): an update of a counter that the lhs
+    // does not mention is no site mismatch (`Counters_compiler.prepare_counters`
+    // adds it to the lhs, as in the base version), nor is a counter of the
+    // lhs that the rhs does not mention (17d, uncommitted)
+    let in_lhs = |b: &Counter| {
+        inta.iter().any(|a| matches!(a, Site::Counter(a) if a.counter_name.0 == b.counter_name.0))
+    };
+    let in_rhs = |a: &Counter| {
+        intb.iter().any(|b| matches!(b, Site::Counter(b) if a.counter_name.0 == b.counter_name.0))
+    };
+    let (mut inta, mut intb) = (sort_interface(inta), sort_interface(intb));
+    inta.retain(|a| match a {
+        Site::Port(_) => true,
+        Site::Counter(a) => in_rhs(a),
+    });
+    intb.retain(|b| match b {
+        Site::Port(_) => true,
+        Site::Counter(b) => b.counter_test.is_some() || in_lhs(b),
+    });
     let mut former: Option<&str> = None;
     let mut ia = inta.iter();
     let mut ib = intb.iter();

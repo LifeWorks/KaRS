@@ -2117,7 +2117,7 @@ kappy wheels and the GUI are Rust. How to sync with upstream:
 happen on the user's explicit request. Merging `rust-rewrite` into `main`
 is the user's decision.
 
-### Phase 17: sync with upstream (17a, 17b done; 17c done (17c, 856303c8f); 17d next)
+### Phase 17: sync with upstream (17a, 17b done; 17c done (17c, 856303c8f); 17d partly done (17d, uncommitted))
 Upstream `master` (`9eab3046a`, 2026-12-23) is 449 commits ahead of the
 base `7f8fd869c`: mostly incremental / parametric KaSa, grammar changes
 (syntax V4 sanity checks, bidirectional rules), new term modules, GUI and
@@ -2182,3 +2182,23 @@ with its own gates, merged into `main` when green (the user decides).
   UPSTREAM_SYNC.md, "Phase 17c".
 - Not in 17c: the `*_pos` helpers of incremental KaSa (17e), `kfiles` /
   KaMoHa working sets (17f).
+
+**17d, KaSa non-incremental part — partly done (17d, uncommitted).**
+UPSTREAM_SYNC.md "Phase 17d":
+
+- UB-157 fixed through the known-diff mechanism (`UB-157.patch`,
+  `v4_checks.rs`); the 17c test workarounds reverted.
+- Ported: `int_storage.ml` (create bound, `init_key`/`compare_key`, fold
+  start key), the mvbdu Boolean settings and the new mvbdu operations, the
+  new sanity tests, the `export.ml` warnings that replace `assert false`
+  and the `compute_env_init` exception catch, line shifts, version
+  `4.01 (incremental)` and the working-set CLI options (stored only).
+- Classes emptied: line-shifts, data-structures, kade-upstream-fix;
+  kasa-stage 4 -> 3; kasa-output 1096 -> 565 (gate numbers in
+  UPSTREAM_SYNC.md).
+- Remaining for 17d (with 17e): the reachability domains with the guard
+  parameters (`views_domain.ml` and the other domains, the "Non relational
+  properties" section, agent traces, debugging dumps, profiling phases),
+  the frontend working-set ids, `translation_in_natural_language.ml`, the
+  KaSa JSON/state changes; the stage tests `oracle_frontend`,
+  `oracle_reachability`, `oracle_influence`.

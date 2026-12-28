@@ -1018,7 +1018,7 @@ pub mod map {
             warn(
                 parameters,
                 error,
-                (MAP_WRAPPER, 463),
+                (MAP_WRAPPER, 478),
                 "attempt to overwrite an association that does not exist",
                 Exn::Failure("Attempt to overwrite an association that does not exist".into()),
                 m,

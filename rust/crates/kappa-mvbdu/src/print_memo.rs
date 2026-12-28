@@ -72,6 +72,7 @@ pub fn print_memo(error: Errors, handler: &Handler, parameters: &Parameters) -> 
         ("not:", &x.boolean_mvbdu_not),
         ("clean_head:", &x.boolean_mvbdu_clean_head),
         ("keep_head_only:", &x.boolean_mvbdu_keep_head_only),
+        ("keep_false_and_remove", &x.boolean_mvbdu_keep_false_and_remove),
     ] {
         error = print1(&prefixed(parameters, pref), error, t, &mut pm)?;
     }

@@ -8,18 +8,17 @@
 //! the values below the minimum are located errors. The OCaml side of the
 //! fix is dev/oracle/known_diffs/UB-11.patch.
 //!
-//! Since upstream 9eab3046a (17c) the syntax-4 parser rejects every counter
+//! Since upstream 9eab3046a the syntax-4 parser rejected every counter
 //! value of a `%init` and of a rule's right-hand side ("Counter should not
-//! be tested in the rhs of a rule.", UB-157): these models only reach the
-//! compiler as ASTs that nobody checks (the agents' JSON), so the tests
-//! parse them with `parse_files_unchecked`.
+//! be tested in the rhs of a rule.", UB-157). That is fixed through the
+//! known-diff mechanism (UB-157.patch) (17d, uncommitted): these models parse again.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test helpers
 
 use kappa_ds::error::KappaError;
 use kappa_grammar::ast::InitT;
-use kappa_grammar::driver::{parse_files_unchecked, Syntax};
-use kappa_grammar::pipeline::{compile, compile_ast, Options, Stages};
+use kappa_grammar::driver::Syntax;
+use kappa_grammar::pipeline::{compile, Options, Stages};
 
 fn write(name: &str, src: &str) -> String {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -31,23 +30,26 @@ fn write(name: &str, src: &str) -> String {
     p.to_string_lossy().to_string()
 }
 
-/// the compile path on the unchecked AST of `files`
-fn compile_unchecked(files: &[String]) -> Stages {
-    let ast = parse_files_unchecked(Syntax::V4, files).unwrap_or_else(|o| panic!("does not parse: {o:?}"));
-    compile_ast(ast, &Options::new(Syntax::V4))
-}
-
 fn run(src: &str) -> Stages {
-    compile_unchecked(&[write("t.ka", src)])
+    compile(&[write("t.ka", src)], &Options::new(Syntax::V4))
 }
 
+/// UB-157 (fixed): counter values in `%init`, observables and created
+/// agents, and an update of a counter the lhs does not mention, are no
+/// errors of the syntax-4 checks; a counter test in the rhs of a rule
+/// (agent on both sides) still is
 #[test]
-fn ub157_counter_values_are_rejected_by_the_parser() {
-    let st = compile(&[write("t.ka", "%init: 1 A(c{=4})\n")], &Options::new(Syntax::V4));
-    let (m, from, to) = malformed(&st);
+fn ub157_counter_values_pass_the_parser_checks() {
+    let st = run("%agent: A(r, c{=0 / +=5})\n'new' . -> A(r[.], c{=2}) @ 1\n'up' A(r[.]) -> A(r[.], c{+=1}) @ 1\n%init: 1 A(c{=4})\n%obs: 'o' |A(c{>=1})|\n");
+    assert!(st.error.is_none(), "{:?}", st.error);
+    let st = run("%agent: A(c{=0 / +=5})\nA(c{=1}) -> A(c{=2}) @ 1\n");
+    let (m, _, _) = malformed(&st);
     assert_eq!(m, "Counter should not be tested in the rhs of a rule.");
-    // the whole %init mixture
-    assert_eq!((from, to), ((1, 9), (1, 17)));
+    // a counter of the lhs only reaches the compiler again (the base error
+    // of tests/integration/compiler/counters_syntax_errors, 17d, uncommitted)
+    let st = run("%agent: A(x, c{=0 / +=3}, d{=1 / +=2})\n%agent: B(x)\n'counter_name_twice' A(x[.], c{=y}, d{=y}), B(x[.]) -> A(x[1]), B(x[1]) @ 1+y\n");
+    let (m, _, _) = malformed(&st);
+    assert_eq!(m, "Counter variable y appears twice in rule");
 }
 
 /// The number of agents of each `%init` mixture (the counter agents
@@ -117,7 +119,7 @@ fn ub11_corpus_snapshots_compile() {
         "counters_signature_with_contact_map",
     ] {
         let f = root.join(format!("ub11_{d}.ka.txt"));
-        let st = compile_unchecked(&[f.to_string_lossy().to_string()]);
+        let st = compile(&[f.to_string_lossy().to_string()], &Options::new(Syntax::V4));
         assert!(st.error.is_none(), "{d}: {:?}", st.error);
         assert!(st.model_batch.is_some(), "{d}");
     }

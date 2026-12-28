@@ -1,0 +1,20 @@
+diff -ru a/core/grammar/kparser4.mly b/core/grammar/kparser4.mly
+--- a/core/grammar/kparser4.mly
++++ b/core/grammar/kparser4.mly
+@@ -361,13 +361,13 @@
+   in aux e inta None 
+   
+   let check_interface_lhs = check_interface_gen check_port_lhs (fun a -> a.Ast.counter_name)  check_counter_lhs
+-  let check_interface_rhs = check_interface_gen check_port_rhs (fun a -> a.Ast.counter_name)   check_counter_rhs 
++  let check_interface_rhs = check_interface_gen check_port_rhs (fun a -> a.Ast.counter_name) (fun _ _ -> ()) (* UB-157: values of created agents and mixtures are not rhs tests *)
+   let check_interface_sig = check_interface_gen 
+   check_port_sig (fun (a:Counters_info.counter_sig)  -> a.Counters_info.counter_sig_name)   check_counter_sig 
+ 
+   let check_interface_both e inta intb = 
+-    let inta = sort_interface (fun a ->a.Ast.counter_name) inta in 
+-    let intb = sort_interface (fun a -> a.Ast.counter_name)  intb in 
++    let inta = sort_interface (fun a -> a.Ast.counter_name) (List.filter (function Ast.Port _ -> true | Ast.Counter a -> List.exists (function Ast.Counter b -> fst a.Ast.counter_name = fst b.Ast.counter_name | Ast.Port _ -> false) intb) inta) in (* UB-157: a counter of the lhs only is not modified *)
++    let intb = sort_interface (fun a -> a.Ast.counter_name) (List.filter (function Ast.Port _ -> true | Ast.Counter b -> b.Ast.counter_test <> None || List.exists (function Ast.Counter a -> fst a.Ast.counter_name = fst b.Ast.counter_name | Ast.Port _ -> false) inta) intb) in (* UB-157: an update of a counter absent from the lhs is added there by Counters_compiler.prepare_counters *)
+     let check_elt e a b former = 
+        match a, b with 
+       | Ast.Port a, Ast.Port b ->  

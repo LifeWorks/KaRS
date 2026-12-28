@@ -1257,6 +1257,23 @@ UPSTREAM_BUGS.md, "Batch b6 checks".
 Gate scripts runs/11/ub155/{build,testsA,testsB,rest1,rest2}.sh. Reach,
 tests and KaSim evidence: UPSTREAM_BUGS.md, the UB-155 and UB-154 entries.
 
+### Patched fix of Phase 17d (UB-157)
+
+**Status: Fixed in Rust (17d, uncommitted).** `UB-157.patch` (kparser4.mly
+of upstream 9eab3046a, 3 lines for 3, line-neutral) keeps the syntax-4
+counter check for a counter test in the right-hand side of a rule (agent on
+both sides) and accepts counter values elsewhere (created agents, `%init`,
+observables, perturbation mixtures) and the counters that only one side of
+a rule mentions (unless it is an rhs test). `UB-157.json`:
+`"patched_kasa": true`, strict against `$KNOWN_DIFFS_PATCHED_BIN`
+(runs/17/d/patched-17d/bin, PBS 376544) for KaSim, KaSa, KaDE, KaSimAgent,
+KaSaAgent, KaMoHa, KappaSwitchman, `kappa_oracle`, `oracle_trace`; KaDE
+cases of `kade_compare` and `kafuzz-kade` go through the hook `UB-157.py`
+(rerun with the patched KaDE, `patched_kade.py`). Without the patched
+oracle, `oracle_engine` skips the last parser step of a corpus file that
+the unpatched oracle rejects, and `lockstep_tier_a` skips the counter tests
+that the unpatched KaSim rejects. Justification: UPSTREAM_BUGS.md, UB-157.
+
 ## Option alias substitution (UB-141)
 
 Some fixes make an option behave exactly like another option does in the

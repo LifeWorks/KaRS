@@ -74,10 +74,14 @@ pub struct MemoTables {
     pub boolean_mvbdu_snd: T2<Mvbdu>,
     pub boolean_mvbdu_nsnd: T2<Mvbdu>,
     pub boolean_mvbdu_clean_head: T1<Mvbdu>,
+    /// upstream 9eab3046a (`definitely_remove`)
+    pub boolean_mvbdu_keep_false_and_remove: T1<Mvbdu>,
     pub boolean_mvbdu_height: T1<i64>,
     pub boolean_mvbdu_width: T1<i64>,
     pub boolean_mvbdu_keep_head_only: T1<Mvbdu>,
     pub boolean_mvbdu_keep_head_only_with_threshold: T2<Mvbdu>,
+    /// upstream 9eab3046a
+    pub boolean_mvbdu_definitely_remove: T2<Mvbdu>,
     pub boolean_mvbdu_redefine: T2<Mvbdu>,
     pub boolean_mvbdu_redefine_range: T2<Mvbdu>,
     pub boolean_mvbdu_monotonicaly_rename: T2<Mvbdu>,
@@ -169,6 +173,7 @@ pub fn init_data(parameters: &Parameters, error: Errors) -> (Errors, MemoTables)
     let (error, id) = c1(p, error);
     let (error, not) = c1(p, error);
     let (error, clean_head) = c1(p, error);
+    let (error, keep_false_and_remove) = c1(p, error);
     let (error, keep_head_only) = c1(p, error);
     let (error, keep_head_only_with_threshold) = c2(p, error);
     let (error, width) = c1(p, error);
@@ -187,6 +192,7 @@ pub fn init_data(parameters: &Parameters, error: Errors) -> (Errors, MemoTables)
     let (error, is_implied) = c2(p, error);
     let (error, nimply) = c2(p, error);
     let (error, nis_implied) = c2(p, error);
+    let (error, definitely_remove) = c2(p, error);
     let (error, redefine) = c2(p, error);
     let (error, redefine_range) = c2(p, error);
     let (error, project_keep_only) = c2(p, error);
@@ -225,10 +231,12 @@ pub fn init_data(parameters: &Parameters, error: Errors) -> (Errors, MemoTables)
             boolean_mvbdu_snd: snd,
             boolean_mvbdu_nsnd: nsnd,
             boolean_mvbdu_clean_head: clean_head,
+            boolean_mvbdu_keep_false_and_remove: keep_false_and_remove,
             boolean_mvbdu_height: height,
             boolean_mvbdu_width: width,
             boolean_mvbdu_keep_head_only: keep_head_only,
             boolean_mvbdu_keep_head_only_with_threshold: keep_head_only_with_threshold,
+            boolean_mvbdu_definitely_remove: definitely_remove,
             boolean_mvbdu_redefine: redefine,
             boolean_mvbdu_redefine_range: redefine_range,
             boolean_mvbdu_monotonicaly_rename: rename,
@@ -474,6 +482,9 @@ pub enum UnaryMemo {
     ConstTrue,
     ConstFalse,
     CleanHead,
+    /// the second `memo_keep_false_and_remove` (upstream 9eab3046a): its
+    /// `get` computes a missing entry with [`keep_false_and_remove`]
+    KeepFalseAndRemove,
 }
 
 /// The binary memoised functions
@@ -532,6 +543,17 @@ pub(crate) fn unary_get(
                 (error, Some(x)) => (error, Some(x)),
             }
         }
+        UnaryMemo::KeepFalseAndRemove => {
+            match ok(Hash1::unsafe_get(
+                parameters,
+                error,
+                x.id,
+                &handler.memo(parameters).boolean_mvbdu_keep_false_and_remove,
+            )) {
+                (error, None) => keep_false_and_remove(parameters, error, handler, x),
+                (error, Some(x)) => (error, Some(x)),
+            }
+        }
     }
 }
 
@@ -558,6 +580,12 @@ pub(crate) fn unary_store(
             handler.memo_mut().boolean_mvbdu_clean_head = t;
             error
         }
+        UnaryMemo::KeepFalseAndRemove => {
+            let t = handler.memo_mut().boolean_mvbdu_keep_false_and_remove.clone();
+            let (error, t) = ok(Hash1::set(parameters, error, key.id, value, t));
+            handler.memo_mut().boolean_mvbdu_keep_false_and_remove = t;
+            error
+        }
     }
 }
 
@@ -572,11 +600,11 @@ pub(crate) fn unary_f(
 ) -> (Errors, Cell) {
     match memo {
         UnaryMemo::Not => (error, Cell::Leaf(!a)),
-        UnaryMemo::Identity => warn(parameters, error, (FILE, 505), "", Exn::Exit, Cell::Leaf(a)),
+        UnaryMemo::Identity => warn(parameters, error, (FILE, 517), "", Exn::Exit, Cell::Leaf(a)),
         UnaryMemo::ConstTrue => warn(
             parameters,
             error,
-            (FILE, 525),
+            (FILE, 539),
             "",
             Exn::Exit,
             Cell::Leaf(true),
@@ -584,13 +612,13 @@ pub(crate) fn unary_f(
         UnaryMemo::ConstFalse => warn(
             parameters,
             error,
-            (FILE, 534),
+            (FILE, 548),
             "",
             Exn::Exit,
             Cell::Leaf(false),
         ),
         // memoize_no_fun: (fun _ -> raise Exit)
-        UnaryMemo::CleanHead => kappa_params::exception::raise(Exn::Exit),
+        UnaryMemo::CleanHead | UnaryMemo::KeepFalseAndRemove => kappa_params::exception::raise(Exn::Exit),
     }
 }
 
@@ -797,12 +825,12 @@ pub(crate) fn binary_f(
                 ConstTrue
             }
         }
-        BinaryMemo::BiTrue => return warn(parameters, error, (FILE, 785), "", Exn::Exit, Identity),
+        BinaryMemo::BiTrue => return warn(parameters, error, (FILE, 805), "", Exn::Exit, Identity),
         BinaryMemo::BiFalse => {
-            return warn(parameters, error, (FILE, 797), "", Exn::Exit, Identity);
+            return warn(parameters, error, (FILE, 817), "", Exn::Exit, Identity);
         }
-        BinaryMemo::Fst => return warn(parameters, error, (FILE, 809), "", Exn::Exit, Identity),
-        BinaryMemo::Snd => return warn(parameters, error, (FILE, 821), "", Exn::Exit, Identity),
+        BinaryMemo::Fst => return warn(parameters, error, (FILE, 829), "", Exn::Exit, Identity),
+        BinaryMemo::Snd => return warn(parameters, error, (FILE, 841), "", Exn::Exit, Identity),
     };
     (error, r)
 }
@@ -861,6 +889,18 @@ pub fn clean_head(
     x: &Mvbdu,
 ) -> (Errors, Option<Mvbdu>) {
     alg::clean_head(parameters, handler, error, x)
+}
+
+/// `keep_false_and_remove parameters error handler` (upstream 9eab3046a;
+/// the first `memo_keep_false_and_remove`: a plain table lookup, then
+/// `Mvbdu_algebra.keep_false_and_remove` with `boolean_mvbdu_false`)
+pub fn keep_false_and_remove(
+    parameters: &Parameters,
+    error: Errors,
+    handler: &mut Handler,
+    x: &Mvbdu,
+) -> (Errors, Option<Mvbdu>) {
+    alg::keep_false_and_remove(parameters, handler, error, x)
 }
 
 /// `keep_head_only parameters error handler`
@@ -1131,9 +1171,9 @@ fn variables_of_mvbdu_gen(
 ) -> (Errors, Option<VariablesList>) {
     // the two OCaml functions differ by their table and lines only
     let (l1, l2, l3) = if threshold.is_some() {
-        (1606, 1610, 1638)
+        (1685, 1689, 1717)
     } else {
-        (1538, 1542, 1560)
+        (1617, 1621, 1639)
     };
     let got = match threshold {
         None => ok(Hash1::unsafe_get(
@@ -1272,7 +1312,7 @@ pub fn extensional_description_of_mvbdu(
                 if !branch_true.is_empty() {
                     match remanent {
                         None => {
-                            let (e, ()) = warn(parameters, error, (FILE, 1808), "", Exn::Exit, ());
+                            let (e, ()) = warn(parameters, error, (FILE, 1887), "", Exn::Exit, ());
                             error = e;
                             rev_output.clear();
                         }
@@ -1362,7 +1402,7 @@ pub fn extensional_description_of_mvbdu_with_threshold(
                         match remanent {
                             None => {
                                 let (e, ()) =
-                                    warn(parameters, error, (FILE, 1881), "", Exn::Exit, ());
+                                    warn(parameters, error, (FILE, 1960), "", Exn::Exit, ());
                                 error = e;
                                 rev_output.clear();
                             }
@@ -1448,7 +1488,7 @@ pub fn to_formula(
             n => warn(
                 parameters,
                 error,
-                (FILE, 1966),
+                (FILE, 2045),
                 &format!("The mvbdu should only contain predicates. Upper bound: {n}"),
                 Exn::Exit,
                 Rc::new(Formula::True),

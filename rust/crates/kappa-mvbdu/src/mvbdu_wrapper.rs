@@ -107,15 +107,15 @@ pub mod make {
             Some(a) => warn(
                 parameter,
                 error,
-                (FILE, 514),
+                (FILE, 517),
                 "MVBDU should be initialised once only",
                 Exn::Exit,
                 a,
             ),
             None => {
                 let (error, handler) = bm::init_remanent(parameter, error);
-                let (error, handler, _) = lift0(parameter, handler, error, 519, false);
-                let (error, handler, _) = lift0(parameter, handler, error, 523, true);
+                let (error, handler, _) = lift0(parameter, handler, error, 522, false);
+                let (error, handler, _) = lift0(parameter, handler, error, 526, true);
                 *used.borrow_mut() = Some(handler.clone());
                 (error, handler)
             }
@@ -135,7 +135,7 @@ pub mod make {
                 warn(
                     parameter,
                     error,
-                    (FILE, 534),
+                    (FILE, 537),
                     "Uninitialised handler",
                     Exn::Exit,
                     handler,
@@ -157,7 +157,7 @@ pub mod make {
             warn(
                 parameter,
                 error,
-                (FILE, 542),
+                (FILE, 545),
                 "Uninitialised handler",
                 Exn::Exit,
                 handler,
@@ -200,7 +200,7 @@ pub mod make {
         handler: Handler,
         error: Errors,
     ) -> (Errors, Handler, Mvbdu) {
-        lift0(parameters, handler, error, 558, true)
+        lift0(parameters, handler, error, 561, true)
     }
 
     pub fn mvbdu_false(
@@ -208,7 +208,7 @@ pub mod make {
         handler: Handler,
         error: Errors,
     ) -> (Errors, Handler, Mvbdu) {
-        lift0(parameters, handler, error, 559, false)
+        lift0(parameters, handler, error, 562, false)
     }
 
     pub fn mvbdu_not(
@@ -219,7 +219,7 @@ pub mod make {
     ) -> (Errors, Handler, Mvbdu) {
         let mut h = handler;
         let r = boolean_mvbdu_unary(parameters, &mut h, error, UnaryMemo::Not, a);
-        lifted(parameters, h, r, 720, || a.clone())
+        lifted(parameters, h, r, 723, || a.clone())
     }
 
     pub fn mvbdu_id(
@@ -264,20 +264,20 @@ pub mod make {
             }
         };
     }
-    lift2!(mvbdu_and, And, 730);
-    lift2!(mvbdu_or, Or, 731);
-    lift2!(mvbdu_xor, Xor, 732);
-    lift2!(mvbdu_nand, Nand, 733);
-    lift2!(mvbdu_nor, Nor, 734);
-    lift2!(mvbdu_imply, Imply, 735);
-    lift2!(mvbdu_rev_imply, IsImplied, 736);
-    lift2!(mvbdu_equiv, Equiv, 737);
-    lift2!(mvbdu_nimply, Nimply, 738);
-    lift2!(mvbdu_nrev_imply, NisImplied, 739);
-    lift2!(mvbdu_bi_true, BiTrue, 740);
-    lift2!(mvbdu_bi_false, BiFalse, 741);
-    lift2!(mvbdu_nfst, Nfst, 744);
-    lift2!(mvbdu_nsnd, Nsnd, 745);
+    lift2!(mvbdu_and, And, 733);
+    lift2!(mvbdu_or, Or, 734);
+    lift2!(mvbdu_xor, Xor, 735);
+    lift2!(mvbdu_nand, Nand, 736);
+    lift2!(mvbdu_nor, Nor, 737);
+    lift2!(mvbdu_imply, Imply, 738);
+    lift2!(mvbdu_rev_imply, IsImplied, 739);
+    lift2!(mvbdu_equiv, Equiv, 740);
+    lift2!(mvbdu_nimply, Nimply, 741);
+    lift2!(mvbdu_nrev_imply, NisImplied, 742);
+    lift2!(mvbdu_bi_true, BiTrue, 743);
+    lift2!(mvbdu_bi_false, BiFalse, 744);
+    lift2!(mvbdu_nfst, Nfst, 747);
+    lift2!(mvbdu_nsnd, Nsnd, 748);
 
     pub fn mvbdu_fst(
         _parameters: &Parameters,
@@ -308,7 +308,7 @@ pub mod make {
     ) -> (Errors, Handler, Mvbdu) {
         let mut h = handler;
         let r = crate::mvbdu_algebra::redefine(parameters, error, &mut h, a, l);
-        lifted(parameters, h, r, 746, || a.clone())
+        lifted(parameters, h, r, 749, || a.clone())
     }
 
     pub fn mvbdu_redefine_range(
@@ -320,7 +320,7 @@ pub mod make {
     ) -> (Errors, Handler, Mvbdu) {
         let mut h = handler;
         let r = crate::mvbdu_algebra::redefine_range(parameters, error, &mut h, a, l);
-        lifted(parameters, h, r, 747, || a.clone())
+        lifted(parameters, h, r, 750, || a.clone())
     }
 
     pub fn mvbdu_rename(
@@ -332,7 +332,7 @@ pub mod make {
     ) -> (Errors, Handler, Mvbdu) {
         let mut h = handler;
         let r = crate::mvbdu_algebra::monotonicaly_rename(parameters, error, &mut h, a, l);
-        lifted(parameters, h, r, 748, || a.clone())
+        lifted(parameters, h, r, 751, || a.clone())
     }
 
     pub fn mvbdu_project_keep_only(
@@ -344,7 +344,7 @@ pub mod make {
     ) -> (Errors, Handler, Mvbdu) {
         let mut h = handler;
         let r = crate::mvbdu_algebra::project_keep_only(parameters, error, &mut h, a, l);
-        lifted(parameters, h, r, 749, || a.clone())
+        lifted(parameters, h, r, 753, || a.clone())
     }
 
     pub fn mvbdu_project_keep_only_with_threshold(
@@ -359,7 +359,7 @@ pub mod make {
         let r = crate::mvbdu_algebra::project_keep_only_with_threshold(
             parameters, error, &mut h, threshold, a, l,
         );
-        lifted(parameters, h, r, 753, || a.clone())
+        lifted(parameters, h, r, 757, || a.clone())
     }
 
     pub fn mvbdu_project_abstract_away(
@@ -371,7 +371,21 @@ pub mod make {
     ) -> (Errors, Handler, Mvbdu) {
         let mut h = handler;
         let r = crate::mvbdu_algebra::project_abstract_away(parameters, error, &mut h, a, l);
-        lifted(parameters, h, r, 758, || a.clone())
+        lifted(parameters, h, r, 762, || a.clone())
+    }
+
+    /// `mvbdu_definitely_remove = lift2ter __POS__ Boolean_mvbdu.definitely_remove`
+    /// (upstream 9eab3046a)
+    pub fn mvbdu_definitely_remove(
+        parameters: &Parameters,
+        handler: Handler,
+        error: Errors,
+        a: &Mvbdu,
+        l: &HconsedVariablesList,
+    ) -> (Errors, Handler, Mvbdu) {
+        let mut h = handler;
+        let r = crate::mvbdu_algebra::definitely_remove(parameters, error, &mut h, a, l);
+        lifted(parameters, h, r, 752, || a.clone())
     }
 
     // ---- hash-consed lists
@@ -646,7 +660,7 @@ pub mod make {
             (e, Some(l)) => (e, h, l),
             (e, None) => {
                 let (e, h, list) = build_sorted_variables_list(parameter, h, e, &[]);
-                let (e, l) = warn(parameter, e, (FILE, 840), "", Exn::Exit, list);
+                let (e, l) = warn(parameter, e, (FILE, 844), "", Exn::Exit, list);
                 (e, h, l)
             }
         }
@@ -664,7 +678,7 @@ pub mod make {
             (e, Some(l)) => (e, h, l),
             (e, None) => {
                 let (e, h, list) = build_sorted_variables_list(parameter, h, e, &[]);
-                let (e, l) = warn(parameter, e, (FILE, 845), "", Exn::Exit, list);
+                let (e, l) = warn(parameter, e, (FILE, 849), "", Exn::Exit, list);
                 (e, h, l)
             }
         }
@@ -678,7 +692,7 @@ pub mod make {
     ) -> (Errors, Handler, Rc<Vec<(i64, i64)>>) {
         let mut h = handler;
         let r = bm::extensional_description_of_association_list(parameters, error, &mut h, l);
-        lifted(parameters, h, r, 850, || Rc::new(Vec::new()))
+        lifted(parameters, h, r, 854, || Rc::new(Vec::new()))
     }
 
     pub fn extensional_of_range_list(
@@ -689,7 +703,7 @@ pub mod make {
     ) -> (Errors, Handler, Rc<Vec<(i64, Range)>>) {
         let mut h = handler;
         let r = bm::extensional_description_of_range_list(parameters, error, &mut h, l);
-        lifted(parameters, h, r, 854, || Rc::new(Vec::new()))
+        lifted(parameters, h, r, 858, || Rc::new(Vec::new()))
     }
 
     pub fn extensional_of_variables_list(
@@ -700,7 +714,7 @@ pub mod make {
     ) -> (Errors, Handler, Rc<Vec<i64>>) {
         let mut h = handler;
         let r = bm::extensional_description_of_variables_list(parameters, error, &mut h, l);
-        lifted(parameters, h, r, 858, || Rc::new(Vec::new()))
+        lifted(parameters, h, r, 862, || Rc::new(Vec::new()))
     }
 
     pub fn extensional_of_mvbdu(
@@ -749,7 +763,7 @@ pub mod make {
     ) -> (Errors, Handler, Mvbdu) {
         let mut h = handler;
         let r = bm::clean_head(parameters, error, &mut h, a);
-        lifted(parameters, h, r, 873, || a.clone())
+        lifted(parameters, h, r, 877, || a.clone())
     }
 
     pub fn mvbdu_keep_head_only(
@@ -760,7 +774,7 @@ pub mod make {
     ) -> (Errors, Handler, Mvbdu) {
         let mut h = handler;
         let r = bm::keep_head_only(parameters, error, &mut h, a);
-        lifted(parameters, h, r, 874, || a.clone())
+        lifted(parameters, h, r, 878, || a.clone())
     }
 
     pub fn mvbdu_height(
@@ -771,7 +785,7 @@ pub mod make {
     ) -> (Errors, Handler, i64) {
         let mut h = handler;
         let r = bm::height(parameters, error, &mut h, a);
-        lifted(parameters, h, r, 875, || 0)
+        lifted(parameters, h, r, 879, || 0)
     }
 
     pub fn mvbdu_width(
@@ -782,7 +796,7 @@ pub mod make {
     ) -> (Errors, Handler, i64) {
         let mut h = handler;
         let r = bm::width(parameters, error, &mut h, a);
-        lifted(parameters, h, r, 876, || 0)
+        lifted(parameters, h, r, 880, || 0)
     }
 
     pub fn mvbdu_keep_head_only_with_threshold(
@@ -794,7 +808,7 @@ pub mod make {
     ) -> (Errors, Handler, Mvbdu) {
         let mut h = handler;
         let r = bm::keep_head_only_with_threshold(parameters, error, &mut h, threshold, a);
-        lifted(parameters, h, r, 879, || a.clone())
+        lifted(parameters, h, r, 883, || a.clone())
     }
 
     pub fn mvbdu_cartesian_abstraction(
@@ -1077,7 +1091,7 @@ pub mod make {
     ) -> (Errors, Handler, HconsedVariablesList) {
         let mut h = handler;
         let r = bm::merge_variables_lists(parameters, error, &mut h, l1, l2);
-        lifted(parameters, h, r, 1033, || l1.clone())
+        lifted(parameters, h, r, 1037, || l1.clone())
     }
 
     pub fn overwrite_association_lists(
@@ -1089,7 +1103,7 @@ pub mod make {
     ) -> (Errors, Handler, HconsedAssociationList) {
         let mut h = handler;
         let r = bm::overwrite_association_lists(parameters, error, &mut h, l1, l2);
-        lifted(parameters, h, r, 1037, || l1.clone())
+        lifted(parameters, h, r, 1041, || l1.clone())
     }
 
     pub fn nbr_variables(

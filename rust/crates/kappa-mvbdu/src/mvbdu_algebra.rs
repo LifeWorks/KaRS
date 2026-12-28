@@ -9,10 +9,10 @@
 
 use crate::boolean_mvbdu::{
     BinaryMemo, Handler, Hash1, Hash2, Hash3, T2, UnaryMemo, binary_f, binary_get, binary_store,
-    mvbdu_allocate, ok, unary_f, unary_get, unary_store,
+    ok, unary_f, unary_get, unary_store,
 };
 use crate::list_sig::{List, ListCell};
-use crate::mvbdu_core::{compress_node, get_skeleton, mvbdu_equal};
+use crate::mvbdu_core::{compress_node, mvbdu_equal};
 use crate::mvbdu_sig::{Cell, Mvbdu, Precell};
 use kappa_params::exception::warn;
 use kappa_params::exception_without_parameter::Errors;
@@ -51,11 +51,9 @@ pub fn generic_zeroary(
     error: Errors,
     cell: Cell,
 ) -> (Errors, Option<Mvbdu>) {
-    let skel = get_skeleton(&cell);
-    match mvbdu_allocate(parameters, error, skel, cell, handler) {
-        (error, None) => warn(parameters, error, (FILE, 43), "", Exn::Exit, None),
-        (error, Some((_, _, m))) => (error, Some(m)),
-    }
+    // upstream 9eab3046a: the cell is compressed (`compress_node`), and a
+    // failed allocation is no longer logged (17d, uncommitted)
+    compress(parameters, error, handler, cell)
 }
 
 fn node_with(x: &Precell, bt: Mvbdu, bf: Mvbdu) -> Cell {
@@ -261,7 +259,7 @@ pub fn clean_head(
                                             break warn(
                                                 parameters,
                                                 error,
-                                                (FILE, 263),
+                                                (FILE, 279),
                                                 "",
                                                 Exn::Exit,
                                                 None,
@@ -340,7 +338,7 @@ pub fn keep_head_only_with_threshold(
                                         (error, None) => warn(
                                             parameters,
                                             error,
-                                            (FILE, 311),
+                                            (FILE, 383),
                                             "",
                                             Exn::Exit,
                                             None,
@@ -376,7 +374,7 @@ pub fn keep_head_only_with_threshold(
                                         (error, None) => warn(
                                             parameters,
                                             error,
-                                            (FILE, 331),
+                                            (FILE, 403),
                                             "",
                                             Exn::Exit,
                                             None,
@@ -432,7 +430,7 @@ pub fn keep_head_only(
                                         (error, None) => warn(
                                             parameters,
                                             error,
-                                            (FILE, 367),
+                                            (FILE, 439),
                                             "",
                                             Exn::Exit,
                                             None,
@@ -447,7 +445,7 @@ pub fn keep_head_only(
                         Cell::Node(_) => {
                             match generic_zeroary(parameters, handler, error, Cell::Leaf(true)) {
                                 (error, None) => {
-                                    warn(parameters, error, (FILE, 376), "", Exn::Exit, None)
+                                    warn(parameters, error, (FILE, 448), "", Exn::Exit, None)
                                 }
                                 (error, Some(a)) => (error, Some(a)),
                             }
@@ -468,6 +466,8 @@ pub enum ListMemo {
     Rename,
     ProjectKeepOnly,
     ProjectAbstractAway,
+    /// upstream 9eab3046a
+    DefinitelyRemove,
 }
 
 fn list_table(handler: &mut Handler, m: ListMemo) -> &mut T2<Mvbdu> {
@@ -478,6 +478,7 @@ fn list_table(handler: &mut Handler, m: ListMemo) -> &mut T2<Mvbdu> {
         ListMemo::Rename => &mut d.boolean_mvbdu_monotonicaly_rename,
         ListMemo::ProjectKeepOnly => &mut d.boolean_mvbdu_project_keep_only,
         ListMemo::ProjectAbstractAway => &mut d.boolean_mvbdu_project_abstract_away,
+        ListMemo::DefinitelyRemove => &mut d.boolean_mvbdu_definitely_remove,
     }
 }
 
@@ -537,6 +538,138 @@ fn clean_head_memo(
     generic_unary(parameters, UnaryMemo::CleanHead, handler, error, input)
 }
 
+/// `boolean_mvbdu_false parameters handler error parameters`
+fn mvbdu_false(parameters: &Parameters, handler: &mut Handler, error: Errors) -> (Errors, Option<Mvbdu>) {
+    generic_zeroary(parameters, handler, error, Cell::Leaf(false))
+}
+
+/// `keep_false_and_remove allocate memoized_fun mvbdu_false handler error
+/// parameters mvbdu_input` (upstream 9eab3046a) with the first
+/// `memo_keep_false_and_remove` (a plain table): the part of the mvbdu
+/// where its head variable is 0, without that variable
+pub fn keep_false_and_remove(
+    parameters: &Parameters,
+    handler: &mut Handler,
+    error: Errors,
+    input: &Mvbdu,
+) -> (Errors, Option<Mvbdu>) {
+    match ok(Hash1::unsafe_get(
+        parameters,
+        error,
+        input.id,
+        &handler.memo(parameters).boolean_mvbdu_keep_false_and_remove,
+    )) {
+        (error, Some(o)) => (error, Some(o)),
+        (error, None) => {
+            let (error, output) = match &input.value {
+                Cell::Leaf(_) => (error, Some(input.clone())),
+                Cell::Node(x) => {
+                    let var_ref = x.variable;
+                    let var_lbound = x.upper_bound;
+                    if 0 <= var_lbound {
+                        (error, Some(x.branch_true.clone()))
+                    } else {
+                        let mut t = input.clone();
+                        let mut lbound = var_lbound;
+                        loop {
+                            match &t.value {
+                                Cell::Node(y) if y.variable == var_ref => {
+                                    let ubound = y.upper_bound;
+                                    if lbound < 0 && 0 <= ubound {
+                                        break (error, Some(y.branch_true.clone()));
+                                    }
+                                    let next = y.branch_false.clone();
+                                    t = next;
+                                    lbound = ubound;
+                                }
+                                Cell::Node(y) if y.variable > var_ref => {
+                                    break if 0 < lbound {
+                                        (error, Some(t.clone()))
+                                    } else {
+                                        mvbdu_false(parameters, handler, error)
+                                    };
+                                }
+                                Cell::Node(_) => {
+                                    // y.variable < var_ref (the "Ill formed
+                                    // mvbdu" case of OCaml is unreachable)
+                                    break if lbound >= 1 {
+                                        (error, Some(t.clone()))
+                                    } else {
+                                        mvbdu_false(parameters, handler, error)
+                                    };
+                                }
+                                Cell::Leaf(_) => {
+                                    break if lbound >= 1 {
+                                        (error, Some(t.clone()))
+                                    } else {
+                                        mvbdu_false(parameters, handler, error)
+                                    };
+                                }
+                            }
+                        }
+                    }
+                }
+            };
+            match output {
+                None => (error, None),
+                Some(o) => {
+                    let t = handler.memo_mut().boolean_mvbdu_keep_false_and_remove.clone();
+                    let (error, t) = ok(Hash1::set(parameters, error, input.id, o.clone(), t));
+                    handler.memo_mut().boolean_mvbdu_keep_false_and_remove = t;
+                    (error, Some(o))
+                }
+            }
+        }
+    }
+}
+
+/// `definitely_remove ~boolean_setting allocate memoized_fun error
+/// parameters handler mvbdu_input list_input` (upstream 9eab3046a): every
+/// variable of the list is removed, keeping the part where it is 0
+pub fn definitely_remove(
+    parameters: &Parameters,
+    error: Errors,
+    handler: &mut Handler,
+    input: &Mvbdu,
+    list: &List<()>,
+) -> (Errors, Option<Mvbdu>) {
+    let m = ListMemo::DefinitelyRemove;
+    match list_get(parameters, error, handler, m, input.id, list.id) {
+        (error, Some(o)) => (error, Some(o)),
+        (error, None) => {
+            let (error, output) = match &list.value {
+                ListCell::Empty => generic_unary(parameters, UnaryMemo::Identity, handler, error, input),
+                ListCell::Cons { variable, tail, .. } => match &input.value {
+                    Cell::Leaf(_) => (error, Some(input.clone())),
+                    Cell::Node(mv) => {
+                        if *variable > mv.variable {
+                            let (error, bt) = definitely_remove(parameters, error, handler, &mv.branch_true, list);
+                            let (error, mt) = downgrade(parameters, error, 742, || mv.branch_true.clone(), bt);
+                            let (error, bf) = definitely_remove(parameters, error, handler, &mv.branch_false, list);
+                            let (error, mf) = downgrade(parameters, error, 751, || mv.branch_false.clone(), bf);
+                            compress(parameters, error, handler, node_with(mv, mt, mf))
+                        } else if *variable == mv.variable {
+                            let (error, o) =
+                                generic_unary(parameters, UnaryMemo::KeepFalseAndRemove, handler, error, input);
+                            let (error, mvbdu) = downgrade(parameters, error, 777, || input.clone(), o);
+                            definitely_remove(parameters, error, handler, &mvbdu, list)
+                        } else {
+                            definitely_remove(parameters, error, handler, input, tail)
+                        }
+                    }
+                },
+            };
+            match output {
+                None => (error, None),
+                Some(o) => {
+                    let error = list_store(parameters, error, handler, m, input.id, list.id, o.clone());
+                    (error, Some(o))
+                }
+            }
+        }
+    }
+}
+
 /// `redefine_range allocate memoized_fun error parameters handler mvbdu_input list_input`
 pub fn redefine_range(
     parameters: &Parameters,
@@ -562,11 +695,11 @@ pub fn redefine_range(
                         let (error, bt) =
                             redefine_range(parameters, error, handler, &mv.branch_true, list);
                         let (error, mt) =
-                            downgrade(parameters, error, 404, || mv.branch_true.clone(), bt);
+                            downgrade(parameters, error, 477, || mv.branch_true.clone(), bt);
                         let (error, bf) =
                             redefine_range(parameters, error, handler, &mv.branch_false, list);
                         let (error, mf) =
-                            downgrade(parameters, error, 413, || mv.branch_false.clone(), bf);
+                            downgrade(parameters, error, 486, || mv.branch_false.clone(), bf);
                         compress(parameters, error, handler, node_with(mv, mt, mf))
                     }
                     _ => {
@@ -577,16 +710,16 @@ pub fn redefine_range(
                             _ => (error, Some(input.clone())),
                         };
                         let (error, branch_true) =
-                            downgrade(parameters, error, 443, || input.clone(), branch_true);
+                            downgrade(parameters, error, 516, || input.clone(), branch_true);
                         let (error, enriched_branch_true) = match association.1 {
                             Some(ub) => {
                                 let (error, bf) =
                                     generic_zeroary(parameters, handler, error, Cell::Leaf(false));
                                 let (error, bf) =
-                                    downgrade(parameters, error, 458, || input.clone(), bf);
+                                    downgrade(parameters, error, 532, || input.clone(), bf);
                                 let cell = build_true(*variable, ub, bf, branch_true);
                                 let (error, e) = generic_zeroary(parameters, handler, error, cell);
-                                downgrade(parameters, error, 470, || input.clone(), e)
+                                downgrade(parameters, error, 545, || input.clone(), e)
                             }
                             None => (error, branch_true),
                         };
@@ -595,10 +728,10 @@ pub fn redefine_range(
                                 let (error, bf) =
                                     generic_zeroary(parameters, handler, error, Cell::Leaf(false));
                                 let (error, bf) =
-                                    downgrade(parameters, error, 488, || input.clone(), bf);
+                                    downgrade(parameters, error, 564, || input.clone(), bf);
                                 let cell = build_true(*variable, lb - 1, enriched_branch_true, bf);
                                 let (error, r) = generic_zeroary(parameters, handler, error, cell);
-                                downgrade(parameters, error, 501, || input.clone(), r)
+                                downgrade(parameters, error, 578, || input.clone(), r)
                             }
                             None => (error, enriched_branch_true),
                         };
@@ -643,11 +776,11 @@ pub fn redefine(
                         let (error, bt) =
                             redefine(parameters, error, handler, &mv.branch_true, list);
                         let (error, mt) =
-                            downgrade(parameters, error, 542, || mv.branch_true.clone(), bt);
+                            downgrade(parameters, error, 620, || mv.branch_true.clone(), bt);
                         let (error, bf) =
                             redefine(parameters, error, handler, &mv.branch_false, list);
                         let (error, mf) =
-                            downgrade(parameters, error, 551, || mv.branch_false.clone(), bf);
+                            downgrade(parameters, error, 629, || mv.branch_false.clone(), bf);
                         compress(parameters, error, handler, node_with(mv, mt, mf))
                     }
                     _ => {
@@ -658,19 +791,19 @@ pub fn redefine(
                             _ => (error, Some(input.clone())),
                         };
                         let (error, branch_true) =
-                            downgrade(parameters, error, 581, || input.clone(), branch_true);
+                            downgrade(parameters, error, 659, || input.clone(), branch_true);
                         let (error, bf) =
                             generic_zeroary(parameters, handler, error, Cell::Leaf(false));
                         let (error, branch_false) =
-                            downgrade(parameters, error, 593, || input.clone(), bf);
+                            downgrade(parameters, error, 672, || input.clone(), bf);
                         let cell =
                             build_true(*variable, *association, branch_false.clone(), branch_true);
                         let (error, e) = generic_zeroary(parameters, handler, error, cell);
                         let (error, enriched) =
-                            downgrade(parameters, error, 606, || input.clone(), e);
+                            downgrade(parameters, error, 686, || input.clone(), e);
                         let cell = build_true(*variable, *association - 1, enriched, branch_false);
                         let (error, r) = generic_zeroary(parameters, handler, error, cell);
-                        let (error, rep) = downgrade(parameters, error, 620, || input.clone(), r);
+                        let (error, rep) = downgrade(parameters, error, 701, || input.clone(), r);
                         redefine(parameters, error, handler, &rep, tail)
                     }
                 },
@@ -702,7 +835,17 @@ pub fn monotonicaly_rename(
             let (error, output) = match &input.value {
                 Cell::Leaf(_) => (error, Some(input.clone())),
                 Cell::Node(mv) => match &list.value {
-                    ListCell::Empty => warn(parameters, error, (FILE, 647), "", Exn::Exit, None),
+                    // upstream 9eab3046a: the variables from 10000 on (the
+                    // guard parameters) are kept; any other is still
+                    // logged, but kept too (17d, uncommitted)
+                    ListCell::Empty => {
+                        if 10000 <= mv.variable {
+                            (error, Some(input.clone()))
+                        } else {
+                            let message = format!("it remains {}", mv.variable);
+                            warn(parameters, error, (FILE, 814), &message, Exn::Exit, Some(input.clone()))
+                        }
+                    }
                     ListCell::Cons {
                         variable,
                         association,
@@ -719,7 +862,7 @@ pub fn monotonicaly_rename(
                                 list,
                             );
                             let (error, mt) =
-                                downgrade(parameters, error, 659, || mv.branch_true.clone(), bt);
+                                downgrade(parameters, error, 827, || mv.branch_true.clone(), bt);
                             let (error, bf) = monotonicaly_rename(
                                 parameters,
                                 error,
@@ -728,7 +871,7 @@ pub fn monotonicaly_rename(
                                 list,
                             );
                             let (error, mf) =
-                                downgrade(parameters, error, 668, || mv.branch_false.clone(), bf);
+                                downgrade(parameters, error, 836, || mv.branch_false.clone(), bf);
                             let cell = Cell::Node(Precell {
                                 variable: *association,
                                 upper_bound: mv.upper_bound,
@@ -737,7 +880,7 @@ pub fn monotonicaly_rename(
                             });
                             compress(parameters, error, handler, cell)
                         } else {
-                            warn(parameters, error, (FILE, 686), "", Exn::Exit, None)
+                            warn(parameters, error, (FILE, 854), "", Exn::Exit, None)
                         }
                     }
                 },
@@ -777,7 +920,7 @@ pub fn project_keep_only(
                         if *variable > mv.variable {
                             let (error, o) = clean_head_memo(parameters, handler, error, input);
                             let (error, mvbdu) =
-                                downgrade(parameters, error, 728, || input.clone(), o);
+                                downgrade(parameters, error, 896, || input.clone(), o);
                             project_keep_only(parameters, error, handler, &mvbdu, list)
                         } else if *variable == mv.variable {
                             let (error, bt) = project_keep_only(
@@ -788,7 +931,7 @@ pub fn project_keep_only(
                                 list,
                             );
                             let (error, mt) =
-                                downgrade(parameters, error, 738, || mv.branch_true.clone(), bt);
+                                downgrade(parameters, error, 906, || mv.branch_true.clone(), bt);
                             let (error, bf) = project_keep_only(
                                 parameters,
                                 error,
@@ -797,7 +940,7 @@ pub fn project_keep_only(
                                 list,
                             );
                             let (error, mf) =
-                                downgrade(parameters, error, 747, || mv.branch_false.clone(), bf);
+                                downgrade(parameters, error, 915, || mv.branch_false.clone(), bf);
                             compress(parameters, error, handler, node_with(mv, mt, mf))
                         } else {
                             project_keep_only(parameters, error, handler, input, tail)
@@ -841,11 +984,11 @@ pub fn width(
                     let (error, bf) = width(parameters, error, handler, &mv.branch_false);
                     let (error, bt) = match bt {
                         Some(b) => (error, b),
-                        None => warn(parameters, error, (FILE, 796), "", Exn::Exit, 0),
+                        None => warn(parameters, error, (FILE, 964), "", Exn::Exit, 0),
                     };
                     let (error, bf) = match bf {
                         Some(b) => (error, b),
-                        None => warn(parameters, error, (FILE, 801), "", Exn::Exit, 0),
+                        None => warn(parameters, error, (FILE, 969), "", Exn::Exit, 0),
                     };
                     (error, bt + bf)
                 }
@@ -897,7 +1040,7 @@ pub fn height(
                                 let (e, h_opt) = height(parameters, error, handler, &t);
                                 error = e;
                                 let (e, h) = match h_opt {
-                                    None => warn(parameters, error, (FILE, 839), "", Exn::Exit, 0),
+                                    None => warn(parameters, error, (FILE, 1007), "", Exn::Exit, 0),
                                     Some(h) => (error, h),
                                 };
                                 error = e;
@@ -945,7 +1088,7 @@ pub fn project_keep_only_with_threshold(
                         if mv.variable <= threshold {
                             let (error, o) = clean_head_memo(parameters, handler, error, input);
                             let (error, mvbdu) =
-                                downgrade(parameters, error, 886, || input.clone(), o);
+                                downgrade(parameters, error, 1054, || input.clone(), o);
                             project_keep_only_with_threshold(
                                 parameters, error, handler, threshold, &mvbdu, list,
                             )
@@ -962,7 +1105,7 @@ pub fn project_keep_only_with_threshold(
                             if *variable > id {
                                 let (error, o) = clean_head_memo(parameters, handler, error, input);
                                 let (error, mvbdu) =
-                                    downgrade(parameters, error, 910, || input.clone(), o);
+                                    downgrade(parameters, error, 1079, || input.clone(), o);
                                 project_keep_only_with_threshold(
                                     parameters, error, handler, threshold, &mvbdu, list,
                                 )
@@ -978,7 +1121,7 @@ pub fn project_keep_only_with_threshold(
                                 let (error, mt) = downgrade(
                                     parameters,
                                     error,
-                                    923,
+                                    1093,
                                     || mv.branch_true.clone(),
                                     bt,
                                 );
@@ -993,7 +1136,7 @@ pub fn project_keep_only_with_threshold(
                                 let (error, mf) = downgrade(
                                     parameters,
                                     error,
-                                    933,
+                                    1103,
                                     || mv.branch_false.clone(),
                                     bf,
                                 );
@@ -1053,7 +1196,7 @@ pub fn project_abstract_away(
                                 list,
                             );
                             let (error, mt) =
-                                downgrade(parameters, error, 993, || mv.branch_true.clone(), bt);
+                                downgrade(parameters, error, 1164, || mv.branch_true.clone(), bt);
                             let (error, bf) = project_abstract_away(
                                 parameters,
                                 error,
@@ -1062,12 +1205,12 @@ pub fn project_abstract_away(
                                 list,
                             );
                             let (error, mf) =
-                                downgrade(parameters, error, 1002, || mv.branch_false.clone(), bf);
+                                downgrade(parameters, error, 1173, || mv.branch_false.clone(), bf);
                             compress(parameters, error, handler, node_with(mv, mt, mf))
                         } else if *variable == mv.variable {
                             let (error, o) = clean_head_memo(parameters, handler, error, input);
                             let (error, mvbdu) =
-                                downgrade(parameters, error, 1027, || input.clone(), o);
+                                downgrade(parameters, error, 1198, || input.clone(), o);
                             project_abstract_away(parameters, error, handler, &mvbdu, list)
                         } else {
                             project_abstract_away(parameters, error, handler, input, tail)

@@ -47,11 +47,6 @@ pub fn set_api_views(b: bool) {
     API_VIEWS.with(|c| c.set(b));
 }
 
-/// `Printexc` text of `Assert_failure` at `line`, `col` (OCaml 5)
-fn assert_failure(line: i64, col: i64) -> Fatal {
-    Fatal::Text(format!("File \"{FILE}\", line {line}, characters {col}-{}: Assertion failed", col + 6))
-}
-
 /// a reader error (`JResult`) escaping as an OCaml exception
 pub fn jfatal(e: String) -> Fatal {
     Fatal::Text(e.trim_start_matches(kappa_ds::json_read::EXN).to_string())
@@ -92,10 +87,27 @@ pub fn flattened_id_of_short_node(state: State, n: &ShortInfluenceNode) -> Resul
 pub fn flattened_id_of_short_node_opt(state: State, n: &Option<ShortInfluenceNode>) -> Result<(State, i64), Fatal> {
     let parameters = state.parameters.clone();
     let error = state.errors.clone();
+    // upstream 9eab3046a: nrules and nvars first, and a message for the UI
+    // when the influence map has no node (17d, uncommitted)
+    let (state, nrules) = nrules(state)?;
+    let (state, nvars) = nvars(state)?;
     let (error, (state, id)) = match n {
         Some(n) => (error, flattened_id_of_short_node(state, n)?),
         None => {
-            let (error, ()) = warn(&parameters, error, (FILE, 627), "", Exn::Exit, ());
+            let (error, ()) = if nrules == 0 && nvars == 0 {
+                kappa_params::exception::warn_gen(
+                    &parameters,
+                    error,
+                    Some(true),
+                    (FILE, 759),
+                    "there is no node in the influence map yet",
+                    None,
+                    Exn::Exit,
+                    (),
+                )
+            } else {
+                warn(&parameters, error, (FILE, 761), "", Exn::Exit, ())
+            };
             (error, (state, 0))
         }
     };
@@ -113,8 +125,20 @@ pub fn refined_node_of_flattened_id(state: State, id: i64) -> Result<(State, Opt
     let (error, r) = if id < nrules + nvars {
         let (error, r) = handler::refined_node_of_flattened_id(&parameters, error, &handler, &compil, id as CRuleId);
         (error, Some(r))
+    } else if nvars == 0 && nrules == 0 {
+        // upstream 9eab3046a (17d, uncommitted)
+        kappa_params::exception::warn_gen(
+            &parameters,
+            error,
+            Some(true),
+            (FILE, 783),
+            "there is no node in the influence map yet",
+            None,
+            Exn::Exit,
+            None,
+        )
     } else {
-        warn(&parameters, error, (FILE, 647), "", Exn::Exit, None)
+        warn(&parameters, error, (FILE, 785), "", Exn::Exit, None)
     };
     Ok((State { errors: error, ..state }, r))
 }
@@ -347,11 +371,11 @@ fn rename_links(
             let mut out = Vec::with_capacity(l.len());
             // `fold_left ... (List.rev l)` consing: the last link first
             for &((_, i), j) in l.iter().rev() {
-                let (e, agent) = handler::translate_agent_gen(Some((FILE, 415)), None, "unknown agent type", parameters, error, handler, i);
+                let (e, agent) = handler::translate_agent_gen(Some((FILE, 467)), None, "unknown agent type", parameters, error, handler, i);
                 let (e, site) =
-                    handler::translate_site_gen(Some((FILE, 420)), None, "unknown agent type", parameters, e, handler, i, j);
+                    handler::translate_site_gen(Some((FILE, 472)), None, "unknown agent type", parameters, e, handler, i, j);
                 let (e, link) = match map.get(&(agent, simplify_site(&site))) {
-                    None => warn(parameters, e, (FILE, 425), "", Exn::Exit, ((0, 0), 0)),
+                    None => warn(parameters, e, (FILE, 477), "", Exn::Exit, ((0, 0), 0)),
                     Some(&(i, j)) => (e, ((0, i), j)),
                 };
                 error = e;
@@ -435,7 +459,7 @@ fn convert_contact_map(state: State, contact_map: &InternalContactMap) -> Result
     // last agent of a name wins
     let mut sol: BTreeMap<String, SiteMap> = BTreeMap::new();
     for (ag, sitemap) in contact_map.bindings() {
-        let (e, key) = handler::translate_agent_gen(Some((FILE, 1316)), None, "unknown agent type", &parameters, error, &handler, ag);
+        let (e, key) = handler::translate_agent_gen(Some((FILE, 1457)), None, "unknown agent type", &parameters, error, &handler, ag);
         error = e;
         // SiteProj.monadic_proj_map_i from ([], [])
         let mut sites: SiteMap = BTreeMap::new();
@@ -452,7 +476,7 @@ fn convert_contact_map(state: State, contact_map: &InternalContactMap) -> Result
                 match st {
                     SiteType::Internal(st) => new_a.insert(0, st),
                     SiteType::Counter(_) | SiteType::Binding(_) => {
-                        error = warn(&parameters, error, (FILE, 1338), "", Exn::Exit, ()).0;
+                        error = warn(&parameters, error, (FILE, 1479), "", Exn::Exit, ()).0;
                     }
                 }
             }
@@ -500,10 +524,10 @@ fn translate_scc_decomposition(state: State, internal: &rs::InternalSccDecomposi
     for list in internal {
         let mut store_list = Vec::new();
         for &((ag, st), (ag2, st2)) in list {
-            let (e, agent) = handler::translate_agent_gen(Some((FILE, 1455)), None, "unknown agent type", &parameters, error, &handler, ag);
+            let (e, agent) = handler::translate_agent_gen(Some((FILE, 1594)), None, "unknown agent type", &parameters, error, &handler, ag);
             let (e, site) = handler::translate_site(&parameters, e, &handler, ag, st);
             let site = simplify_site(&site);
-            let (e, agent2) = handler::translate_agent_gen(Some((FILE, 1463)), None, "unknown agent type", &parameters, e, &handler, ag2);
+            let (e, agent2) = handler::translate_agent_gen(Some((FILE, 1602)), None, "unknown agent type", &parameters, e, &handler, ag2);
             let (e, site2) = handler::translate_site(&parameters, e, &handler, ag2, st2);
             let site2 = simplify_site(&site2);
             error = e;
@@ -546,10 +570,27 @@ fn get_internal_scc_decomposition_titled(
 // ---------------------------------------------------------------------------
 // reachability results
 
-fn reach<T: Clone>(
+/// upstream 9eab3046a: `warn ~to_ui:true ~message parameters errors __POS__
+/// Exit []` when the analysis has not filled a result (17d, uncommitted)
+fn not_filled<T: Default>(state: State, line: i64, message: &str) -> (State, T) {
+    let (errors, v) = kappa_params::exception::warn_gen(
+        &state.parameters,
+        state.errors.clone(),
+        Some(true),
+        (FILE, line),
+        message,
+        None,
+        Exn::Exit,
+        T::default(),
+    );
+    (State { errors, ..state }, v)
+}
+
+fn reach<T: Clone + Default>(
     title: &'static str,
     get: fn(&State) -> Option<T>,
     line: i64,
+    message: &'static str,
     state: State,
 ) -> Result<(State, T), Fatal> {
     get_gen(
@@ -559,7 +600,7 @@ fn reach<T: Clone>(
             let (state, _) = export::get_reachability_analysis(state)?;
             match get(&state) {
                 Some(l) => Ok((state, l)),
-                None => Err(assert_failure(line, 16)),
+                None => Ok(not_filled(state, line, message)),
             }
         },
         None,
@@ -569,7 +610,7 @@ fn reach<T: Clone>(
 
 /// `get_dead_rules`
 pub fn get_dead_rules(state: State) -> Result<(State, kappa_kasa::public_data::DeadRules), Fatal> {
-    reach("Detecting which rules may be triggered during simulations", |s| s.dead_rules.clone(), 1852, state)
+    reach("Detecting which rules may be triggered during simulations", |s| s.dead_rules.clone(), 2027, "Reachability analysis has not filled dead rules", state)
 }
 
 /// `get_conditionally_dead_rules`
@@ -577,14 +618,15 @@ pub fn get_conditionally_dead_rules(state: State) -> Result<(State, kappa_kasa::
     reach(
         "Detecting for which valuations of the boolean parameters each rule may be triggered during simulations",
         |s| s.conditionally_dead_rules.clone(),
-        1864,
+        2049,
+        "Reachability analysis has not filled conditional dead rules",
         state,
     )
 }
 
 /// `get_dead_agents`
 pub fn get_dead_agents(state: State) -> Result<(State, kappa_kasa::public_data::DeadAgents), Fatal> {
-    reach("Detecting which agents may occur during simulations", |s| s.dead_agents.clone(), 1900, state)
+    reach("Detecting which agents may occur during simulations", |s| s.dead_agents.clone(), 2103, "Reachability analysis has not filled dead agents", state)
 }
 
 /// `get_conditionally_dead_agents`
@@ -592,7 +634,8 @@ pub fn get_conditionally_dead_agents(state: State) -> Result<(State, kappa_kasa:
     reach(
         "Detecting for which valuations of the boolean parameters each agent may occur during simulations",
         |s| s.conditionally_dead_agents.clone(),
-        1912,
+        2125,
+        "Reachability analysis has not filled conditional dead agents",
         state,
     )
 }
@@ -607,16 +650,17 @@ pub fn get_separating_transitions(state: State) -> Result<(State, kappa_kasa::pu
             ..Gen::default()
         },
         |s| s.separating_transitions.clone(),
-        |show, state| {
+        |_show, state| {
             let parameters = state.parameters.clone();
             let parameters2 = rp::set_compute_separating_transitions(&parameters, true);
             let state2 = State { parameters: parameters2, ..state };
-            let (state2, _) = export::compute_reachability_result(show, state2)?;
+            // upstream 9eab3046a: no recomputation of the analysis, and a
+            // warning instead of `assert false` (17d, uncommitted)
             let (state2, _) = export::get_reachability_analysis(state2)?;
             let state = State { parameters, ..state2 };
             match state.separating_transitions.clone() {
                 Some(l) => Ok((state, l)),
-                None => Err(assert_failure(1885, 16)),
+                None => Ok(not_filled(state, 2079, "Reachability analysis has not filled separating transisitions")),
             }
         },
         None,

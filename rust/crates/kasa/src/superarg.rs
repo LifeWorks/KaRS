@@ -23,6 +23,8 @@ pub enum Level {
 
 type BoolRef = fn(&mut Config) -> &mut bool;
 type StrRef = fn(&mut Config) -> &mut String;
+type IntListRef = fn(&mut Config) -> &mut Vec<i64>;
+type StrListRef = fn(&mut Config) -> &mut Vec<String>;
 
 /// `spec` (the constructors KaSa's table uses)
 #[derive(Clone, Copy)]
@@ -33,6 +35,10 @@ pub enum Spec {
     Choice(&'static [(&'static str, &'static str)], &'static [&'static str], StrRef),
     Multi(&'static [&'static str], &'static [&'static str]),
     MultiExt(&'static [(&'static str, &'static str)]),
+    /// `Int_list` (upstream 9eab3046a, 17d, uncommitted)
+    IntList(IntListRef),
+    /// `String_list`
+    StringList(StrListRef),
 }
 
 /// `category` (the level option is always `None` in KaSa's table)
@@ -161,6 +167,38 @@ fn print_option(verbose: bool, f: &mut Formatter, o: &Opt) {
                 }
             };
             pf(f, "  %s @[%a@] @  (default: %s)@.", &mut [Arg::s(key), Arg::A(&mut pr), Arg::s(v.as_str())])
+        }
+        Spec::IntList(r) => {
+            let l = r(&mut c).clone();
+            if l.is_empty() {
+                pf(f, "  %s <ints> ...   (default: disabled)@.", &mut [Arg::s(key)])
+            } else {
+                let mut pr = |f: &mut Formatter| {
+                    for (i, x) in l.iter().enumerate() {
+                        if i > 0 {
+                            f.print_space();
+                        }
+                        f.print_string(x.to_string());
+                    }
+                };
+                pf(f, "  %s <ints> ...   (default %a)@.", &mut [Arg::s(key), Arg::A(&mut pr)])
+            }
+        }
+        Spec::StringList(r) => {
+            let l = r(&mut c).clone();
+            if l.is_empty() {
+                pf(f, "  %s <names> ...   (default: disabled)@.", &mut [Arg::s(key2.as_str())])
+            } else {
+                let mut pr = |f: &mut Formatter| {
+                    for (i, x) in l.iter().enumerate() {
+                        if i > 0 {
+                            f.print_space();
+                        }
+                        f.print_string(x);
+                    }
+                };
+                pf(f, "  %s <names> ...   (default %a)@.", &mut [Arg::s(key2.as_str()), Arg::A(&mut pr)])
+            }
         }
         Spec::Multi(_, []) => pf(f, "  %s@.", &mut [Arg::s(key)]),
         Spec::Multi(_, _) | Spec::MultiExt(_) => pf(f, "  %s <value>@.", &mut [Arg::s(key)]),
@@ -383,6 +421,44 @@ fn apply<'l>(
                 Ok(rem)
             }
         },
+        Spec::IntList(r) => match rem.split_first() {
+            Some((v, rem)) if is_key => {
+                // `List.map int_of_string (String.split_on_char ',' v)`,
+                // then `List.sort_uniq Int.compare`
+                let mut ints = Vec::new();
+                for x in v.split(',') {
+                    ints.push(ocaml_compat::parse::int_of_string(x).map_err(|_| Wrong)?);
+                }
+                ints.sort_unstable();
+                ints.dedup();
+                config::update(|c| *r(c) = ints);
+                Ok(rem)
+            }
+            _ => Err(Wrong),
+        },
+        Spec::StringList(r) => {
+            if is_key {
+                // `get_list_of_string`: the arguments up to the next option
+                // (empty ones skipped)
+                let mut list = Vec::new();
+                let mut rem = rem;
+                while let Some((v, rest)) = rem.split_first() {
+                    if v.is_empty() {
+                        rem = rest;
+                    } else if v.starts_with('-') {
+                        break;
+                    } else {
+                        list.push(v.clone());
+                        rem = rest;
+                    }
+                }
+                config::update(|c| *r(c) = list);
+                Ok(rem)
+            } else {
+                config::update(|c| r(c).clear());
+                Ok(rem)
+            }
+        }
         Spec::Void => Err(Wrong),
     }
 }

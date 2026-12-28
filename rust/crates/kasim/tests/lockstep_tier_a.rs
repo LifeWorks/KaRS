@@ -44,13 +44,16 @@ const TESTS: &[&str] = &[
 ];
 
 /// The tests whose model the syntax-4 sanity checks of upstream 9eab3046a
-/// reject (counter values in `%init` and rule right-hand sides, UB-157; a
-/// site twice in an agent): neither KaSim simulates them (17c)
-const REJECTED: &[&str] = &[
+/// reject (a site twice in an agent): neither KaSim simulates them (17c)
+const REJECTED: &[&str] = &["compiler/site_twice_in_agent"];
+
+/// The tests that only the unpatched OCaml KaSim rejects (counter values in
+/// `%init` and rule right-hand sides, UB-157, fixed): compared against the
+/// patched oracle, skipped against the unpatched one (17d, uncommitted)
+const UB157: &[&str] = &[
     "simulation/counters_create",
     "simulation/counters_deg",
     "compiler/counters_everywhere",
-    "compiler/site_twice_in_agent",
     "compiler/counters_perturbation",
     "compiler/counters_syntax_errors",
     "compiler/counters_init_pert",
@@ -198,7 +201,11 @@ fn compare(root: &Path, work: &Path, ocaml_bin: Option<&Path>, mixed: &Path, rol
         let (rust, log) = run(root, work, mixed, t, "rust", true);
         if REJECTED.contains(t) && ocaml.lines().count() <= 1 {
             assert!(rust.lines().count() <= 1, "{t}: rejected by the OCaml KaSim, simulated by the Rust one");
-            eprintln!("{t}: rejected by both (UB-157)");
+            eprintln!("{t}: rejected by both");
+            continue;
+        }
+        if UB157.contains(t) && role == "KaSim" && ocaml.lines().count() <= 1 {
+            eprintln!("{t}: rejected by the unpatched OCaml KaSim (UB-157)");
             continue;
         }
         assert!(ocaml.lines().count() > 1, "{t}: the OCaml run simulated nothing");

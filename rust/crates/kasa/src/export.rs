@@ -366,7 +366,7 @@ pub fn output_internal_contact_map(level: AccuracyLevel, state: State) -> Result
     let error = match rp::get_contact_map(&parameters).cm_format {
         GraphFormat::Dot => fe::dot_of_contact_map(&parameters, error, &handler, &scc, &contact_map),
         GraphFormat::Gephi => fe::gexf_of_contact_map(&parameters, error, &handler, &scc, &contact_map),
-        GraphFormat::Html | GraphFormat::Dim => warn(&parameters, error, (FILE, 1619), "", Exn::Exit, ()).0,
+        GraphFormat::Html | GraphFormat::Dim => warn(&parameters, error, (FILE, 1758), "", Exn::Exit, ()).0,
     };
     Ok(State { errors: error, ..state })
 }
@@ -730,8 +730,22 @@ fn get_intermediary_internal_contact_map(state: State) -> Result<(State, Interna
             let (state, _) = get_reachability_analysis(state)?;
             match rs::get_internal_contact_map(AccuracyLevel::Medium, &state) {
                 Some(map) => Ok((state, map)),
-                // `Printexc` of `Assert_failure` (OCaml 5 format)
-                None => Err(Fatal::Text(format!("File \"{FILE}\", line 1261, characters 16-22: Assertion failed"))),
+                // upstream 9eab3046a: a warning and the empty contact map
+                // instead of `assert false` (e.g. KaDE --with-symmetries
+                // --no-views-domain) (17d, uncommitted)
+                None => {
+                    let (errors, map) = kappa_params::exception::warn_gen(
+                        &state.parameters,
+                        state.errors.clone(),
+                        Some(true),
+                        (FILE, 1399),
+                        "Reachability analysis has not filled the intermediary contact map",
+                        None,
+                        Exn::Exit,
+                        InternalContactMap::empty(),
+                    );
+                    Ok((State { errors, ..state }, map))
+                }
             }
         },
         None,
@@ -760,7 +774,7 @@ pub fn get_internal_constraints_list(state: State) -> Result<(State, rs::Interna
             let (state, _) = get_reachability_analysis(state)?;
             match rs::get_internal_constraints_list(&state).cloned() {
                 None => {
-                    let (error, output) = warn(&state.parameters, state.errors.clone(), (FILE, 1934), "", Exn::Exit, Vec::new());
+                    let (error, output) = warn(&state.parameters, state.errors.clone(), (FILE, 2193), "", Exn::Exit, Vec::new());
                     Ok((State { errors: error, ..state }, output))
                 }
                 Some(output) => Ok((state, output)),

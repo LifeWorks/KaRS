@@ -107,6 +107,12 @@ pub trait Storage {
     /// `'a t`
     type T<A: Clone>: Clone;
 
+    /// `init_key` (upstream 9eab3046a): the default start of `fold`
+    fn init_key() -> Self::Key;
+    /// `compare_key a b`: `a` is before `b` (upstream 9eab3046a; for a
+    /// pair, both components are)
+    fn compare_key(a: &Self::Key, b: &Self::Key) -> bool;
+
     fn create<A: Clone>(
         parameters: &Parameters,
         error: Errors,
@@ -313,14 +319,24 @@ impl Storage for IntStorageImperatif {
     type Dimension = i64;
     type T<A: Clone> = IntArray<A>;
 
+    fn init_key() -> i64 {
+        0
+    }
+
+    fn compare_key(a: &i64, b: &i64) -> bool {
+        a < b
+    }
+
     fn create<A: Clone>(
         parameters: &Parameters,
         error: Errors,
         size: i64,
     ) -> R<(Errors, IntArray<A>)> {
-        if size < 0 {
+        // upstream 9eab3046a: `size < -1` (an empty storage of size -1 is
+        // allowed) (17d, uncommitted)
+        if size < -1 {
             let (error, array) = Self::create(parameters, error, 0)?;
-            Ok(invalid_arg(parameters, error, 137, array))
+            Ok(invalid_arg(parameters, error, 157, array))
         } else {
             Ok((error, Self::make(size)?))
         }
@@ -388,7 +404,7 @@ impl Storage for IntStorageImperatif {
     ) -> R<(Errors, IntArray<A>)> {
         if key > array.size || key < 0 {
             OutChannel::stdout().output_string(format!("{} {}", key, array.size));
-            Ok(invalid_arg(parameters, error, 155, array))
+            Ok(invalid_arg(parameters, error, 175, array))
         } else {
             array.put(key, Some(value))?;
             Ok((error, array))
@@ -403,7 +419,7 @@ impl Storage for IntStorageImperatif {
     ) -> R<(Errors, IntArray<A>)> {
         if size < 0 {
             let (error, array) = Self::create(parameters, error, 0)?;
-            Ok(invalid_arg(parameters, error, 164, array))
+            Ok(invalid_arg(parameters, error, 184, array))
         } else {
             let (mut error, mut array) = Self::create(parameters, error, size)?;
             let mut k = 0;
@@ -426,12 +442,12 @@ impl Storage for IntStorageImperatif {
     ) -> R<(Errors, Option<A>)> {
         if key > array.size || key < 0 {
             lfprintf!(get_logger(parameters), "130:%i\n", key);
-            Ok(invalid_arg(parameters, error, 186, None))
+            Ok(invalid_arg(parameters, error, 206, None))
         } else {
             match array.slot(key)? {
                 None => {
                     lfprintf!(get_logger(parameters), "133:%i\n", key);
-                    Ok(invalid_arg(parameters, error, 195, None))
+                    Ok(invalid_arg(parameters, error, 215, None))
                 }
                 a => Ok((error, a)),
             }
@@ -445,10 +461,10 @@ impl Storage for IntStorageImperatif {
         array: IntArray<A>,
     ) -> R<(Errors, IntArray<A>)> {
         if key > array.size || key < 0 {
-            let (error, _) = invalid_arg(parameters, error, 201, ());
+            let (error, _) = invalid_arg(parameters, error, 221, ());
             Ok((error, array))
         } else if array.slot(key)?.is_none() {
-            let (error, _) = invalid_arg(parameters, error, 206, ());
+            let (error, _) = invalid_arg(parameters, error, 226, ());
             Ok((error, array))
         } else {
             array.put(key, None)?;
@@ -684,7 +700,7 @@ impl<Bs: Storage<Key = i64, Dimension = i64>> NearlyInfiniteArrays<Bs> {
     ) -> R<(Errors, Bs::T<A>, bool)> {
         let (error, old_dimension) = Bs::dimension(parameters, error, &array)?;
         if old_dimension == MAX_ARRAY_LENGTH {
-            let (error, array) = invalid_arg(parameters, error, 379, array);
+            let (error, array) = invalid_arg(parameters, error, 451, array);
             Ok((error, array, true))
         } else {
             // `2 * old_dimension` does not overflow (|old_dimension| <=
@@ -704,6 +720,14 @@ impl<Bs: Storage<Key = i64, Dimension = i64>> Storage for NearlyInfiniteArrays<B
     type Key = i64;
     type Dimension = i64;
     type T<A: Clone> = Bs::T<A>;
+
+    fn init_key() -> i64 {
+        Bs::init_key()
+    }
+
+    fn compare_key(a: &i64, b: &i64) -> bool {
+        Bs::compare_key(a, b)
+    }
 
     fn create<A: Clone>(parameters: &Parameters, error: Errors, d: i64) -> R<(Errors, Bs::T<A>)> {
         Bs::create(parameters, error, d)
@@ -745,7 +769,7 @@ impl<Bs: Storage<Key = i64, Dimension = i64>> Storage for NearlyInfiniteArrays<B
             if key >= dimension {
                 let (e, array2, same) = Self::expand(parameters, e, array)?;
                 if same {
-                    return Ok(invalid_arg(parameters, e, 395, array2));
+                    return Ok(invalid_arg(parameters, e, 467, array2));
                 }
                 error = e;
                 array = array2;
@@ -884,6 +908,14 @@ impl<E: Storage, U: Storage> Storage for Extend<E, U> {
     type Dimension = (E::Dimension, U::Dimension);
     type T<A: Clone> = Matrix<E::T<U::T<A>>, (E::Dimension, U::Dimension)>;
 
+    fn init_key() -> Self::Key {
+        (E::init_key(), U::init_key())
+    }
+
+    fn compare_key(a: &Self::Key, b: &Self::Key) -> bool {
+        E::compare_key(&a.0, &b.0) && U::compare_key(&a.1, &b.1)
+    }
+
     fn create<A: Clone>(
         parameters: &Parameters,
         error: Errors,
@@ -923,7 +955,7 @@ impl<E: Storage, U: Storage> Storage for Extend<E, U> {
             let (e, t2) = E::get(parameters, error, key.clone(), &t.matrix)?;
             match t2 {
                 None => {
-                    let (e, ()) = invalid_arg(parameters, e, 447, ());
+                    let (e, ()) = invalid_arg(parameters, e, 526, ());
                     error = e;
                 }
                 Some(t2) => {
@@ -945,7 +977,7 @@ impl<E: Storage, U: Storage> Storage for Extend<E, U> {
         array: Self::T<A>,
         _dimension: Self::Dimension,
     ) -> R<(Errors, Self::T<A>)> {
-        Ok(invalid_arg(parameters, error, 457, array))
+        Ok(invalid_arg(parameters, error, 536, array))
     }
 
     fn init<A: Clone>(
@@ -999,7 +1031,7 @@ impl<E: Storage, U: Storage> Storage for Extend<E, U> {
         let (error, underlying) = E::get(parameters, error, i, &array.matrix)?;
         match underlying {
             Some(u) => U::get(parameters, error, j, &u),
-            None => Ok(invalid_arg(parameters, error, 488, None)),
+            None => Ok(invalid_arg(parameters, error, 567, None)),
         }
     }
 
@@ -1025,7 +1057,7 @@ impl<E: Storage, U: Storage> Storage for Extend<E, U> {
         let (error, old_underlying) = E::unsafe_get(parameters, error, i.clone(), &array.matrix)?;
         match old_underlying {
             None => {
-                let (error, _) = invalid_arg(parameters, error, 505, ());
+                let (error, _) = invalid_arg(parameters, error, 584, ());
                 Ok((error, array))
             }
             Some(o) => {
@@ -1260,6 +1292,14 @@ impl<Bs: Storage> Storage for QuickKeyList<Bs> {
     type Dimension = Bs::Dimension;
     type T<A: Clone> = Quick<Bs::T<A>, Bs::Key>;
 
+    fn init_key() -> Self::Key {
+        Bs::init_key()
+    }
+
+    fn compare_key(a: &Self::Key, b: &Self::Key) -> bool {
+        Bs::compare_key(a, b)
+    }
+
     fn create<A: Clone>(
         parameters: &Parameters,
         error: Errors,
@@ -1410,7 +1450,7 @@ impl<Bs: Storage> Storage for QuickKeyList<Bs> {
         for k in list.into_iter().rev() {
             let (e, im) = Self::get(parameters, error, k.clone(), a)?;
             error = match im {
-                None => invalid_arg(parameters, e, 677, ()).0,
+                None => invalid_arg(parameters, e, 793, ()).0,
                 Some(im) => f(parameters, e, k, im)?,
             };
         }
@@ -1426,11 +1466,17 @@ impl<Bs: Storage> Storage for QuickKeyList<Bs> {
     ) -> R<(Errors, B)> {
         let (error, list) = Self::key_list(parameters, error, a)?;
         let mut acc = (error, b);
+        // upstream 9eab3046a: the keys before `start` (`init_key` by
+        // default: the negative keys) are skipped (17d, uncommitted)
+        let start = Self::init_key();
         for k in list.into_iter().rev() {
+            if Self::compare_key(&k, &start) {
+                continue;
+            }
             let (error, b) = acc;
             let (e, im) = Self::get(parameters, error, k.clone(), a)?;
             acc = match im {
-                None => invalid_arg(parameters, e, 688, b),
+                None => invalid_arg(parameters, e, 812, b),
                 Some(im) => f(parameters, e, k, im, b)?,
             };
         }
@@ -1448,7 +1494,7 @@ impl<Bs: Storage> Storage for QuickKeyList<Bs> {
         for h in list.into_iter().rev() {
             match Self::get(parameters, error, h.clone(), a)? {
                 (e, None) => {
-                    let (e, ()) = warn(parameters, e, (FILE, 700), "", Exn::Exit, ());
+                    let (e, ()) = warn(parameters, e, (FILE, 847), "", Exn::Exit, ());
                     error = e;
                 }
                 (e, Some(data)) => {
@@ -1501,7 +1547,7 @@ impl<Bs: Storage> Storage for QuickKeyList<Bs> {
         for head in list.into_iter().rev() {
             let b = output.1.clone();
             let r = match Self::get(parameters, output.0.clone(), head.clone(), a) {
-                Ok((e, None)) => Ok(invalid_arg(parameters, e, 730, b)),
+                Ok((e, None)) => Ok(invalid_arg(parameters, e, 877, b)),
                 Ok((e, Some(im))) => f(parameters, e, head, im, b),
                 Err(x) => Err(x),
             };

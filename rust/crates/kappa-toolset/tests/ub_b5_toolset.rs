@@ -56,8 +56,12 @@ fn ub41_expand_and_copy_keeps_every_key() {
     .unwrap();
     assert_eq!(keys, vec![0, 1, 2]);
     assert_eq!(n(&e), 0);
-    // a negative size is logged (upstream: Invalid_argument "Array.sub")
-    let (e, _) = S::expand_and_copy(&p, e, b, -1).unwrap();
+    // a size below -1 is logged (upstream: Invalid_argument "Array.sub");
+    // since upstream 9eab3046a, `create` accepts -1 (an empty storage)
+    // silently (17d, uncommitted)
+    let (e, _) = S::expand_and_copy(&p, e, b.clone(), -1).unwrap();
+    assert_eq!(n(&e), 0);
+    let (e, _) = S::expand_and_copy(&p, e, b, -2).unwrap();
     assert_eq!(n(&e), 1);
 }
 

@@ -7,6 +7,7 @@ use crate::export::{get_gen, Gen, Show};
 use crate::export_api;
 use crate::Fatal;
 use kappa_ds::error::KappaError;
+use kappa_params::exn::Exn;
 use kappa_grammar::eval::Init as KInit;
 use kappa_kasa::public_data::AccuracyLevel;
 use kappa_kasa::remanent_state::{Init, State};
@@ -83,7 +84,32 @@ fn compute_env_init(show: Show<'_>, state: State) -> Result<(State, EnvInit), Fa
     let args = kasim::args::Args { syntax, input_files: files, ..kasim::args::Args::default() };
     // `~warning:(fun ~pos:_ _msg -> ())`
     let mut warnings = Vec::new();
-    let c = kasim::cli_init::get_compilation(&args, &mut warnings).map_err(kasim_failure)?;
+    // upstream 9eab3046a: an exception of the KaSim compilation is logged
+    // (export.ml line 264) and the environment stays unknown (17d, uncommitted)
+    let c = match kasim::cli_init::get_compilation(&args, &mut warnings) {
+        Ok(c) => c,
+        Err(f) => {
+            use kasim::cli_init::Failure;
+            let exn = match f {
+                Failure::Kappa(KappaError::NotFound) => Exn::NotFound,
+                Failure::Kappa(KappaError::Failure(s)) => Exn::Failure(s),
+                Failure::Kappa(KappaError::InvalidArgument(s)) => Exn::InvalidArgument(s),
+                Failure::Kappa(e) => Exn::Other(exn_text(&e)),
+                Failure::Exn(s) => Exn::Other(s),
+                Failure::Break => Exn::SysBreak,
+                f @ (Failure::Syntax(_) | Failure::Diverges | Failure::Exit(..)) => return Err(kasim_failure(f)),
+            };
+            let (errors, ()) = kappa_params::exception::warn(
+                &state.parameters,
+                state.errors.clone(),
+                ("core/KaSa_rep/export/export.ml", 264),
+                "",
+                exn,
+                (),
+            );
+            return Ok((State { errors, ..state }, (None, None, None)));
+        }
+    };
     let env = Rc::new(c.env);
     let init = Rc::new(c.init_l);
     let cm = Rc::new(c.contact_map);

@@ -591,4 +591,121 @@ All on PBS, settings `SYNC_V=runs/17/c/gates/outN`,
 | agents | 17f | 4950 | 4919 |
 | new-corpus | 17g | 1 | 1 |
 
+## Phase 17d KaSa, non-incremental part (17d, uncommitted)
+
+Worktree runs/17/sync (branch sync-upstream), patched oracle
+runs/17/d/patched-17d (PBS 376498, rebuilt with the final UB-157 patch in
+376544; `validate` and `selftest` OK).
+
+- **UB-157 fixed** through the known-diff mechanism: `UB-157.patch`
+  (kparser4.mly, 3 lines for 3, line-neutral), `UB-157.json` (strict,
+  `patched_kasa`, KaDE hook `UB-157.py`); Rust `v4_checks.rs`
+  (`check_interface_rhs` without the counter check, `check_interface_both`
+  ignores the counters that only one side mentions, unless it is an rhs
+  test). Justification in UPSTREAM_BUGS.md, UB-157. The 17c test
+  workarounds are reverted; `lockstep_tier_a.rs` compares the counter tests
+  against the patched oracle (only `compiler/site_twice_in_agent` is
+  rejected by both).
+- **Data structures**: `int_storage.ml` (`create` with `size < -1`,
+  `init_key`/`compare_key`, `Quick_key_list.fold` skips the keys below the
+  start key, i.e. negative keys; line numbers), `map_wrapper.ml` line.
+  `fold_two_steps` and `rename_pos` (incremental only) are not ported.
+- **Mvbdu**: the Boolean settings of `mvbdu_core.ml` (variables
+  >= 100000 are Boolean guards; `compress_node` reductions Remove,
+  Guard_ub, Guard_lb), `generic_zeroary` compresses, `monotonicaly_rename`
+  keeps the guard variables, `keep_false_and_remove` and
+  `definitely_remove` (the `Optimize_internalized` one is
+  `project_abstract_away`, as upstream), memo tables and `print_memo`
+  entry; the new sanity tests Mvbdu.002–006 (renumbering 007–123).
+- **export.ml**: the line numbers; `compute_env_init` catches the KaSim
+  compilation's exception (warning at line 264, `c8d-sym-dangling`);
+  `get_intermediary_internal_contact_map`, dead rules / conditionally dead
+  rules / separating transitions / dead agents / conditionally dead agents:
+  a UI warning ("Reachability analysis has not filled ...") and an empty
+  default instead of `assert false` (kade-upstream-fix); the separating
+  transitions no longer re-run the analysis; the influence-map node
+  lookups warn "there is no node in the influence map yet" when the model
+  has no rule and no variable.
+- **CLI**: version `4.01 (incremental)` (date `<2016.04.03`), the options
+  `--do-restart-fixpoint-iterations`, `--rules-in-working-set`,
+  `--current-chapter`, `--remove-rules` (Superarg `Int_list`,
+  `String_list`), parsed and stored only: the incremental engine is 17e.
+
+### Not ported in 17d (remaining)
+
+The rest of the KaSa changes of 9eab3046a (about 12.7k changed lines) is
+intertwined with the working sets and the Boolean guard parameters that
+upstream threads through every abstract domain, so it is left for a later
+step, with 17e:
+
+- `views_domain.ml` (+865/−585) and `analyzer.ml`: the new fixpoint
+  printing (the "Non relational properties" section,
+  `print_result_fixpoint_aux`, the results without working-set
+  variables), the agent-trace numbering, the `--debugging-mode` dumps and
+  the profiling phases; `bdu_static_views`, `parallel_bonds`,
+  `site_across_bonds_domain`, `agents_domain`, `rules_domain`,
+  `covering_classes_main`, `common_static`, `communication`,
+  `counters_domain` (guard parameters);
+- `cckappa_sig.ml` / `ckappa_sig.ml` working-set ids
+  (`working_set_id_of_rule_id`: the `rule_id N does not exist` warnings of
+  the influence map, e.g. `influence_map/test_empty`), `diff.ml`,
+  `KaSaUtil.ml`, `KaSaIncremental.ml`, `list_tokens.ml`, `preprocess.ml`;
+- `translation_in_natural_language.ml`, `algebraic_construction.ml`,
+  `export_to_json.ml`, `export_to_KaSa.ml`, `public_data.ml`,
+  `remanent_state.ml` (new fields);
+- hence the kasa-output class (the 1022 kasa_agent streams, the KaSa
+  integration and kasa-cli cases) and the stage tests `oracle_frontend`,
+  `oracle_reachability`, `oracle_influence`.
+
+### Gates (17d)
+
+All on PBS, settings `SYNC_V=runs/17/d/gates/outN`,
+`KNOWN_DIFFS_PATCHED_BIN=runs/17/d/patched-17d/bin`,
+`CARGO_TARGET_DIR=runs/17/c/target` (driver runs/17/d/scripts/gates2.sh:
+each part goes to a batch node with enough free cores, else maggard
+n098/n100):
+
+- Run 1 (build 376554; testsA 376578, testsB 376579, rest1 376580, rest2
+  376581, rest3 376582; check 376662, prune 376664): expected diff 5411,
+  now same 638 (pruned), unexpected diff 8, all handled before run 2:
+  `ub_b5_toolset::ub41_*` (upstream `create` now accepts size -1: test
+  updated), `oracle_engine::engine4_*` (the unpatched oracle stops one
+  step earlier on a counter model: the test uses the patched oracle, else
+  skips that step), integ_all `kasa_preprocessing/counters`
+  (`bdu_static_views.ml` line numbers remapped), and 5 kasa-cli counter
+  models (`b4-ub102-dbg`, `b4-ub118`, `b4-ub125`, `b4-ub129-dbg`,
+  `b4-ub149`) that both parsers rejected in 17c and the fixed one now
+  reaches: their KaSa output is the unported part (kasa-output). Also
+  kade_compare `fuzz-00083-oct-symnodom`, listed as kasa-output: a
+  guarded `%init` and rule with counters, now parsed, on which the base
+  Rust reachability analysis (guards not threaded through the domains)
+  does not terminate while upstream does (stack: `views_domain`
+  `update_state_of_guard_parameters` / counters `mat_inter`); the
+  same model without guards gives identical ODEs.
+- Run 2, final sources (build 376666: release, clippy 0 warnings, test
+  build; testsA 376670, testsB 376671, rest1 376672, rest2 376673, rest3
+  376674; check 376742): expected diff 5416, **unexpected diff 0**, now
+  same 0. integ 159/0, integ_all 252/25, kasa-cli 88/52, kade_compare cli
+  SAME 123, fuzz SAME 1764 DIFF 1 (listed), kasa agent SAME 1058 DIFF 487,
+  lockstep 57/57, agents cli 81/82 + 1 known, agent stack direct 446/446,
+  malformed 540/540, astfuzz 2000/2000 x2.
+- Workspace on the final sources (376691): `cargo clippy --workspace
+  --all-targets -- -D warnings` clean, wasm32 clippy of the 14 engine
+  crates clean, `KAPPA_ORACLE=none cargo test --workspace` 337 passed,
+  0 failed, 2 ignored; GUI workspace clippy clean (376693).
+
+| Class | Step | after 17c | after 17d |
+|---|---|---|---|
+| line-shifts | 17c–17d | 5 | 0 |
+| data-structures | 17c–17d | 8 | 0 |
+| kasa-output | 17d | 1096 | 565 |
+| kasa-stage | 17d | 4 | 3 |
+| kade-upstream-fix | 17d | 15 | 0 |
+| agents | 17f | 4919 | 4847 |
+| new-corpus | 17g | 1 | 1 |
+
+kasa-output 565 = kasa_agent 487, kasa-cli 52, integ_all 25, kade_compare
+1; kasa-stage 3 = `oracle_frontend`, `oracle_reachability`,
+`oracle_influence` (timeout).
+
 Last synced upstream commit: `7f8fd869c` (the rewrite's base).

@@ -183,7 +183,7 @@ fn add_dependency_site(
         (error, None) => warn(
             parameters,
             error,
-            (FILE, 144),
+            (FILE, 159),
             "",
             Exn::Exit,
             DUMMY_MVBDU_VAR,
@@ -277,7 +277,7 @@ pub fn get_pair_cv_map_with_missing_association_creation(
             warn(
                 parameters,
                 e.clone(),
-                (FILE, 196),
+                (FILE, 211),
                 "",
                 Exn::Exit,
                 MvbduVarMap::empty(),
@@ -285,7 +285,7 @@ pub fn get_pair_cv_map_with_missing_association_creation(
         } else {
             r
         };
-        error = check_point(parameters, e, error2, (FILE, 200), "", Exn::Exit);
+        error = check_point(parameters, e, error2, (FILE, 215), "", Exn::Exit);
         current_list.insert(0, (*cv_id, map_res));
     }
     (error, current_list)
@@ -316,7 +316,7 @@ pub fn collect_bdu_creation_restriction_map(
                     Some(Agent::UnknownAgent(..)) | Some(Agent::DeadAgent(..)) | None => warn(
                         parameters,
                         error,
-                        (FILE, 223),
+                        (FILE, 238),
                         "",
                         Exn::Exit,
                         (handler, store_result),
@@ -441,7 +441,7 @@ fn get_pair_cv_map_with_restriction_modification(
                 let (error, ()) = if state == port.site_state.max {
                     (error, ())
                 } else {
-                    warn(parameters, error, (FILE, 329), "", Exn::Exit, ())
+                    warn(parameters, error, (FILE, 358), "", Exn::Exit, ())
                 };
                 let (error, site2) = wmap::find_default_without_logs(
                     parameters,
@@ -486,7 +486,7 @@ pub fn collect_modif_list_restriction_map(
             }
             let agent_type = agent_modif.agent_name;
             let (error, triple_list) = match Q::get(parameters, error, agent_type, store_remanent_triple)? {
-                (error, None) => warn(parameters, error, (FILE, 377), "", Exn::Exit, Vec::new()),
+                (error, None) => warn(parameters, error, (FILE, 423), "", Exn::Exit, Vec::new()),
                 (error, Some(x)) => (error, x),
             };
             let (error, get_pair_list) =
@@ -503,7 +503,7 @@ pub fn collect_modif_list_restriction_map(
                         l.insert(0, (*site2, *state));
                         (error, l)
                     }
-                    None => warn(parameters, error, (FILE, 404), "", Exn::Exit, l),
+                    None => warn(parameters, error, (FILE, 453), "", Exn::Exit, l),
                 });
                 let (error, handler, list_a) = views_bdu::build_association_list(parameters, handler, error, &pair_list);
                 let (error, store_result) =
@@ -560,7 +560,7 @@ fn get_triple_map(
             };
         }
         let (error2, map_res) = acc;
-        error = check_point(parameters, e, error2, (FILE, 468), "", Exn::Exit);
+        error = check_point(parameters, e, error2, (FILE, 519), "", Exn::Exit);
         current_list = map_res.fold(current_list, &mut |site2, list_state, mut l| {
             l.insert(0, (*cv_id, *site2, list_state.clone()));
             l
@@ -691,7 +691,7 @@ fn store_bdu_potential_effect_restriction_map(
         guard_mvbdus,
         restriction_bdu,
     );
-    let error = check_point(parameters, error, error2, (FILE, 574), "", Exn::Exit);
+    let error = check_point(parameters, error, error2, (FILE, 626), "", Exn::Exit);
     (error, (handler, store_result))
 }
 
@@ -822,7 +822,7 @@ pub fn get_pair_cv_map_with_restriction_views(
             &agent_interface,
             MvbduVarMap::empty(),
         );
-        error = check_point(parameters, e, error2, (FILE, 688), "", Exn::Exit);
+        error = check_point(parameters, e, error2, (FILE, 741), "", Exn::Exit);
         current_list.insert(0, (*cv_id, map_res));
     }
     (error, current_list)
