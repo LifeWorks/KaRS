@@ -176,9 +176,13 @@ impl Agent {
         let plain = args.is_none() || a.is_empty();
         match (name, a.len()) {
             ("INIT", 1) if args.is_some() => {
+                // since 9eab3046a, `summarize_from_ast` (the model's summary
+                // for the later patches) after `init`: here its
+                // `get_compilation` (17e, uncommitted)
                 let r = kappa_grammar::ast::compil_of_json(&a[0])
                     .map_err(|e| Fatal::Exn(Exn::of_json_read_error(&e)))
-                    .and_then(init);
+                    .and_then(init)
+                    .and_then(|s| crate::export::get_compilation(s).map(|(s, _)| s));
                 match r {
                     Ok(s) => {
                         self.state = Some(s);
@@ -289,6 +293,21 @@ impl Agent {
                 let (s, scc) = api::get_scc_decomposition(AccuracyLevel::Low, AccuracyLevel::Low, s)?;
                 Ok((s, pj::scc_to_json(AccuracyLevel::Low, AccuracyLevel::Low, &scc)))
             }),
+            // the working set (9eab3046a) (17e, uncommitted)
+            ("WORKING_SET_ELEMENTS", 0) if plain => self.run(id, |s| {
+                let (s, l) = crate::incremental::get_working_set_elements(s)?;
+                Ok((s, crate::incremental::working_set_elements_to_json(&l)))
+            }),
+            ("RULE_ENABLE_OR_DISABLE", 2) if args.is_some() => {
+                let rule_id = jerr(kappa_ds::json_read::to_int(&a[0]))?;
+                let enable = jerr(kappa_ds::json_read::to_bool(&a[1]))?;
+                self.run(id, |s| Ok((crate::incremental::enable_or_disable_rule(enable, false, &[rule_id], s)?, Json::Null)))
+            }
+            // the model patches of incremental KaSa are not ported yet
+            ("PATCH", 2) if args.is_some() => Ok(send_exception(
+                Some(id),
+                Exn::Failure("KaSaAgent (Rust): PATCH is not ported yet".into()),
+            )),
             _ => Ok(invalid(&data)),
         }
     }

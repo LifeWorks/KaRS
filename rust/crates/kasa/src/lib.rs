@@ -13,6 +13,7 @@ pub mod export_to;
 pub mod export_sym;
 mod fe;
 pub mod get_option;
+pub mod incremental;
 pub mod kasa_json;
 pub mod kasa_mpi;
 #[cfg(not(target_arch = "wasm32"))]
@@ -303,32 +304,38 @@ pub fn run_with_oracle_dump(argv: &[String]) -> i32 {
 }
 
 fn run_gen(argv: &[String], oracle: bool) -> i32 {
-    run_main(argv, |args, input, start_time| main_body(args, input, start_time, oracle))
+    run_main(argv, |args, input, start_time, _| main_body(args, input, start_time, oracle))
+}
+
+/// `KaSaIncremental.main ()` on `argv` (core/KaSa_rep/main/KaSaIncremental.ml,
+/// the `KaSaIncremental` binary: [`incremental`]) (17e, uncommitted)
+pub fn run_incremental(argv: &[String]) -> i32 {
+    run_main(argv, |args, input, _, parameters| incremental::main_body(args, input, parameters))
 }
 
 /// `KaSa_json.main ()` on `argv` (core/KaSa_rep/main/KaSa_json.ml, not an
 /// executable of OCaml's: dev/oracle/oracle_kasa_json.ml links it)
 pub fn run_json(argv: &[String]) -> i32 {
-    run_main(argv, |args, input, _| kasa_json::main_body(args, input))
+    run_main(argv, |args, input, _, _| kasa_json::main_body(args, input))
 }
 
 /// a main after the first `get_option`, with KaSa's exit protocol
 fn run_main(
     argv: &[String],
-    body: impl FnOnce(&[String], &mut Vec<String>, f64) -> Result<(), Fatal>,
+    body: impl FnOnce(&[String], &mut Vec<String>, f64, &kappa_params::remanent_parameters_sig::Parameters) -> Result<(), Fatal>,
 ) -> i32 {
     channel::init_ocaml_channels();
     let start_time = channel::sys_time();
     let args = argv.get(1..).unwrap_or(&[]);
     let mut input: Vec<String> = Vec::new();
     let r = exception::catch(|| -> Result<(), Fatal> {
-        match get_option(args, &mut input) {
-            GetOption::Ok(..) => (),
+        let parameters = match get_option(args, &mut input) {
+            GetOption::Ok(p, _) => p,
             GetOption::Exit0 => return Err(Fatal::Exit(0)),
             GetOption::BadOption => return Err(Fatal::Exn(Exn::Failure("bad option".into()))),
             GetOption::Exn(e) => return Err(Fatal::Exn(e)),
-        }
-        body(args, &mut input, start_time)
+        };
+        body(args, &mut input, start_time, &parameters)
     });
     let r = match r {
         Ok(r) => r,

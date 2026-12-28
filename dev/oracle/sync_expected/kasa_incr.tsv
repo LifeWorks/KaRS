@@ -1,0 +1,15 @@
+# Expected differences of harness kasa_incr between the Rust port (base version)
+# and the new upstream oracle (dev/oracle/sync_expected/check.py; UPSTREAM_SYNC.md).
+# CASE<TAB>CLASS
+integ-creation_with_implicit_signature	incremental
+integ-egfr_paper_example	incremental
+integ-egfr_paper_example2	incremental
+integ-site_across_init	incremental
+integ-test1	incremental
+integ-test2	incremental
+integ-test3	incremental
+integ-test4	incremental
+integ-test5	incremental
+integ-test6	incremental
+integ-test8	incremental
+integ-test9	incremental

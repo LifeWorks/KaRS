@@ -805,10 +805,11 @@ Settings as 17d with `SYNC_V=runs/17/d2/gates/outN`,
   in the OCaml oracle on `n_phos_sites_10` variant 0 (model set 275); split
   over 26 jobs instead (KAPPA_KASA_SHARD i/8 x KAPPA_KASA_VARIANTS,
   `runs/17/d2/scripts/infshard.sh`, PBS 377168–377179 and 377275–377288,
-  coverage `infcover.py`): no failure; every model set passes except
-  `n_phos_sites_8` (variants 0–3 still running when this was written;
-  variant 4 passed) and `n_phos_sites_10` (not finished: the OCaml oracle
-  alone takes more than 3.5 h per variant). Pruned with `check.py
+  coverage `infcover.py`; the model sets that timed-out shard jobs never
+  reached: PBS 377370–377372, `runs/17/d2/probe/infrest/`): no failure;
+  every model set passes, every variant, except `n_phos_sites_10` (not
+  finished in 14000 s for any variant: the OCaml oracle alone takes more
+  than 3.5 h per variant). Pruned with `check.py
   --prune` (603 entries): left kasa-stage 1 (`oracle_influence::<exit
   124>`) and agents 4812.
 - Workspace on the final sources (377110): `cargo clippy --workspace
@@ -850,5 +851,119 @@ unchanged, peak memory within 1%; KaSa reachability on TGF_21 0.82 →
 PBS 377036). The `n_phos_sites_9`/`_10` KaSa rows and KaMoHa
 `ProjectParse` are faster only because the models no longer parse as
 syntax 4 (above).
+
+## Phase 17e incremental KaSa, enable / disable part (17e, uncommitted)
+
+- **`KaSaIncremental`** (Rust binary of the `kasa` crate,
+  `rust/crates/kasa/src/incremental.rs`, `incremental_main.rs`;
+  `KaSaIncremental.ml`, `KaSaUtil.ml` and the enable / disable path of
+  `export.ml`): the same command line as `KaSa` (with
+  `--do-restart-fixpoint-iterations`, `--rules-in-working-set`,
+  `--current-chapter`, `--remove-rules` now passed to the compilation, as
+  `compute_compilation` does), the command loop (prompt, `help`, `print
+  rules`, `print ws`, `print result`, `output contact map` / `influence
+  map`, `enable` / `disable` of indexes or quoted labels, `quit`, end of
+  input; the parse-error warning at `KaSaIncremental.ml` line 248),
+  `toggle_working_set_boolean_parameters_in_compilation` (the "Index out of
+  bounds" warning at line 2349, permanent disabling), the label lookup
+  (warnings at lines 2447, 2455, 2459), the reset of the memoised results
+  and the new analysis. `Analyzer::enable_or_disable_rule`
+  (`kappa-reachability`): the working-set mvbdu recomputed from the new
+  valuations, then the fixpoint resumed (`StepKind`
+  `Enable_or_disable_rule`). The domains' "current working set" caches of
+  OCaml are not needed (the Rust domains recompute it from the shared
+  static information).
+- **KaSaAgent**: `INIT` computes the compilation as upstream's
+  `summarize_from_ast` does; `WORKING_SET_ELEMENTS` and
+  `RULE_ENABLE_OR_DISABLE`. `PATCH` answers "not ported yet".
+- **Not ported (remaining for 17e)**: model patches, i.e. `update file`
+  of `KaSaIncremental` and the agent's `PATCH`: `diff.ml` (summaries, diff,
+  `cut`, `fuse`, `get_new_indexs`, `update_ast`), the `rename_pos` /
+  `remove_pos` helpers of the AST and of the remanent state,
+  `List_tokens.scan_incremental_compil`, permanent removal
+  (`mvbdu_definitely_remove`, `remove_rule_list`), the `?patch` path of
+  `Analyzer.main` and of every domain (28 OCaml files carry it), the
+  `is_a_patch` compilation and the patch debugging dumps. The Rust binary
+  stops on `update file` with `KaSaIncremental (Rust): "update file" is
+  not ported yet` (exit 2). 12 of the 13 upstream `incremental`
+  integration tests use it; they are listed as expected (class
+  `incremental`) in `sync_expected/integ_all.tsv` and `kasa_incr.tsv`.
+- **Harness** `dev/oracle/kasa_incremental_compare.py` (gate part C1,
+  harness `kasa_incr` of `check.py`): the 13 upstream `incremental`
+  tests, plus random command scripts (enable / disable of indexes, lists,
+  labels, unknown and malformed ones, the print and output commands, help,
+  empty and unknown lines) on every `.ka` of `examples/` and
+  `tests/integration/` under 20 kB (three scripts per model: own working
+  sets, `--current-chapter`, `--rules-in-working-set` with random indexes)
+  and on 150 kafuzz models (`--current-chapter`), with extra options in
+  turn (reachability verbosity, `--debugging-mode`, contact / influence
+  map accuracy); stdout, stderr, exit code and output files compared
+  byte for byte. `kasa_agent_diff.py` streams now contain the two new
+  requests. `integration_compare.sh` in gate part C1 runs the Rust
+  `KaSaIncremental` in `integ-kade`.
+- Upstream bugs: none new.
+- Patched oracle: `runs/17/e/patched-17e/bin` (PBS 377353:
+  `build_patched.sh` now builds `KaSaIncremental` too and `patched_bin.sh`
+  substitutes it with the patched KaSa; validate and selftest OK).
+- **`oracle_influence`**: the model sets of the `SLOW` list
+  (`n_phos_sites_6` to `_10`, the `incremental-KaSa` korkut and wnt
+  models) are skipped unless `KAPPA_SLOW_INFLUENCE` is set; they are
+  checked before merging into `main` with
+  `dev/oracle/sync_expected/slow_influence.sh` (TESTING.md, part B).
+  Outcome of the 17d2 shard runs (PBS 377168–377179, 377275–377288,
+  377370–377372): every model set and variant passes with no difference
+  except `n_phos_sites_10`, which timed out at 14000 s in all five variants
+  (the OCaml oracle request alone takes more than 3.5 h);
+  `slow_influence.sh` gives each slow job 40000 s.
+
+### Gates (17e)
+
+Settings as 17d2 with `SYNC_V=runs/17/e/gates/out1`,
+`KNOWN_DIFFS_PATCHED_BIN=runs/17/e/patched-17e/bin`,
+`CARGO_TARGET_DIR=runs/17/e/target` (driver `runs/17/e/scripts/gates.sh`):
+
+- Run 1 (build 377373: release, clippy 0 warnings, test build; testsA
+  377374, testsB 377375 with the regular 3300 s timeout, rest1 377376,
+  rest2 377377, rest3 377378): expected diff 4837 (agents 4812,
+  incremental 24, new-corpus 1), **unexpected diff 0**, now same 1
+  (`oracle_influence::<exit 124>`: the test passes in 2418 s without the
+  slow sets; pruned, kasa-stage is empty). integ 159/0, integ_all 265/12
+  (the 12 `update file` tests), kasa-cli 140/0, kasa_incr 1345 cases:
+  1330 OK, 12 FAIL (the same tests), 3 SKIP (OCaml timeouts on kafuzz
+  models); kasa agent SAME 1545 DIFF 0 (with the working-set requests),
+  kade_compare OK, lockstep all OK, agents cli 81/82 + 1 known, agent
+  stack direct 446/446, malformed 540/540, astfuzz 2000/2000 x2, upstream
+  .ref 277/0, `fuzz_regressions` 20/20; cargo test binaries 334 passed,
+  1 failed: `compare_ocaml::malformed_traces_match` (KaStor mutant 38: the
+  OCaml KaStor dumps core, the intermittent new-corpus case of 17c; the
+  17d2 prune had dropped its entry after a run where it passed, so it is
+  listed again).
+- `kasa_incremental_compare.py` alone before the gate (PBS 377358,
+  377359): the same counts; in the 1330 identical cases the OCaml side
+  exits 0 in 1009 (2 or 3, a model or option error, in the others), 1005
+  cases toggle the working set (4740 `enable` / `disable` answers), 2208
+  results printed.
+- Workspace (377369): `cargo clippy --workspace --all-targets -- -D
+  warnings` clean, wasm32 clippy of the 14 engine crates clean,
+  `KAPPA_ORACLE=none cargo test --workspace` 337 passed, 0 failed, 2
+  ignored; GUI workspace clippy clean.
+- Performance (377382, n049 whole node, 17d2 Rust against 17e Rust, the
+  KaSa / KaDE / KaMoHa / KaSaAgent rows of S4, `runs/17/e/s4k`): every
+  ratio between 0.99 and 1.01 in time, 1.00 in peak memory.
+- Slow influence sets (`slow_influence.sh`, PBS 377386–377435, timeout
+  40000 s; status with `slow_influence.sh status`): per variant
+  `n_phos_sites_6` 43–57 s, `n_phos_sites_7` 501–832 s, korkut models
+  27–375 s (variants 1 and 3 are the slow ones): 19 of 50 jobs passed,
+  none failed, when this was written; `n_phos_sites_8` to `_10`, korkut
+  20170117, the wnt models and one korkut variant still running
+  (`n_phos_sites_10` needs more than 3.5 h per variant in the OCaml
+  oracle).
+
+| Class | Step | after 17d2 | after 17e |
+|---|---|---|---|
+| kasa-stage | 17d–17e | 1 | 0 |
+| incremental | 17e | 0 (KaSaIncremental was OCaml) | 24 (`update file`) |
+| new-corpus | 17g | 0 | 1 (intermittent) |
+| agents | 17f | 4812 | 4812 |
 
 Last synced upstream commit: `7f8fd869c` (the rewrite's base).

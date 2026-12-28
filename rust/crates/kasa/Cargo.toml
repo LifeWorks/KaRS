@@ -10,6 +10,10 @@ name = "KaSa"
 path = "src/main.rs"
 
 [[bin]]
+name = "KaSaIncremental"
+path = "src/incremental_main.rs"
+
+[[bin]]
 name = "KaSaAgent"
 path = "src/agent_main.rs"
 

@@ -431,6 +431,37 @@ impl Analyzer {
         self.domain.stabilize(&self.static_, &mut self.global, error)
     }
 
+    /// `Analyzer.enable_or_disable_rule static dynamic error cc_compil`
+    /// (incremental KaSa): every domain takes the compilation with the new
+    /// working-set valuations (`Analyzer_headers.set_cc_compil`: the
+    /// working-set mvbdu is recomputed) and drops its results restricted to
+    /// the current working set (never cached here: they are recomputed from
+    /// the static information), then the domains are stabilized, within the
+    /// profiling event "Enable or disable a rule". The domains share one
+    /// global static information here; in OCaml the composite domain keeps
+    /// its own older copy, which only names and locates rules, unchanged by
+    /// a toggle. (17e, uncommitted)
+    pub fn enable_or_disable_rule(&mut self, error: Errors, cc_compil: Rc<Compil>) -> Errors {
+        let parameters = self.static_.global_parameter.clone();
+        let (error, log_info) = add_event(&parameters, error, StepKind::EnableOrDisableRule, self.global.log_info.clone());
+        self.global.log_info = log_info;
+        let nsites = analyzer_headers::get_nsites(&self.static_);
+        let (error, h, working_set_mvbdu) = common_static::compute_working_set_mvbdu(
+            &parameters,
+            error,
+            analyzer_headers::get_mvbdu_handler(&self.global).clone(),
+            &cc_compil,
+            nsites,
+        );
+        analyzer_headers::set_mvbdu_handler(h, &mut self.global);
+        self.static_.global_compilation_result.cc_code = cc_compil;
+        analyzer_headers::set_working_set_mvbdu(working_set_mvbdu, &mut self.static_);
+        let error = self.stabilize(error);
+        let (error, log_info) = close_event(&parameters, error, StepKind::EnableOrDisableRule, self.global.log_info.clone());
+        self.global.log_info = log_info;
+        error
+    }
+
     /// `Analyzer.print` (`Composite_domain.print`)
     pub fn print(&mut self, error: Errors, loggers: &Logger) -> Errors {
         // within a profiling event (9eab3046a) (17d2, uncommitted)

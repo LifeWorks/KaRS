@@ -39,6 +39,7 @@ Harnesses (the outputs of runs/17/b/gates/{testsA,testsB,rest1,rest2,rest3}.sh):
     upstream_ref     integ-upstream-ref/summary.txt REF-OCAML-FAILS
                      (informational: OCaml against the upstream .ref files)
     kasa_cli         kasa-cli/summary.txt FAIL
+    kasa_incr        kasa-incr/summary.txt FAIL (KaSaIncremental, 17e, uncommitted)
     kade_compare     kade-compare/results.jsonl verdict DIFF/ERROR
     kasa_agent       kasa-agent.log DIFF lines
     lockstep         lsc.log lines other than OK
@@ -131,6 +132,9 @@ def collect(V):
     L = _lines(os.path.join(V, "kasa-cli", "summary.txt"))
     if L:
         cases["kasa_cli"] = {l.split()[1].split(":")[0] for l in L if l.startswith("FAIL ")}
+    L = _lines(os.path.join(V, "kasa-incr", "summary.txt"))
+    if L:
+        cases["kasa_incr"] = {l.split()[1].rstrip(":") for l in L if l.startswith("FAIL ")}
     L = _lines(os.path.join(V, "kade-compare", "results.jsonl"))
     if L:
         s = set()

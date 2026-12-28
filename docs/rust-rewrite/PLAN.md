@@ -2211,3 +2211,12 @@ UPSTREAM_SYNC.md "Phase 17d":
   kasa-output 565 -> 0; kasa-stage 3 -> 1 (`oracle_influence` timeout: the n_phos_sites
   models now take hours in the oracle); gate run 4 unexpected 0.
   The incremental engine stays for 17e.
+- 17e, first part (17e, uncommitted), UPSTREAM_SYNC.md "Phase 17e":
+  the Rust `KaSaIncremental` (command loop, enable / disable of rules and
+  initial states, the working-set CLI options) with
+  `Analyzer::enable_or_disable_rule`; KaSaAgent `WORKING_SET_ELEMENTS`,
+  `RULE_ENABLE_OR_DISABLE`; the harness `kasa_incremental_compare.py`;
+  `oracle_influence` without the slow model sets (`KAPPA_SLOW_INFLUENCE`,
+  `slow_influence.sh`). Remaining for 17e: model patches (`update file`,
+  `PATCH`: `diff.ml` and the `?patch` path of the analyzer and of every
+  domain); 12 `incremental` integration tests listed as expected.

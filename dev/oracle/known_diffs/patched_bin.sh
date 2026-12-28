@@ -8,7 +8,7 @@
 # is (re)made as symlinks to OCAMLBIN/* with the simulating tools
 # (PATCHED_SIM_TOOLS: KaSim KaStor KaSimAgent KaMoHa KappaSwitchman) taken
 # from $KNOWN_DIFFS_PATCHED_BIN instead, and DIR is printed. KaSa and
-# KaSaAgent (PATCHED_KASA_TOOLS) are taken from there too only when its
+# KaSaAgent (PATCHED_KASA_TOOLS; and KaSaIncremental, 17e, uncommitted) are taken from there too only when its
 # KASA_PATCHES file lists a UB (a fix whose registry entry says
 # "patched_kasa": true); otherwise they stay unpatched (their fixes are
 # explained by known-diff rules or argv substitutions). KaDE stays
@@ -46,7 +46,7 @@ if [ "${KNOWN_DIFFS:-1}" = 0 ] || [ -z "$P" ] || [ ! -x "$P/KaSim" ]; then
   echo "$OCAMLBIN"; exit 0
 fi
 TOOLS=${PATCHED_SIM_TOOLS:-KaSim KaStor KaSimAgent KaMoHa KappaSwitchman}
-kasa_active && TOOLS="$TOOLS ${PATCHED_KASA_TOOLS:-KaSa KaSaAgent}"
+kasa_active && TOOLS="$TOOLS ${PATCHED_KASA_TOOLS:-KaSa KaSaAgent KaSaIncremental}"
 P=$(cd "$P" && pwd)
 rm -rf "$DIR"; mkdir -p "$DIR"; DIR=$(cd "$DIR" && pwd)
 for f in "$OCAMLBIN"/*; do ln -s "$f" "$DIR/"; done

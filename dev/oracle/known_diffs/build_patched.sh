@@ -2,7 +2,8 @@
 # Build the patched OCaml oracle binaries of the fixed upstream bugs whose
 # registry entry has an "oracle_patch" (docs/rust-rewrite/KNOWN_DIFFS.md,
 # "Patched oracle"):
-#   OUT/bin/{KaSim,KaStor,KaDE,KaSa,KaSimAgent,KaSaAgent,KaMoHa,KappaSwitchman}
+#   OUT/bin/{KaSim,KaStor,KaDE,KaSa,KaSimAgent,KaSaAgent,KaMoHa,KappaSwitchman,
+#            KaSaIncremental}  (KaSaIncremental: 17e, uncommitted)
 #                             oracle sources + the patch of every UB given
 #                             (combined; a complete OCAMLBIN-like directory)
 #   OUT/bin/PATCHES           those UB ids, one per line
@@ -80,7 +81,7 @@ if [ -z "${PATCHED_VERSION:-}" ]; then
   PATCHED_VERSION=${v#Kappa Simulator: }
 fi
 echo "== version string: ${PATCHED_VERSION:-unkown}"
-TOOLS="KaSim KaStor KaDE KaSa KaSimAgent KaSaAgent KaMoHa KappaSwitchman"
+TOOLS="KaSim KaStor KaDE KaSa KaSimAgent KaSaAgent KaMoHa KappaSwitchman KaSaIncremental"
 # Layer-2 oracles of fixed code (kappa_oracle: ValMap UB-1/UB-9, compiler;
 # oracle_causal: Dag story table UB-61/UB-62; the trace readers: UB-14;
 # the KaSa stage oracles: the patched-KaSa path, KASA_PATCHES below;
@@ -93,6 +94,7 @@ target() {
     KaSim) echo core/main/KaSim.exe ;;
     KaDE) echo core/odes/KaDE.exe ;;
     KaSa) echo core/KaSa_rep/main/KaSa.exe ;;
+    KaSaIncremental) echo core/KaSa_rep/main/KaSaIncremental.exe ;;
     *) echo core/agents/$1.exe ;;
   esac
 }

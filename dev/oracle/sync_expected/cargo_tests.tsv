@@ -1,4 +1,4 @@
 # Expected differences of harness cargo_tests between the Rust port (base version)
 # and the new upstream oracle (dev/oracle/sync_expected/check.py; UPSTREAM_SYNC.md).
 # CASE<TAB>CLASS
-oracle_influence::<exit 124>	kasa-stage
+compare_ocaml::malformed_traces_match	new-corpus

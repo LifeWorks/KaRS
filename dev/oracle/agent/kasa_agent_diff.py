@@ -180,7 +180,15 @@ def total(r):
 
 def request(r, n):
     """a random request (`data`)"""
-    k = r.randrange(24)
+    k = r.randrange(27)
+    # the working-set requests (9eab3046a) (17e, uncommitted)
+    if k == 24:
+        return "WORKING_SET_ELEMENTS" if r.random() < 0.5 else ["WORKING_SET_ELEMENTS"]
+    if k in (25, 26):
+        if r.random() < 0.97:
+            return ["RULE_ENABLE_OR_DISABLE", r.randrange(-1, n + 3), r.random() < 0.5]
+        return r.choice([["RULE_ENABLE_OR_DISABLE", "1", True], ["RULE_ENABLE_OR_DISABLE", 1, 0],
+                         ["RULE_ENABLE_OR_DISABLE", 1]])
     if k == 0:
         return ["CONTACT_MAP", acc(r)]
     if k == 1:

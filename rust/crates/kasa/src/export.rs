@@ -153,7 +153,13 @@ pub(crate) fn get_gen<T: Clone>(
 /// `Cli_init.get_ast_from_list_of_files syntax_version files`; `Err`: the
 /// failure and, for an OCaml exception (not `exit`, not a lexer that does
 /// not terminate), the exception that `compute_compilation` catches
-fn get_ast_from_list_of_files(syntax: SyntaxVersion, files: &[String]) -> Result<ParsingCompil, Box<(Fatal, Option<Exn>)>> {
+fn get_ast_from_list_of_files(
+    syntax: SyntaxVersion,
+    files: &[String],
+    current_chapter: &[String],
+    rules_in_ws: &[i64],
+    removed_rules: &[i64],
+) -> Result<ParsingCompil, Box<(Fatal, Option<Exn>)>> {
     let syntax = match syntax {
         SyntaxVersion::V3 => Syntax::V3,
         SyntaxVersion::V4 => Syntax::V4,
@@ -167,7 +173,7 @@ fn get_ast_from_list_of_files(syntax: SyntaxVersion, files: &[String]) -> Result
             f.print_newline();
         })
     };
-    driver::parse_files_logged(syntax, files, read, &mut |l| log(l)).map_err(|o| {
+    driver::get_ast_from_list_of_files(syntax, files, current_chapter, rules_in_ws, removed_rules, read, &mut |l| log(l)).map_err(|o| {
         let exn = match &o {
             // `Malformed_Decl (msg, loc)`: `msg ^ Loc.to_string loc` in the log
             ParseOutcome::MalformedDecl(m, l) => {
@@ -221,7 +227,13 @@ pub fn get_compilation(state: State) -> Result<(State, Rc<ParsingCompil>), Fatal
                 Init::Compil(c) => Rc::clone(c),
                 Init::Files(files) => {
                     show(&state);
-                    match get_ast_from_list_of_files(syntax, files).map_err(|b| *b) {
+                    // `~current_chapter ~rules_in_ws ~removed_rules`: the
+                    // options --current-chapter, --rules-in-working-set,
+                    // --remove-rules (17e, uncommitted)
+                    let c = kappa_params::config::get();
+                    match get_ast_from_list_of_files(syntax, files, &c.current_chapter, &c.rules_in_working_set, &c.rules_to_remove)
+                        .map_err(|b| *b)
+                    {
                         Ok(c) => Rc::new(c),
                         // since 9eab3046a the exception is logged ("Ill-formed
                         // model", export.ml line 317), then raised again: in

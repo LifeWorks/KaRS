@@ -17,6 +17,14 @@
 //! low, bidirectional medium, local bidirectional; ode_flow and ctmc_flow
 //! need only the frontend); the oracle answer is cut to the same stages,
 //! and the error log is compared only when every stage runs.
+//!
+//! Slow model sets (17e, uncommitted): since 9eab3046a the syntax-4 parser
+//! rejects the `n_phos_sites` benchmarks and the test reads them as syntax
+//! 3 (thousands of rules: hours per variant in the OCaml oracle), and the
+//! `incremental-KaSa` benchmarks are large. The sets of `SLOW` are skipped
+//! unless `KAPPA_SLOW_INFLUENCE` is set: `1` runs only them (the slow check,
+//! dev/oracle/sync_expected/slow_influence.sh, before a merge into main),
+//! `all` runs every set. The time of every set is printed.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test helpers
 
@@ -70,6 +78,24 @@ fn out_dir(sub: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
+}
+
+/// Path suffixes of the slow model sets (module comment)
+const SLOW: &[&str] = &[
+    "n_phos_sites/n_phos_sites_6.ka",
+    "n_phos_sites/n_phos_sites_7.ka",
+    "n_phos_sites/n_phos_sites_8.ka",
+    "n_phos_sites/n_phos_sites_9.ka",
+    "n_phos_sites/n_phos_sites_10.ka",
+    "incremental-KaSa/models/korkut/20170113/prior_model.ka",
+    "incremental-KaSa/models/korkut/20170117/korkut_model.ka",
+    "incremental-KaSa/models/korkut/20170206/korkut_model.ka",
+    "incremental-KaSa/models/wnt/20160928/full_model.ka",
+    "incremental-KaSa/models/wnt/20170322/full_model.ka",
+];
+
+fn is_slow(files: &[String]) -> bool {
+    files.iter().any(|f| SLOW.iter().any(|s| f.ends_with(s)))
 }
 
 /// (syntax, files) model sets
@@ -613,10 +639,22 @@ fn run_all() {
         let (i, n) = sh.split_once('/').unwrap();
         (i.parse().unwrap(), n.parse().unwrap())
     });
+    let slow_mode = std::env::var("KAPPA_SLOW_INFLUENCE").unwrap_or_default();
+    let mut slow_skipped = 0;
     for (mi, (syntax, files)) in model_sets().into_iter().enumerate() {
         if shard.is_some_and(|(i, n)| mi % n != i) {
             continue;
         }
+        let keep = match slow_mode.as_str() {
+            "all" => true,
+            "1" => is_slow(&files),
+            _ => !is_slow(&files),
+        };
+        if !keep {
+            slow_skipped += 1;
+            continue;
+        }
+        let t0 = std::time::Instant::now();
         let syntax = if parses(&syntax, &files) {
             syntax
         } else if syntax == "4" && parses("3", &files) {
@@ -669,8 +707,12 @@ fn run_all() {
                 let _ = std::fs::remove_dir_all(&dir_r);
             }
         }
+        eprintln!(
+            "set {mi} {files:?} syntax {syntax}: {:.1} s",
+            t0.elapsed().as_secs_f64()
+        );
     }
-    eprintln!("influence_vs_oracle_kasa_influence: {n} runs, {skipped} model sets skipped (do not parse), {} failures", failures.len());
+    eprintln!("influence_vs_oracle_kasa_influence: {n} runs, {skipped} model sets skipped (do not parse), {slow_skipped} slow sets skipped (KAPPA_SLOW_INFLUENCE={slow_mode:?}), {} failures", failures.len());
     for f in &failures {
         eprintln!("FAIL {f}");
     }
