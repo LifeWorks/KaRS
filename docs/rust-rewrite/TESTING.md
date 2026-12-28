@@ -258,7 +258,7 @@ The final gate was submitted with these resources (pin nodes with `-H`
 when some nodes are broken, see below):
 
 ```sh
-cd /data/fengs/workspace/BioJazz/SimPheno
+cd /data/fengs/workspace/BioJazz/KaRS
 G=/data/fengs/kappa-hpc/runs/11/wrap          # your copy of the scripts
 dev/hpc/qrun.sh -n 16 -m 64gb  -t 00:50:00 -N gate-build -b -- $G/build.sh
 dev/hpc/qrun.sh -n 48 -m 128gb -t 00:58:00 -N gate-testsA   -- $G/testsA.sh
