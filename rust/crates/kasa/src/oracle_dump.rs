@@ -42,7 +42,7 @@ fn rule(r: &Rule) -> String {
 }
 
 fn agent_kind(a: &AgentKind) -> String {
-    let pos: Vec<String> = a.agent_position.iter().map(|l| l.to_ocaml_string()).collect();
+    let pos: Vec<String> = a.agent_position.iter().map(|(l, _)| l.to_ocaml_string()).collect();
     format!("{}|{}|{}", a.agent_id, a.agent_ast, pos.join(";"))
 }
 

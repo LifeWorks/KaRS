@@ -9,7 +9,10 @@ pub mod covering_classes_type {
 }
 
 pub mod covering_classes_main {
-    pub use crate::covering_classes_main::scan_predicate_covering_classes;
+    pub use crate::covering_classes_main::{
+        compute_cv_max, empty_modified_agents, ignore_cv, is_there_new_cv_in_agent, scan_predicate_covering_classes,
+        ModifiedAgents,
+    };
 }
 
 pub mod bdu_static_views {

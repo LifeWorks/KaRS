@@ -1,0 +1,18 @@
+{
+  "ub": "UB-161",
+  "status": "fixed",
+  "commit": "",
+  "summary": "Upstream 9eab3046a replaced Usual_domains.glb_list by glb_list_with_and (the views domain's state lists now carry a guard mvbdu, and the glb conjoins the guards of the common states). Its Misc_sa.inter_list_with_and has the bug of UB-51 again: rev_inter_list_with_and already reverses its result, and inter_list_with_and reverses it once more, so the intersection of two increasing lists comes out decreasing, and the chained glb (glb_list_with_and answer_contact_map (glb_list_with_and new_answer former_answer)) merges a decreasing list and drops common states. Fixed as UB-51: rev_inter_list_with_and returns the decreasing list, inter_list_with_and the increasing one. UB-161.patch (misc_sa.ml, line-neutral); Rust kappa-toolset misc_sa.rs inter_list_with_and (17d2, uncommitted). Part of the patched KaSa (patched_kasa), strict.",
+  "oracle_patch": "UB-161.patch",
+  "patched_kasa": true,
+  "patched_oracle": {
+    "tools": [
+      "KaSa",
+      "KaSaAgent",
+      "oracle_kasa_reachability"
+    ],
+    "mode": "strict",
+    "env": "KNOWN_DIFFS_PATCHED_BIN"
+  },
+  "rules": []
+}

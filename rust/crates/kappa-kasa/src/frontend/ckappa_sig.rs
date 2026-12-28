@@ -388,8 +388,12 @@ pub fn string_of_site_or_guard(a: CSiteOrGuardP) -> String {
 
 /// `mvbdu_var_of_guard`
 pub fn mvbdu_var_of_guard(a: CGuardParameter, nsites: CSiteName) -> CMvbduVar {
-    a + nsites
+    a + nsites.max(HACK_TO_SEPARATE_SITES_ID_FROM_GUARD_ID)
 }
+
+/// `hack_to_separate_sites_id_from_guard_id` (= `Boolean_mvbdu`'s): guard
+/// parameters are numbered from this mvbdu variable on (17d2, uncommitted)
+pub const HACK_TO_SEPARATE_SITES_ID_FROM_GUARD_ID: CSiteName = kappa_mvbdu::mvbdu_core::HACK_TO_SEPARATE_SITES_ID_FROM_GUARD_ID;
 
 /// `mvbdu_var_of_site_or_guard_p`
 pub fn mvbdu_var_of_site_or_guard_p(a: CSiteOrGuardP, nsites: CSiteName) -> CMvbduVar {
@@ -401,6 +405,7 @@ pub fn mvbdu_var_of_site_or_guard_p(a: CSiteOrGuardP, nsites: CSiteName) -> CMvb
 
 /// `site_or_guard_p_of_mvbdu_var`
 pub fn site_or_guard_p_of_mvbdu_var(a: CMvbduVar, nsites: CSiteName) -> CSiteOrGuardP {
+    let nsites = nsites.max(HACK_TO_SEPARATE_SITES_ID_FROM_GUARD_ID);
     if a < nsites {
         CSiteOrGuardP::Site(a)
     } else {
@@ -429,7 +434,7 @@ pub fn bool_of_state_index(parameter: &Parameters, error: Errors, a: CState) -> 
     match a {
         0 => (error, false),
         1 => (error, true),
-        _ => warn(parameter, error, (FILE, 248), "", Exn::Exit, false),
+        _ => warn(parameter, error, (FILE, 261), "", Exn::Exit, false),
     }
 }
 
@@ -609,7 +614,7 @@ pub fn rename_mixture(
                         (Some(_), Some(_)) => warn(
                             parameters,
                             error,
-                            (FILE, 354),
+                            (FILE, 379),
                             "",
                             Exn::Exit,
                             Mixture::Skip(Rc::new(mixture)),
@@ -656,7 +661,7 @@ pub fn join_link(
         (Free, _) | (_, Free) => warn(
             parameters,
             error,
-            (FILE, 377),
+            (FILE, 402),
             "",
             Exn::Exit,
             LnkAny(Loc::dummy()),
@@ -669,7 +674,7 @@ pub fn join_link(
         (LnkType(..), LnkType(..)) => warn(
             parameters,
             error,
-            (FILE, 384),
+            (FILE, 409),
             "",
             Exn::Exit,
             LnkAny(Loc::dummy()),
@@ -688,7 +693,7 @@ pub fn join_link(
         (LnkValue(..) | LnkType(..), LnkValue(..) | LnkType(..)) => warn(
             parameters,
             error,
-            (FILE, 395),
+            (FILE, 420),
             "",
             Exn::Exit,
             LnkAny(Loc::dummy()),
@@ -716,7 +721,7 @@ pub fn join_port(
             },
         )
     } else {
-        warn(parameters, error, (FILE, 409), "", Exn::Exit, port1.clone())
+        warn(parameters, error, (FILE, 434), "", Exn::Exit, port1.clone())
     }
 }
 
@@ -732,7 +737,7 @@ pub fn join_counter_test(
         (None, _) => (error, test2.clone()),
         (_, None) => (error, test1.clone()),
         (Some(a), Some(b)) if a == b => (error, test1.clone()),
-        (Some(_), Some(_)) => warn(parameters, error, (FILE, 417), "", Exn::Exit, test1.clone()),
+        (Some(_), Some(_)) => warn(parameters, error, (FILE, 442), "", Exn::Exit, test1.clone()),
     }
 }
 
@@ -763,7 +768,7 @@ pub fn join_counter(
         warn(
             parameters,
             error,
-            (FILE, 430),
+            (FILE, 455),
             "",
             Exn::Exit,
             counter1.clone(),
@@ -899,7 +904,7 @@ pub fn join_agent(
         warn(
             parameters,
             error,
-            (FILE, 511),
+            (FILE, 536),
             &message,
             Exn::Exit,
             dummy_agent(),
@@ -940,7 +945,7 @@ pub fn join_mixture(
             (error, Comma(ag, Rc::new(m3)))
         }
         (Dot(..), _) | (Plus(..), _) | (_, Dot(..)) | (_, Plus(..)) => {
-            warn(parameters, error, (FILE, 536), "", Exn::Exit, EmptyMix)
+            warn(parameters, error, (FILE, 561), "", Exn::Exit, EmptyMix)
         }
     }
 }
@@ -984,7 +989,7 @@ pub fn add_agent(
                     warn(
                         parameters,
                         error,
-                        (FILE, 551),
+                        (FILE, 576),
                         "",
                         Exn::Exit,
                         mixture.clone(),
@@ -999,7 +1004,7 @@ pub fn add_agent(
                     warn(
                         parameters,
                         error,
-                        (FILE, 558),
+                        (FILE, 583),
                         "",
                         Exn::Exit,
                         mixture.clone(),
@@ -1014,7 +1019,7 @@ pub fn add_agent(
                     warn(
                         parameters,
                         error,
-                        (FILE, 565),
+                        (FILE, 590),
                         "",
                         Exn::Exit,
                         mixture.clone(),
@@ -1037,7 +1042,7 @@ pub fn add_agent(
     if agent_id < 0 {
         // UB-80: a negative id is a warning, as in `mod_agent_gen`
         // (upstream overflowed the stack)
-        return warn(parameters, error, (FILE, 541), "", Exn::Exit, mixture.clone());
+        return warn(parameters, error, (FILE, 590), "", Exn::Exit, mixture.clone());
     }
     aux(parameters, error, &agent, agent_id, mixture)
 }
@@ -1064,7 +1069,7 @@ pub fn mod_agent_gen(
                     warn(
                         parameters,
                         error,
-                        (FILE, 589),
+                        (FILE, 614),
                         "",
                         Exn::Exit,
                         mixture.clone(),
@@ -1104,7 +1109,7 @@ pub fn mod_agent_gen(
             EmptyMix => warn(
                 parameters,
                 error,
-                (FILE, 618),
+                (FILE, 643),
                 "",
                 Exn::Exit,
                 mixture.clone(),
@@ -1343,7 +1348,7 @@ pub fn add_binding_state(
                     },
                 )
             } else {
-                warn(parameters, error, (FILE, 735), "", Exn::Exit, port.clone())
+                warn(parameters, error, (FILE, 760), "", Exn::Exit, port.clone())
             }
         },
         mixture,
@@ -1466,7 +1471,7 @@ pub fn get_agent_name(
         match m {
             Mixture::Skip(mm) => {
                 if k == 0 {
-                    return warn(parameters, error, (FILE, 780), "", Exn::Exit, String::new());
+                    return warn(parameters, error, (FILE, 805), "", Exn::Exit, String::new());
                 }
                 k -= 1;
                 m = mm;
@@ -1481,7 +1486,7 @@ pub fn get_agent_name(
                 m = mm;
             }
             Mixture::EmptyMix => {
-                return warn(parameters, error, (FILE, 789), "", Exn::Exit, String::new())
+                return warn(parameters, error, (FILE, 814), "", Exn::Exit, String::new())
             }
         }
     }
@@ -1551,7 +1556,7 @@ pub fn add_internal_state(
                     },
                 )
             } else {
-                warn(parameters, error, (FILE, 817), "", Exn::Exit, port.clone())
+                warn(parameters, error, (FILE, 842), "", Exn::Exit, port.clone())
             }
         },
         mixture,
@@ -1725,81 +1730,23 @@ type BduHandler = kappa_mvbdu::boolean_mvbdu::Handler;
 type BduR<T> = (Errors, BduHandler, T);
 use kappa_mvbdu::mvbdu_sig::Mvbdu;
 
-/// `mvbdu_or_for_guards parameters handler_bdu error mvbdu1 mvbdu2 bdu_restriction`
-pub fn mvbdu_or_for_guards(
-    parameters: &Parameters,
-    handler_bdu: BduHandler,
-    error: Errors,
-    mvbdu1: &Mvbdu,
-    mvbdu2: &Mvbdu,
-    bdu_restriction: &Mvbdu,
-) -> BduR<Mvbdu> {
-    let (error, handler_bdu, or_bdu) = views_bdu::mvbdu_or(parameters, handler_bdu, error, mvbdu1, mvbdu2);
-    views_bdu::mvbdu_and(parameters, handler_bdu, error, &or_bdu, bdu_restriction)
-}
-
-/// `mvbdu_and_for_guards parameters handler_bdu error mvbdu1 mvbdu2`
-pub fn mvbdu_and_for_guards(
-    parameters: &Parameters,
-    handler_bdu: BduHandler,
-    error: Errors,
-    mvbdu1: &Mvbdu,
-    mvbdu2: &Mvbdu,
-) -> BduR<Mvbdu> {
-    views_bdu::mvbdu_and(parameters, handler_bdu, error, mvbdu1, mvbdu2)
-}
-
-/// `mvbdu_not_for_guards parameters handler_bdu error mvbdu bdu_restriction`
-pub fn mvbdu_not_for_guards(
-    parameters: &Parameters,
-    handler_bdu: BduHandler,
-    error: Errors,
-    mvbdu: &Mvbdu,
-    bdu_restriction: &Mvbdu,
-) -> BduR<Mvbdu> {
-    let (error, handler_bdu, not_bdu) = views_bdu::mvbdu_not(parameters, handler_bdu, error, mvbdu);
-    views_bdu::mvbdu_and(parameters, handler_bdu, error, &not_bdu, bdu_restriction)
-}
-
-/// `mvbdu_is_true_for_guards parameters handler_bdu error mvbdu bdu_restriction`
-pub fn mvbdu_is_true_for_guards(
-    parameters: &Parameters,
-    handler_bdu: BduHandler,
-    error: Errors,
-    mvbdu: &Mvbdu,
-    bdu_restriction: &Mvbdu,
-) -> BduR<bool> {
-    let (error, handler_bdu, inter_mvbdu) = views_bdu::mvbdu_and(parameters, handler_bdu, error, mvbdu, bdu_restriction);
-    let b = views_bdu::equal(&inter_mvbdu, bdu_restriction);
-    (error, handler_bdu, b)
-}
-
-/// `mvbdu_is_false_for_guards parameters handler_bdu error mvbdu`
-pub fn mvbdu_is_false_for_guards(parameters: &Parameters, handler_bdu: BduHandler, error: Errors, mvbdu: &Mvbdu) -> BduR<bool> {
-    let (error, handler_bdu, mvbdu_false) = views_bdu::mvbdu_false(parameters, handler_bdu, error);
-    let b = views_bdu::equal(mvbdu, &mvbdu_false);
-    (error, handler_bdu, b)
-}
-
-/// `guard_to_bdu parameters error handler_bdu guard bdu_restriction nsites`
+/// `guard_to_bdu parameters error handler_bdu guard nsites`
 pub fn guard_to_bdu(
     parameters: &Parameters,
     error: Errors,
     handler_bdu: BduHandler,
     guard: &kappa_terms::lkappa::Guard<CGuardParameter>,
-    bdu_restriction: &Mvbdu,
     nsites: CSiteName,
 ) -> BduR<Mvbdu> {
     use kappa_ds::logical_formulae::Formula;
     fn aux(
         parameters: &Parameters,
-        bdu_restriction: &Mvbdu,
         nsites: CSiteName,
         error: Errors,
         handler_bdu: BduHandler,
         guard: &kappa_terms::lkappa::Guard<CGuardParameter>,
     ) -> BduR<Mvbdu> {
-        let rec = |error, handler_bdu, g| aux(parameters, bdu_restriction, nsites, error, handler_bdu, g);
+        let rec = |error, handler_bdu, g| aux(parameters, nsites, error, handler_bdu, g);
         match guard {
             Formula::True => views_bdu::mvbdu_true(parameters, handler_bdu, error),
             Formula::False => views_bdu::mvbdu_false(parameters, handler_bdu, error),
@@ -1814,41 +1761,40 @@ pub fn guard_to_bdu(
             }
             Formula::Not(g1) => {
                 let (error, handler_bdu, mvbdu1) = rec(error, handler_bdu, g1);
-                mvbdu_not_for_guards(parameters, handler_bdu, error, &mvbdu1, bdu_restriction)
+                views_bdu::mvbdu_not(parameters, handler_bdu, error, &mvbdu1)
             }
             Formula::And(g1, g2) => {
                 let (error, handler_bdu, mvbdu1) = rec(error, handler_bdu, g1);
                 let (error, handler_bdu, mvbdu2) = rec(error, handler_bdu, g2);
-                mvbdu_and_for_guards(parameters, handler_bdu, error, &mvbdu1, &mvbdu2)
+                views_bdu::mvbdu_and(parameters, handler_bdu, error, &mvbdu1, &mvbdu2)
             }
             Formula::Or(g1, g2) => {
                 let (error, handler_bdu, mvbdu1) = rec(error, handler_bdu, g1);
                 let (error, handler_bdu, mvbdu2) = rec(error, handler_bdu, g2);
-                mvbdu_or_for_guards(parameters, handler_bdu, error, &mvbdu1, &mvbdu2, bdu_restriction)
+                views_bdu::mvbdu_or(parameters, handler_bdu, error, &mvbdu1, &mvbdu2)
             }
             Formula::Imply(g1, g2) => {
                 let (error, handler_bdu, mvbdu1) = rec(error, handler_bdu, g1);
                 let (error, handler_bdu, not_mvbdu1) =
-                    mvbdu_not_for_guards(parameters, handler_bdu, error, &mvbdu1, bdu_restriction);
+                    views_bdu::mvbdu_not(parameters, handler_bdu, error, &mvbdu1);
                 let (error, handler_bdu, mvbdu2) = rec(error, handler_bdu, g2);
-                mvbdu_or_for_guards(parameters, handler_bdu, error, &not_mvbdu1, &mvbdu2, bdu_restriction)
+                views_bdu::mvbdu_or(parameters, handler_bdu, error, &not_mvbdu1, &mvbdu2)
             }
         }
     }
-    aux(parameters, bdu_restriction, nsites, error, handler_bdu, guard)
+    aux(parameters, nsites, error, handler_bdu, guard)
 }
 
-/// `guard_to_bdu_opt parameters error handler_bdu guard bdu_restriction nsites`
+/// `guard_to_bdu_opt parameters error handler_bdu guard nsites`
 pub fn guard_to_bdu_opt(
     parameters: &Parameters,
     error: Errors,
     handler_bdu: BduHandler,
     guard: Option<&kappa_terms::lkappa::Guard<CGuardParameter>>,
-    bdu_restriction: &Mvbdu,
     nsites: CSiteName,
 ) -> BduR<Mvbdu> {
     match guard {
         None => views_bdu::mvbdu_true(parameters, handler_bdu, error),
-        Some(g) => guard_to_bdu(parameters, error, handler_bdu, g, bdu_restriction, nsites),
+        Some(g) => guard_to_bdu(parameters, error, handler_bdu, g, nsites),
     }
 }

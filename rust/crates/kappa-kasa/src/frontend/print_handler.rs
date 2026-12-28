@@ -142,7 +142,7 @@ pub fn print_handler(parameters: &Parameters, error: Errors, handler: &KappaHand
     ));
     let parameters_duals = update_prefix(parameters, "duals:");
     lfprintf!(&log, "%s \n", get_prefix(&parameters_duals));
-    ok(NearlyInfIntIntIntStorageImperatifImperatifImperatif::print(
+    let error = ok(NearlyInfIntIntIntStorageImperatifImperatifImperatif::print(
         &parameters_duals,
         error,
         &mut |parameters, error, (a, b, c): (i64, i64, i64)| {
@@ -157,6 +157,23 @@ pub fn print_handler(parameters: &Parameters, error: Errors, handler: &KappaHand
             Ok(error)
         },
         &handler.dual,
+    ));
+    // the agent annotations (9eab3046a) (17d2, uncommitted)
+    let parameters_info = update_prefix(parameters, "agents info:");
+    lfprintf!(&log, "%s \n", get_prefix(parameters));
+    let error0 = error.clone();
+    ok(NearlyInfImperatif::print(
+        &parameters_info,
+        error,
+        &mut |_parameters, _error, (a, l): (String, kappa_params::plist::PList<(kappa_ds::loc::Loc, Option<super::cckappa_sig::AgentOrigin>)>)| {
+            lfprintf!(&log, "%s -> %i", a.as_str(), l.len() as i64);
+            for (elt, _) in l.iter() {
+                lfprintf!(&log, "%s", elt.to_ocaml_string().as_str());
+            }
+            kappa_logging::loggers::print_newline(&log);
+            Ok(error0.clone())
+        },
+        &handler.agents_annotation,
     ))
 }
 
@@ -209,7 +226,7 @@ pub fn dot_of_contact_map(
                     warn(
                         parameters_dot,
                         error,
-                        pos(233),
+                        pos(253),
                         "",
                         Exn::Exit,
                         SiteDic::init(),
@@ -384,7 +401,7 @@ pub fn gexf_of_contact_map(
                     warn(
                         parameters_gexf,
                         error,
-                        pos(438),
+                        pos(458),
                         "",
                         Exn::Exit,
                         SiteDic::init(),
@@ -433,7 +450,7 @@ pub fn gexf_of_contact_map(
                     warn(
                         &parameters_gexf,
                         error,
-                        pos(478),
+                        pos(498),
                         "",
                         Exn::Exit,
                         SiteDic::init(),
@@ -467,7 +484,7 @@ pub fn gexf_of_contact_map(
         &mut |parameters_gexf, error, (i, (j, _k)), (i2, j2, _k2), counter| {
             if i < i2 || (i == i2 && j <= j2) {
                 let (error, agent_name) = handler::translate_agent_gen(
-                    Some(pos(510)),
+                    Some(pos(530)),
                     None,
                     "unknown agent type",
                     parameters_gexf,
@@ -480,7 +497,7 @@ pub fn gexf_of_contact_map(
                     SiteType::Internal(_) | SiteType::Counter(_) => warn(
                         parameters_gexf,
                         error,
-                        pos(518),
+                        pos(538),
                         "",
                         Exn::Exit,
                         String::new(),
@@ -488,7 +505,7 @@ pub fn gexf_of_contact_map(
                     SiteType::Binding(site_name) => (error, site_name),
                 };
                 let (error, agent_name2) = handler::translate_agent_gen(
-                    Some(pos(524)),
+                    Some(pos(544)),
                     None,
                     "unknown agent type",
                     parameters_gexf,
@@ -502,7 +519,7 @@ pub fn gexf_of_contact_map(
                     SiteType::Internal(_) | SiteType::Counter(_) => warn(
                         parameters_gexf,
                         error,
-                        pos(532),
+                        pos(552),
                         "",
                         Exn::Exit,
                         String::new(),

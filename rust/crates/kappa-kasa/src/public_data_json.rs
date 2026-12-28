@@ -865,11 +865,54 @@ pub fn conditionally_dead_rules_of_json(j: &Json) -> JResult<RuleDeadnessConditi
     }
 }
 
+/// `ast_origin_to_json JsonUtil.of_int JsonUtil.of_int` (17d2, uncommitted)
+pub fn ast_origin_to_json(a: &crate::frontend::cckappa_sig::AstOrigin<i64, i64>) -> Json {
+    use crate::frontend::cckappa_sig::AstOrigin;
+    match a {
+        AstOrigin::FromRule(r) => Json::assoc(vec![("from_rule", Json::Int(*r))]),
+        AstOrigin::FromInit(i) => Json::assoc(vec![("from_init", Json::Int(*i))]),
+    }
+}
+
+/// `json_to_ast_origin JsonUtil.to_int JsonUtil.to_int` (17d2, uncommitted)
+pub fn json_to_ast_origin(j: &Json) -> JResult<crate::frontend::cckappa_sig::AstOrigin<i64, i64>> {
+    use crate::frontend::cckappa_sig::AstOrigin;
+    match j {
+        // a rule id is an integer, or `Ckappa_sig.rule_id_of_json` (the
+        // conditionally dead agents)
+        Json::Assoc(l) if l.len() == 1 && l[0].0 == "from_rule" => match &l[0].1 {
+            Json::Assoc(m) if m.len() == 1 && m[0].0 == "rule_id" => Ok(AstOrigin::FromRule(jr::to_int(&m[0].1)?)),
+            r => Ok(AstOrigin::FromRule(jr::to_int(r)?)),
+        },
+        Json::Assoc(l) if l.len() == 1 && l[0].0 == "from_init" => Ok(AstOrigin::FromInit(jr::to_int(&l[0].1)?)),
+        x => Err(type_error("agent kind", x)),
+    }
+}
+
 pub fn agent_kind_to_json(a: &AgentKind) -> Json {
+    agent_kind_to_json_gen(a, false)
+}
+
+/// `agent_kind_to_json rule_id_to_json JsonUtil.of_int`: the rule ids as
+/// `Ckappa_sig.rule_id_to_json` (`{"rule_id": n}`) when `wrap_rule_id`
+/// (the conditionally dead agents), else as integers (17d2, uncommitted)
+pub fn agent_kind_to_json_gen(a: &AgentKind, wrap_rule_id: bool) -> Json {
+    use crate::frontend::cckappa_sig::AstOrigin;
+    let origin = |o: &AstOrigin<i64, i64>| match o {
+        AstOrigin::FromRule(r) if wrap_rule_id => {
+            Json::assoc(vec![("from_rule", Json::assoc(vec![("rule_id", Json::Int(*r))]))])
+        }
+        o => ast_origin_to_json(o),
+    };
     Json::assoc(vec![
         (AGENT_ID, Json::Int(a.agent_id)),
         (AST, Json::str(a.agent_ast.as_str())),
-        (POSITION_LIST, of_list(&a.agent_position, loc_to_json)),
+        (
+            POSITION_LIST,
+            of_list(&a.agent_position, |(l, o)| {
+                Json::assoc(vec![("first", loc_to_json(l)), ("second", of_option(o, origin))])
+            }),
+        ),
     ])
 }
 
@@ -878,7 +921,12 @@ pub fn json_to_agent_kind(j: &Json) -> JResult<AgentKind> {
         Json::Assoc(l) if l.len() == 3 => catch_nf(
             (|| {
                 let agent_position =
-                    jr::to_list_msg(jr::assoc_nf(l, POSITION_LIST)?, &cant_import("locality list"), loc_of_json)?;
+                    jr::to_list_msg(jr::assoc_nf(l, POSITION_LIST)?, &cant_import("locality list"), |x| {
+                        to_pair(x, "first", "second", &cant_import("pair"), loc_of_json, |y| match y {
+                            Json::Null => Ok(None),
+                            y => json_to_ast_origin(y).map(Some),
+                        })
+                    })?;
                 let agent_ast = jr::to_string(jr::assoc_nf(l, AST)?)?;
                 let agent_id = jr::to_int(jr::assoc_nf(l, AGENT_ID)?)?;
                 Ok(AgentKind { agent_id, agent_ast, agent_position })
@@ -906,7 +954,7 @@ pub fn json_to_dead_agents(j: &Json) -> JResult<DeadAgents> {
 pub fn conditionally_dead_agents_to_json(l: &AgentDeadnessConditions) -> Json {
     Json::assoc(vec![(
         CONDITIONALLY_DEAD_AGENTS,
-        of_list(l, |(a, f)| of_pair("first", "second", agent_kind_to_json(a), string_formula_to_json(f))),
+        of_list(l, |(a, f)| of_pair("first", "second", agent_kind_to_json_gen(a, true), string_formula_to_json(f))),
     )])
 }
 

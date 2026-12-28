@@ -11,7 +11,7 @@ use kappa_kasa::frontend::cckappa_sig::{
 };
 use kappa_kasa::frontend::ckappa_sig::{
     AgentIdMap, AgentRuleMap, AgentSiteMap, AgentTypeSiteNearlyInfIntIntStorageImperatifImperatif, AgentsSiteMap,
-    AgentsSiteStateSet, AgentSiteSet, CAgentId, CAgentName, CGuardParameter, CRuleId, CSiteName, CState,
+    AgentsSiteStateSet, AgentSiteSet, CAgentId, CAgentName, CRuleId, CSiteName, CState,
     PairAgentSitesStateSet, PairAgentsSiteStateSet, PairOfStates, RuleAgentMap, RuleMap, RuleSet, SiteMap,
     DUMMY_AGENT_NAME, DUMMY_STATE_INDEX,
 };
@@ -292,11 +292,11 @@ pub fn get_potential_partner(
     store_result: PotentialPair,
 ) -> (Errors, PotentialPair) {
     let (error, state_min) = match state_min {
-        None => warn(parameter, error, (FILE, 391), "", Exn::Exit, DUMMY_STATE_INDEX),
+        None => warn(parameter, error, (FILE, 393), "", Exn::Exit, DUMMY_STATE_INDEX),
         Some(i) => (error, i),
     };
     let (error, state_max) = match state_max {
-        None => warn(parameter, error, (FILE, 397), "", Exn::Exit, DUMMY_STATE_INDEX),
+        None => warn(parameter, error, (FILE, 399), "", Exn::Exit, DUMMY_STATE_INDEX),
         Some(i) => (error, i),
     };
     let mut acc = (error, store_result);
@@ -477,14 +477,14 @@ pub fn collect_agent_type_binding_state(
 ) -> (Errors, (CAgentName, CState)) {
     match agent {
         Agent::Ghost | Agent::UnknownAgent(..) => (error, (DUMMY_AGENT_NAME, DUMMY_STATE_INDEX)),
-        Agent::DeadAgent(..) => warn(parameter, error, (FILE, 563), "", Exn::Exit, (DUMMY_AGENT_NAME, DUMMY_STATE_INDEX)),
+        Agent::DeadAgent(..) => warn(parameter, error, (FILE, 566), "", Exn::Exit, (DUMMY_AGENT_NAME, DUMMY_STATE_INDEX)),
         Agent::Agent(agent1) => {
             let agent_type1 = agent1.agent_name;
             let (error, state1) = match agent1.agent_interface.find_option(&site_type) {
-                None => warn(parameter, error, (FILE, 573), "", Exn::Exit, DUMMY_STATE_INDEX),
+                None => warn(parameter, error, (FILE, 576), "", Exn::Exit, DUMMY_STATE_INDEX),
                 Some(port) => match (port.site_state.min, port.site_state.max) {
                     (Some(a), Some(b)) if a == b => (error, a),
-                    _ => warn(parameter, error, (FILE, 581), "", Exn::Exit, DUMMY_STATE_INDEX),
+                    _ => warn(parameter, error, (FILE, 584), "", Exn::Exit, DUMMY_STATE_INDEX),
                 },
             };
             (error, (agent_type1, state1))
@@ -501,7 +501,7 @@ pub fn collect_fingerprint_of_binding(
     views: &Views,
 ) -> (Errors, (CAgentName, CState)) {
     let (error, agent_source) = match ok(Q::get(parameter, error, agent_id, views)) {
-        (error, None) => warn(parameter, error, (FILE, 593), "", Exn::Exit, Agent::Ghost),
+        (error, None) => warn(parameter, error, (FILE, 596), "", Exn::Exit, Agent::Ghost),
         (error, Some(agent)) => (error, agent),
     };
     collect_agent_type_binding_state(parameter, error, &agent_source, site_type)
@@ -681,7 +681,7 @@ pub fn collect_views_pattern_aux(
         error,
         &mut |parameter, error, agent_id, agent: Agent, store_result: AgentIdMap<SiteMap<PairOfStates>>| match agent {
             Agent::Ghost => Ok((error, store_result)),
-            Agent::UnknownAgent(..) => Ok(warn(parameter, error, (FILE, 750), "", Exn::Exit, store_result)),
+            Agent::UnknownAgent(..) => Ok(warn(parameter, error, (FILE, 763), "", Exn::Exit, store_result)),
             Agent::DeadAgent(agent, ..) | Agent::Agent(agent) => {
                 let (error, site_map) = common_map::collect_site_map_for_views(init, parameter, handler, error, &agent);
                 Ok(wmap::add(parameter, error, agent_id, site_map, &store_result))
@@ -704,7 +704,7 @@ pub fn collect_test_sites(
         parameters,
         error,
         &mut |_parameters, error, agent_id, agent: Agent, store_result: AgentsSiteMap<RuleSet>| match agent {
-            Agent::UnknownAgent(..) => Ok(warn(parameters, error, (FILE, 772), "", Exn::Exit, store_result)),
+            Agent::UnknownAgent(..) => Ok(warn(parameters, error, (FILE, 785), "", Exn::Exit, store_result)),
             Agent::Ghost => Ok((error, store_result)),
             Agent::DeadAgent(agent, ..) | Agent::Agent(agent) => {
                 let agent_type = agent.agent_name;
@@ -781,7 +781,7 @@ pub fn collect_sites_from_agent_interface(
         } else {
             let (error, state) = match (port.site_state.min, port.site_state.max) {
                 (Some(a), Some(b)) if a == b => (error, a),
-                _ => warn(parameters, error, (FILE, 847), "", Exn::Exit, DUMMY_STATE_INDEX),
+                _ => warn(parameters, error, (FILE, 860), "", Exn::Exit, DUMMY_STATE_INDEX),
             };
             wset::add_when_not_in(parameters, error, (agent_id, agent_type, *site_type, state), &store_result)
         }
@@ -937,7 +937,7 @@ pub fn collect_test_modification_sites(
         },
         &mut |parameters, error, key, s1: &RuleSet, s2: &RuleSet, store_result: AgentsSiteMap<RuleSet>| {
             let (error2, union) = wset::union(parameters, error.clone(), s1, s2);
-            let error = check_point(parameters, error, error2, (FILE, 989), "", Exn::Exit);
+            let error = check_point(parameters, error, error2, (FILE, 1002), "", Exn::Exit);
             common_map::add_dependency_triple_sites_rule(parameters, error, *key, &union, &store_result)
         },
         store_modification_map,
@@ -1045,34 +1045,12 @@ pub fn scan_rule_set(
     )
 }
 
-/// `compute_restriction_mvbdu`
-pub fn compute_restriction_mvbdu(
-    parameters: &Parameters,
-    error: Errors,
-    mvbdu_handler: MvbduHandler,
-    nr_guard_parameters: CGuardParameter,
-    nsites: CSiteName,
-) -> (Errors, MvbduHandler, Mvbdu) {
-    let guard_p_list = kappa_kasa::frontend::ckappa_sig::get_list_of_guard_parameters(nr_guard_parameters);
-    let pair_list: Vec<_> = guard_p_list
-        .iter()
-        .map(|guard| {
-            (
-                kappa_kasa::frontend::ckappa_sig::mvbdu_var_of_guard(*guard, nsites),
-                (Some(0), Some(1)),
-            )
-        })
-        .collect();
-    views_bdu::mvbdu_of_range_list(parameters, mvbdu_handler, error, &pair_list)
-}
-
 /// `collect_guard_mvbdus` (a `Rule_setmap.Map`)
 pub fn collect_guard_mvbdus(
     parameters: &Parameters,
     error: Errors,
     mvbdu_handler: MvbduHandler,
     compilation: &Compil,
-    bdu_restriction: &Mvbdu,
     nsites: CSiteName,
 ) -> (Errors, MvbduHandler, kappa_ds::map::Map<CRuleId, Mvbdu>) {
     let (error, (mvbdu_handler, guard_mvbdus)) = ok(NearlyInfImperatif::fold(
@@ -1087,7 +1065,7 @@ pub fn collect_guard_mvbdus(
                 None => Ok((error, (mvbdu_handler, guard_mvbdus))),
                 Some(guard) => {
                     let (error, mvbdu_handler, bdu) =
-                        views_bdu::guard_to_bdu(parameters, error, mvbdu_handler, guard, bdu_restriction, nsites);
+                        views_bdu::guard_to_bdu(parameters, error, mvbdu_handler, guard, nsites);
                     Ok((error, (mvbdu_handler, guard_mvbdus.add(rule_id, bdu))))
                 }
             }
@@ -1096,6 +1074,33 @@ pub fn collect_guard_mvbdus(
         (mvbdu_handler, kappa_ds::map::Map::empty()),
     ));
     (error, mvbdu_handler, guard_mvbdus)
+}
+
+/// `compute_working_set_mvbdu parameters error mvbdu_handler compilation
+/// nsites` (17d2, uncommitted)
+pub fn compute_working_set_mvbdu(
+    parameters: &Parameters,
+    error: Errors,
+    mvbdu_handler: MvbduHandler,
+    compilation: &Compil,
+    nsites: CSiteName,
+) -> (Errors, MvbduHandler, Mvbdu) {
+    // `Map.fold` then `List.rev`: increasing working-set ids
+    let pair_list: Vec<(i64, i64)> = compilation
+        .working_set_valuations
+        .bindings()
+        .into_iter()
+        .map(|(_, (guard, bool))| {
+            (
+                kappa_kasa::frontend::ckappa_sig::mvbdu_var_of_guard(guard, nsites),
+                match bool {
+                    None | Some(false) => kappa_kasa::frontend::ckappa_sig::DUMMY_STATE_INDEX_FALSE,
+                    Some(true) => kappa_kasa::frontend::ckappa_sig::DUMMY_STATE_INDEX_TRUE,
+                },
+            )
+        })
+        .collect();
+    views_bdu::mvbdu_of_association_list(parameters, mvbdu_handler, error, &pair_list)
 }
 
 /// `site_to_rules_tmp`

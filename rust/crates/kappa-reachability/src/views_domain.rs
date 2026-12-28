@@ -21,11 +21,11 @@ use crate::analyzer_headers::{self as ah, GlobalDynamic, GlobalStatic, InitialSt
 use crate::common_static::{self, SiteToRulesTmp};
 use crate::communication::{self, Event, Path, Precondition, Step};
 use crate::translation_in_natural_language as tnl;
-use crate::usual_domains::{glb_list, FlatLattice, MaybeBool};
+use crate::usual_domains::{glb_list_with_and, FlatLattice};
 use crate::v_mvbdu::{self as vb, HconsedAssociationList, Mvbdu, MvbduHandler};
 use crate::v_views_deps::agent_trace::{self, Bridges};
 use crate::v_views_deps::bdu_dynamic_views::{self, BduAnalysisDynamic};
-use crate::v_views_deps::bdu_static_views::{self, BduAnalysisStatic, BduAnalysisStaticPattern};
+use crate::v_views_deps::bdu_static_views::{self, BduAnalysisStatic};
 use crate::v_views_deps::covering_classes_main;
 use crate::v_views_deps::covering_classes_type::{AgentCvMap, AgentsCvMap, CvId, PredicateCoveringClasses, RemanentTriple};
 use kappa_ds::map::Map;
@@ -78,14 +78,63 @@ type SiteCorrespondenceMap = QuickNearlyInf<NearlyInf<SiteCorrespondencePair>>;
 type RemanentTripleArray = QuickNearlyInf<RemanentTriple>;
 /// the `ranges` (and the output of `smash_map`)
 pub type Ranges = QuickNearlyInf<LoggedIntMap<Mvbdu>>;
-/// `potential states` answered to the precondition
-type StateList = FlatLattice<Vec<CState>>;
+/// `potential states` answered to the precondition (each state with its
+/// guard mvbdu since 9eab3046a) (17d2, uncommitted)
+type StateList = FlatLattice<communication::StateList>;
+
+/// `print_composite_bdu ?force ~threshold parameters kappa_handler
+/// bdu_handler error bdu` (9eab3046a) (17d2, uncommitted)
+fn print_composite_bdu(
+    force: bool,
+    threshold: i64,
+    parameters: &Parameters,
+    kappa_handler: &KappaHandler,
+    bdu_handler: MvbduHandler,
+    error: Errors,
+    bdu: &Mvbdu,
+) -> (Errors, MvbduHandler) {
+    if LOCAL_TRACE || force || get_trace(parameters) || get_dump_reachability_analysis_diff(parameters) {
+        let (error, bdu_handler, list) = vb::parametric_conditions_of_mvbdu(parameters, bdu_handler, error, threshold, bdu);
+        let mut acc = (error, bdu_handler);
+        for (_list, mvbdu) in list.iter() {
+            acc = vb::print_guard_mvbdu(parameters, acc.0, kappa_handler, acc.1, mvbdu);
+        }
+        acc
+    } else {
+        (error, bdu_handler)
+    }
+}
+
+/// `List.rev_map (fun a -> a, bdu_true)` on a flat lattice of states (the
+/// `l_true` of `maybe_reachable`) (17d2, uncommitted)
+fn l_true(a: FlatLattice<Vec<CState>>, bdu_true: &Mvbdu) -> StateList {
+    match a {
+        FlatLattice::Any => FlatLattice::Any,
+        FlatLattice::Undefined => FlatLattice::Undefined,
+        FlatLattice::Val(l) => FlatLattice::Val(l.into_iter().map(|a| (a, bdu_true.clone())).collect()),
+    }
+}
+
+/// `Usual_domains.glb_list_with_and Views_bdu.mvbdu_and parameters
+/// bdu_handler error a b`, the handler read from and written back to
+/// `dynamic` (17d2, uncommitted)
+fn glb_and(parameters: &Parameters, error: Errors, dynamic: &mut GlobalDynamic, a: &StateList, b: &StateList) -> (Errors, StateList) {
+    let (error, h, l) = glb_list_with_and(
+        &mut |p: &Parameters, h: MvbduHandler, e: Errors, x: &Mvbdu, y: &Mvbdu| vb::mvbdu_and(p, h, e, x, y),
+        parameters,
+        handler_of(dynamic),
+        error,
+        a,
+        b,
+    );
+    ah::set_mvbdu_handler(h, dynamic);
+    (error, l)
+}
 
 /// `Views_domain.Domain`: its static information and its local dynamic
 /// information
 pub struct ViewsDomain {
     pub domain_static_information: BduAnalysisStatic,
-    pub domain_static_information_pattern: BduAnalysisStaticPattern,
     pub domain_static_information_covering_class: PredicateCoveringClasses,
     pub fixpoint_result: AgentCvMap<Mvbdu>,
     pub domain_dynamic_information: BduAnalysisDynamic,
@@ -211,7 +260,7 @@ fn travel_in_site_correspondence(
             return (error, list.clone());
         }
     }
-    warn(parameters, error, pos(513), "", Exn::Exit, Vec::new())
+    warn(parameters, error, pos(629), "", Exn::Exit, Vec::new())
 }
 
 /// `get_site_correspondence parameters error agent_type site_correspondence`
@@ -222,7 +271,7 @@ fn get_site_correspondence(
     site_correspondence: &RemanentTripleArray,
 ) -> (Errors, RemanentTriple) {
     match ok(AgentTypeQuickNearlyInfIntStorageImperatif::get(parameters, error, agent_type, site_correspondence)) {
-        (error, None) => warn(parameters, error, pos(527), "", Exn::Exit, Vec::new()),
+        (error, None) => warn(parameters, error, pos(643), "", Exn::Exit, Vec::new()),
         (error, Some(a)) => (error, a),
     }
 }
@@ -257,11 +306,11 @@ fn get_list_of_sites_correspondence_map(
     let (error, cv_id_array_opt) =
         ok(AgentTypeQuickNearlyInfIntStorageImperatif::get(parameters, error, agent_type, site_correspondence));
     match cv_id_array_opt {
-        None => empty(parameters, error, 558),
+        None => empty(parameters, error, 674),
         Some(cv_id_array) => {
             let (error, pair_opt) = ok(NearlyInfImperatif::get(parameters, error, cv_id, &cv_id_array));
             match pair_opt {
-                None => empty(parameters, error, 574),
+                None => empty(parameters, error, 690),
                 Some(pair) => (error, pair),
             }
         }
@@ -276,7 +325,7 @@ fn get_new_site_name(
     map1: &NearlyInf<CMvbduVar>,
 ) -> (Errors, CMvbduVar) {
     match ok(NearlyInfImperatif::get(parameters, error, site_name, map1)) {
-        (error, None) => warn(parameters, error, pos(1115), "", Exn::Exit, DUMMY_MVBDU_VAR),
+        (error, None) => warn(parameters, error, pos(1248), "", Exn::Exit, DUMMY_MVBDU_VAR),
         (error, Some(i)) => (error, i),
     }
 }
@@ -311,11 +360,13 @@ fn rename_bdu_to_original_names(
         let var = *var;
         match ck::site_or_guard_p_of_mvbdu_var(var, nsites) {
             CSiteOrGuardP::GuardP(_) => renaming_list.insert(0, (var, var)),
+            // the dummy site is kept (9eab3046a) (17d2, uncommitted)
+            CSiteOrGuardP::Site(x) if x == DUMMY_SITE_NAME => renaming_list.insert(0, (var, var)),
             CSiteOrGuardP::Site(_) => {
                 let (e, renamed) = ok(NearlyInfImperatif::get(parameters, error, var, map2));
                 match renamed {
                     None => {
-                        let (e, l) = warn(parameters, e, pos(702), "", Exn::Exit, renaming_list);
+                        let (e, l) = warn(parameters, e, pos(842), "", Exn::Exit, renaming_list);
                         renaming_list = l;
                         error = e;
                         continue;
@@ -346,6 +397,28 @@ impl ViewsDomain {
     fn get_store_dual_contact_map(&self) -> &AgentSiteStateMap<AgentSiteStateSet> {
         &self.domain_dynamic_information.store_dual_contact_map
     }
+
+    /// `set_fixpoint_result result dynamic` (the cache of the result of the
+    /// current working set is never filled upstream, so there is none here)
+    /// (17d2, uncommitted)
+    fn set_fixpoint_result(&mut self, result: AgentCvMap<Mvbdu>) {
+        self.fixpoint_result = result;
+    }
+
+    /// `get_fixpoint_result_without_working_set_vars parameters error
+    /// static dynamic`: the fixpoint with the working-set guards abstracted
+    /// away (9eab3046a) (17d2, uncommitted)
+    fn get_fixpoint_result_without_working_set_vars(
+        &self,
+        parameters: &Parameters,
+        error: Errors,
+        static_: &GlobalStatic,
+        dynamic: &mut GlobalDynamic,
+    ) -> (Errors, AgentCvMap<Mvbdu>) {
+        let (error, h, result) = ah::abstract_ws_map(parameters, error, handler_of(dynamic), static_, &self.fixpoint_result);
+        ah::set_mvbdu_handler(h, dynamic);
+        (error, result)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -365,7 +438,6 @@ fn scan_rule_set_static(
     let potential_side_effects = ah::get_potential_side_effects(static_);
     let log_info = ah::get_log_info(dynamic).clone();
     let guard_mvbdus = ah::get_guard_mvbdus(static_);
-    let restriction_bdu = ah::get_restriction_mvbdu(static_);
     let (error, (handler_bdu, log_info, result)) = bdu_static_views::scan_rule_set(
         parameters,
         log_info,
@@ -376,14 +448,12 @@ fn scan_rule_set_static(
         potential_side_effects,
         domain.get_remanent_triple(),
         guard_mvbdus,
-        restriction_bdu,
     );
     ah::set_log_info(log_info, dynamic);
     ah::set_mvbdu_handler(handler_bdu, dynamic);
     domain.domain_static_information = result;
-    let (error, result) =
-        bdu_static_views::scan_rule_set_pattern(parameters, error, domain.get_remanent_triple(), compiled);
-    domain.domain_static_information_pattern = result;
+    // the pattern static information is gone (9eab3046a)
+    // (17d2, uncommitted)
     error
 }
 
@@ -437,12 +507,12 @@ pub fn initialize(static_: &GlobalStatic, dynamic: &mut GlobalDynamic, error: Er
     let handler_kappa = ah::get_kappa_handler(static_);
     ah::set_log_info(log_info, dynamic);
     let (error, init_bdu_analysis_static) = bdu_static_views::init_bdu_analysis_static(parameters, error);
-    let init_bdu_analysis_static_pattern = bdu_static_views::init_bdu_analysis_static_pattern();
-    let (error, init_covering_class) =
-        covering_classes_main::scan_predicate_covering_classes(parameters, error, handler_kappa, compil);
+    let (error, (init_covering_class, _modified_agents, _start_cv, _patch_store_remanent_triple)) = {
+        let (error, modified_agents) = covering_classes_main::empty_modified_agents(parameters, error);
+        covering_classes_main::scan_predicate_covering_classes(modified_agents, parameters, error, handler_kappa, compil)
+    };
     let mut domain = ViewsDomain {
         domain_static_information: init_bdu_analysis_static,
-        domain_static_information_pattern: init_bdu_analysis_static_pattern,
         domain_static_information_covering_class: init_covering_class,
         fixpoint_result: Map::empty(),
         domain_dynamic_information: bdu_dynamic_views::init_bdu_analysis_dynamic(),
@@ -500,7 +570,7 @@ impl ViewsDomain {
             let log = get_logger(parameters);
             let parameter_cv = update_prefix(parameters, "Updating the views for");
             let prefix = get_prefix(&parameter_cv).to_string();
-            let (error, agent_string) = try_string_of_agent(parameters, error, handler_kappa, agent_type, 593);
+            let (error, agent_string) = try_string_of_agent(parameters, error, handler_kappa, agent_type, 709);
             let (error, site_correspondence) =
                 get_list_of_sites_correspondence(parameters, error, agent_type, cv_id, site_correspondence);
             print_newline(log);
@@ -509,7 +579,7 @@ impl ViewsDomain {
             let mut bool = false;
             for site_type in site_correspondence {
                 let (e, site_string) =
-                    try_string_of_site_or_guard(parameters, error, handler_kappa, None, true, agent_type, site_type, 611);
+                    try_string_of_site_or_guard(parameters, error, handler_kappa, None, true, agent_type, site_type, 727);
                 fprintf(log, "%s%s", &mut [Arg::s(if bool { "," } else { "" }), Arg::s(&site_string)]);
                 error = e;
                 bool = true;
@@ -522,27 +592,35 @@ impl ViewsDomain {
         }
     }
 
-    /// `updates_list2event_list ?title static dynamic error event_list`
-    fn updates_list2event_list(&self, parameters: &Parameters, error: Errors, event_list: Vec<Event>) -> (Errors, Vec<Event>) {
-        let store_covering_classes_modification_update_full = &self.domain_dynamic_information.store_update;
+    /// `updates_list2event_list ?title static dynamic error event_list
+    /// sitelist`: the sites of the covering classes of `sitelist` (the
+    /// updated classes since 9eab3046a, all the modified classes before)
+    /// (17d2, uncommitted)
+    fn updates_list2event_list(
+        &self,
+        parameters: &Parameters,
+        error: Errors,
+        event_list: Vec<Event>,
+        sitelist: &[(CAgentName, CvId)],
+    ) -> (Errors, Vec<Event>) {
         let store_list_of_site_type_in_covering_classes = self.get_list_of_site_type_in_covering_classes();
         let (error, modified_sites) = communication::init_sites_working_list(parameters, error);
         // discover_a_modify_sites
-        let (error, modified_sites) = store_covering_classes_modification_update_full.fold(
-            (error, modified_sites),
-            &mut |key, _rule_id_set, (error, modified_sites)| {
-                let (error, list_of_site_type) =
-                    match map::find_option_without_logs(parameters, error, key, store_list_of_site_type_in_covering_classes) {
-                        (error, None) => (error, Vec::new()),
-                        (error, Some(l)) => (error, ck::to_site_list(&l)),
-                    };
-                let mut acc = (error, modified_sites);
-                for site in list_of_site_type {
-                    acc = communication::add_site(parameters, acc.0, key.0, site, acc.1);
-                }
-                acc
-            },
-        );
+        let mut acc = (error, modified_sites);
+        for key in sitelist {
+            let (error, modified_sites) = acc;
+            let (error, list_of_site_type) =
+                match map::find_option_without_logs(parameters, error, key, store_list_of_site_type_in_covering_classes) {
+                    (error, None) => (error, Vec::new()),
+                    (error, Some(l)) => (error, ck::to_site_list(&l)),
+                };
+            let mut acc2 = (error, modified_sites);
+            for site in list_of_site_type {
+                acc2 = communication::add_site(parameters, acc2.0, key.0, site, acc2.1);
+            }
+            acc = acc2;
+        }
+        let (error, modified_sites) = acc;
         communication::fold_sites(
             parameters,
             error,
@@ -566,7 +644,6 @@ impl ViewsDomain {
         (agent_type, cv_id): (CAgentName, CvId),
         bdu_old: &Mvbdu,
         bdu_union: &Mvbdu,
-        restriction_bdu: &Mvbdu,
     ) -> Errors {
         let parameters = ah::get_parameter(static_);
         let kappa_handler = ah::get_kappa_handler(static_);
@@ -578,17 +655,12 @@ impl ViewsDomain {
         }
         let prefix = get_prefix(parameters).to_string();
         let (error, bdu_handler, bdu_diff) = vb::mvbdu_xor(parameters, bdu_handler, error, bdu_old, bdu_union);
-        let (error, agent_string) = try_string_of_agent(parameters, error, kappa_handler, agent_type, 740);
+        let (error, agent_string) = try_string_of_agent(parameters, error, kappa_handler, agent_type, 883);
         let (error, (_, map2)) =
             get_list_of_sites_correspondence_map(parameters, error, agent_type, cv_id, site_correspondence);
         let log = get_logger(parameters);
-        if LOCAL_TRACE || get_trace(parameters) {
-            fprintf(log, "%sINTENSIONAL DESCRIPTION:", &mut [Arg::s(&prefix)]);
-            print_newline(log);
-            vb::print(parameters, &bdu_diff);
-            fprintf(log, "%sEXTENSIONAL DESCRIPTION:", &mut [Arg::s(&prefix)]);
-            print_newline(log);
-        }
+        // the intensional description is no longer traced (9eab3046a)
+        // (17d2, uncommitted)
         let (error, bdu_handler, bdu_diff) =
             rename_bdu_to_original_names(parameters, error, bdu_handler, &bdu_diff, &map2, nsites);
         let threshold = nsites - 1;
@@ -608,7 +680,7 @@ impl ViewsDomain {
                     false,
                     agent_type,
                     site_type,
-                    792,
+                    922,
                 );
                 error = e;
                 if bool {
@@ -622,10 +694,10 @@ impl ViewsDomain {
             if bool {
                 fprintf(log, ")", &mut []);
             }
-            let (e, h, is_true) = vb::mvbdu_is_true_for_guards(parameters, bdu_handler, error, bdu, restriction_bdu);
+            let (e, h, is_true) = vb::mvbdu_is_true(parameters, bdu_handler, error, bdu);
             let (e, h) = if !is_true {
                 fprintf(get_logger(parameters), " => ", &mut []);
-                vb::print_guard_mvbdu(parameters, e, kappa_handler, h, bdu)
+                print_composite_bdu(false, threshold, parameters, kappa_handler, h, e, bdu)
             } else {
                 (e, h)
             };
@@ -663,8 +735,7 @@ impl ViewsDomain {
             (error, Some(bdu)) => (error, bdu),
         };
         let handler = handler_of(dynamic);
-        let restriction_bdu = ah::get_restriction_mvbdu(static_);
-        let (error, handler, bdu_union) = vb::mvbdu_or_for_guards(parameters, handler, error, &bdu_old, bdu, restriction_bdu);
+        let (error, handler, bdu_union) = vb::mvbdu_or(parameters, handler, error, &bdu_old, bdu);
         ah::set_mvbdu_handler(handler, dynamic);
         let (error, is_new_views) = if vb::equal(&bdu_old, &bdu_union) {
             (error, false)
@@ -680,13 +751,13 @@ impl ViewsDomain {
                     }
                 }
             }
-            let error = self.dump_view_diff(static_, dynamic, error, key, &bdu_old, &bdu_union, restriction_bdu);
+            let error = self.dump_view_diff(static_, dynamic, error, key, &bdu_old, &bdu_union);
             let (error, store) = map::add_or_overwrite(parameters, error, key, bdu_union, &store);
-            self.fixpoint_result = store;
+            self.set_fixpoint_result(store);
             (error, true)
         };
         if is_new_views {
-            self.updates_list2event_list(parameters, error, event_list)
+            self.updates_list2event_list(parameters, error, event_list, &[key])
         } else {
             (error, event_list)
         }
@@ -702,14 +773,13 @@ impl ViewsDomain {
     ) -> (Errors, Vec<Event>) {
         let parameters = ah::get_parameter(static_);
         let store_remanent_triple = self.get_remanent_triple().clone();
-        let restriction_bdu = ah::get_restriction_mvbdu(static_);
         let nsites = ah::get_nsites(static_);
         let (error, event_list) = ok(QuickNearlyInfImperatif::fold(
             parameters,
             error,
             &mut |parameters, error, _agent_id, agent: Agent, event_list: Vec<Event>| match agent {
                 Agent::UnknownAgent(..) | Agent::Ghost => Ok((error, event_list)),
-                Agent::DeadAgent(..) => Ok(warn(parameters, error, pos(945), "", Exn::Exit, event_list)),
+                Agent::DeadAgent(..) => Ok(warn(parameters, error, pos(1073), "", Exn::Exit, event_list)),
                 Agent::Agent(agent) => {
                     let agent_type = agent.agent_name;
                     match ok(AgentTypeQuickNearlyInfIntStorageImperatif::unsafe_get(
@@ -745,11 +815,10 @@ impl ViewsDomain {
                                     error,
                                     handler,
                                     init_state.e_init_guard.as_ref(),
-                                    restriction_bdu,
                                     nsites,
                                 );
                                 let (error, handler, bdu_init_with_guard) =
-                                    vb::mvbdu_and_for_guards(parameters, handler, error, &guard_bdu, &bdu_init);
+                                    vb::mvbdu_and(parameters, handler, error, &guard_bdu, &bdu_init);
                                 ah::set_mvbdu_handler(handler, dynamic);
                                 acc = self.add_link(
                                     Some("Views in initial state:"),
@@ -824,7 +893,7 @@ fn collect_bdu_enabled(
                 (error, Some(bdu)) => (error, bdu),
             };
             let handler = handler_of(dynamic);
-            let (error, handler, bdu_inter) = vb::mvbdu_and_for_guards(parameters, handler, error, bdu_test, &bdu_x);
+            let (error, handler, bdu_inter) = vb::mvbdu_and(parameters, handler, error, bdu_test, &bdu_x);
             ah::set_mvbdu_handler(handler.clone(), dynamic);
             if vb::equal(&bdu_inter, bdu_false) {
                 Err(False(error))
@@ -833,7 +902,7 @@ fn collect_bdu_enabled(
                 let (error, handler, bdu_proj_guard) =
                     project_bdu_keep_only_guard_parameters(parameters, error, handler, &bdu_inter, nr_guard_parameters, nsites);
                 let (error, handler, result_bdu_guard) =
-                    vb::mvbdu_and_for_guards(parameters, handler, error, &result_bdu_guard, &bdu_proj_guard);
+                    vb::mvbdu_and(parameters, handler, error, &result_bdu_guard, &bdu_proj_guard);
                 ah::set_mvbdu_handler(handler, dynamic);
                 Ok((error, map, result_bdu_guard))
             }
@@ -856,6 +925,26 @@ struct NavCtx {
     store_covering_classes_id: AgentSiteOrGuardMap<Vec<CvId>>,
     fixpoint_result: AgentCvMap<Mvbdu>,
     dual_contact_map: AgentSiteStateMap<AgentSiteStateSet>,
+}
+
+/// the `([(_, state)], mvbdu)` states of a parametric description (in
+/// order), warning on the other elements (9eab3046a) (17d2, uncommitted)
+fn states_of_parametric(
+    parameters: &Parameters,
+    error: Errors,
+    list: &[(Vec<(CMvbduVar, CState)>, Mvbdu)],
+    line: i64,
+    message: &str,
+) -> (Errors, communication::StateList) {
+    let mut error = error;
+    let mut output = Vec::new();
+    for (l, mvbdu) in list {
+        match l.as_slice() {
+            [(_, state)] => output.push((*state, mvbdu.clone())),
+            _ => error = warn(parameters, error, pos(line), message, Exn::Exit, ()).0,
+        }
+    }
+    (error, output)
 }
 
 /// the `[(_, state)]` states of an extensional description (in order),
@@ -893,16 +982,23 @@ fn project_cv_on_site(
     bdu_test: &Mvbdu,
     bdu: &Mvbdu,
     new_site_name: CMvbduVar,
+    threshold: Option<i64>,
 ) -> (Errors, Mvbdu) {
     let _ = (agent_type, cv_id);
     let handler = handler_of(dynamic);
-    let (error, handler, bdu_test_x) = vb::mvbdu_and_for_guards(parameters, handler, error, bdu_x, bdu_test);
+    let (error, handler, bdu_test_x) = vb::mvbdu_and(parameters, handler, error, bdu_x, bdu_test);
     let (error, handler, singleton) = vb::build_variables_list(parameters, handler, error, &[new_site_name]);
-    let (error, handler, bdu_proj) = vb::mvbdu_project_keep_only(parameters, handler, error, &bdu_test_x, &singleton);
+    // with a threshold in `step_list_empty` (9eab3046a) (17d2, uncommitted)
+    let (error, handler, bdu_proj) = match threshold {
+        None => vb::mvbdu_project_keep_only(parameters, handler, error, &bdu_test_x, &singleton),
+        Some(threshold) => {
+            vb::mvbdu_project_keep_only_with_threshold(parameters, handler, error, threshold, &bdu_test_x, &singleton)
+        }
+    };
     let (error, handler, new_site_name_1) =
         vb::build_renaming_list(parameters, handler, error, &[(new_site_name, site_name)]);
     let (error, handler, bdu_renamed) = vb::mvbdu_rename(parameters, handler, error, &bdu_proj, &new_site_name_1);
-    let (error, handler, bdu) = vb::mvbdu_and_for_guards(parameters, handler, error, bdu, &bdu_renamed);
+    let (error, handler, bdu) = vb::mvbdu_and(parameters, handler, error, bdu, &bdu_renamed);
     ah::set_mvbdu_handler(handler, dynamic);
     (error, bdu)
 }
@@ -922,6 +1018,7 @@ fn step_list_empty(
     ctx: &NavCtx,
     proj_bdu_test_restriction: &AgentsCvMap<Mvbdu>,
 ) -> (Errors, StateList) {
+    let threshold = handler::get_nsites(&ctx.kappa_handler);
     let mut error = error;
     let mut bdu = ctx.bdu_true.clone();
     for cv_id in cv_list {
@@ -934,14 +1031,26 @@ fn step_list_empty(
             None => ctx.bdu_true.clone(),
             Some(bdu) => bdu.clone(),
         };
-        let (e, b) =
-            project_cv_on_site(parameters, e, dynamic, agent_type, site_name, cv_id, &bdu_x, &bdu_test, &bdu, new_site_name);
+        let (e, b) = project_cv_on_site(
+            parameters,
+            e,
+            dynamic,
+            agent_type,
+            site_name,
+            cv_id,
+            &bdu_x,
+            &bdu_test,
+            &bdu,
+            new_site_name,
+            Some(threshold),
+        );
         error = e;
         bdu = b;
     }
-    let (error, h, list) = vb::extensional_of_mvbdu(parameters, handler_of(dynamic), error, &bdu);
+    // the states with their guards (9eab3046a) (17d2, uncommitted)
+    let (error, h, list) = vb::parametric_conditions_of_mvbdu(parameters, handler_of(dynamic), error, threshold, &bdu);
     ah::set_mvbdu_handler(h, dynamic);
-    let (error, state_list) = states_of_extensional(parameters, error, &list, 1215, "state is empty");
+    let (error, state_list) = states_of_parametric(parameters, error, &list, 1382, "state is empty");
     (error, FlatLattice::Val(state_list))
 }
 
@@ -960,7 +1069,7 @@ fn precondition_empty_step_list(
 ) -> (Errors, StateList) {
     let (error, agent_type) = match map::find_option_without_logs(parameters, error, &(rule_id, path.agent_id), store_agent_name)
     {
-        (error, None) => warn(parameters, error, pos(1235), "unknown agent type", Exn::Exit, DUMMY_AGENT_NAME),
+        (error, None) => warn(parameters, error, pos(1405), "unknown agent type", Exn::Exit, DUMMY_AGENT_NAME),
         (error, Some(a)) => (error, a),
     };
     let (error, cv_list) = match map::find_option_without_logs(
@@ -972,7 +1081,7 @@ fn precondition_empty_step_list(
         (error, None) => warn(
             parameters,
             error,
-            pos(1260),
+            pos(1430),
             "the site does not belong to the last agent type of a path",
             Exn::Exit,
             Vec::new(),
@@ -1095,13 +1204,14 @@ fn precondition_outside_pattern(
 ) -> (Errors, StateList) {
     let kappa_handler: &KappaHandler = &ctx.kappa_handler;
     let (agent_type_p, site_out, site_in, agent_type_in) = get_tuple_pattern(path, agent_type);
+    let threshold = handler::get_nsites(kappa_handler);
     let site_path = path.site;
-    let (error, state_dic_a_x) = get_state_dic(parameters, error, kappa_handler, (agent_type_p, site_out), 1432);
-    let (error, state_dic_b_y) = get_state_dic(parameters, error, kappa_handler, (agent_type_in, site_in), 1442);
+    let (error, state_dic_a_x) = get_state_dic(parameters, error, kappa_handler, (agent_type_p, site_out), 1607);
+    let (error, state_dic_b_y) = get_state_dic(parameters, error, kappa_handler, (agent_type_in, site_in), 1617);
     let (error, b_a_x) = member_lnk(parameters, error, agent_type_in, site_in, &state_dic_a_x);
     let (error, b_b_y) = member_lnk(parameters, error, agent_type_p, site_out, &state_dic_b_y);
     if !(b_a_x && b_b_y) {
-        return warn(parameters, error, pos(1562), "", Exn::Exit, FlatLattice::Undefined);
+        return warn(parameters, error, pos(1743), "", Exn::Exit, FlatLattice::Undefined);
     }
     match allocate_lnk(parameters, error, agent_type_p, site_out, &state_dic_b_y) {
         (error, None) => (error, FlatLattice::Undefined),
@@ -1112,7 +1222,7 @@ fn precondition_outside_pattern(
                 &(agent_type_in, CSiteOrGuardP::Site(site_path)),
                 &ctx.store_covering_classes_id,
             ) {
-                (error, None) => warn(parameters, error, pos(1475), "", Exn::Exit, Vec::new()),
+                (error, None) => warn(parameters, error, pos(1650), "", Exn::Exit, Vec::new()),
                 (error, Some(l)) => (error, l),
             };
             let mut error = error;
@@ -1132,22 +1242,25 @@ fn precondition_outside_pattern(
                     let (e, new_site_name_y) = get_new_site_name(parameters, e, site_in, &map1);
                     let (e, handler, mvbdu_b_y) =
                         vb::mvbdu_of_reverse_sorted_association_list(parameters, handler, e, &[(new_site_name_y, state)]);
-                    vb::mvbdu_and_for_guards(parameters, handler, e, &bdu_x, &mvbdu_b_y)
+                    vb::mvbdu_and(parameters, handler, e, &bdu_x, &mvbdu_b_y)
                 } else {
                     (e, handler, bdu_x)
                 };
-                let (e, handler, bdu_proj) = vb::mvbdu_project_keep_only(parameters, handler, e, &new_bdu, &singleton);
+                let (e, handler, bdu_proj) =
+                    vb::mvbdu_project_keep_only_with_threshold(parameters, handler, e, threshold, &new_bdu, &singleton);
                 let (e, handler, new_site_name_1) =
                     vb::build_renaming_list(parameters, handler, e, &[(new_site_name_z, site_path)]);
                 let (e, handler, bdu_renamed) = vb::mvbdu_rename(parameters, handler, e, &bdu_proj, &new_site_name_1);
-                let (e, handler, b2) = vb::mvbdu_and_for_guards(parameters, handler, e, &bdu, &bdu_renamed);
+                let (e, handler, b2) = vb::mvbdu_and(parameters, handler, e, &bdu, &bdu_renamed);
                 ah::set_mvbdu_handler(handler, dynamic);
                 error = e;
                 bdu = b2;
             }
-            let (error, h, list) = vb::extensional_of_mvbdu(parameters, handler_of(dynamic), error, &bdu);
+            // the states with their guards (9eab3046a) (17d2, uncommitted)
+            let (error, h, list) =
+                vb::parametric_conditions_of_mvbdu(parameters, handler_of(dynamic), error, threshold, &bdu);
             ah::set_mvbdu_handler(h, dynamic);
-            let (error, state_list) = states_of_extensional(parameters, error, &list, 1554, "");
+            let (error, state_list) = states_of_parametric(parameters, error, &list, 1731, "");
             (error, FlatLattice::Val(state_list))
         }
     }
@@ -1204,7 +1317,7 @@ fn inside_pattern(
 }
 
 /// `scan_bot ~also_scan_top pos parameters error elt string`
-fn scan_bot(also_scan_top: bool, line: i64, parameters: &Parameters, error: Errors, elt: &StateList, string: &str) -> Errors {
+fn scan_bot<T>(also_scan_top: bool, line: i64, parameters: &Parameters, error: Errors, elt: &FlatLattice<T>, string: &str) -> Errors {
     match elt {
         FlatLattice::Undefined => {
             let message = format!("bot generated while fetching the potential state of a site{string}");
@@ -1219,7 +1332,7 @@ fn scan_bot(also_scan_top: bool, line: i64, parameters: &Parameters, error: Erro
 }
 
 /// `scan_bot_warn ~also_scan_top (a, _, _, _) parameters error elt string`
-fn scan_bot_warn(also_scan_top: bool, parameters: &Parameters, error: Errors, elt: &StateList, string: &str) -> Errors {
+fn scan_bot_warn<T>(also_scan_top: bool, parameters: &Parameters, error: Errors, elt: &FlatLattice<T>, string: &str) -> Errors {
     match elt {
         FlatLattice::Undefined => {
             if get_dump_reachability_analysis_wl(parameters) {
@@ -1276,24 +1389,24 @@ fn pattern_navigation(
     // the OCaml line numbers of the two copies
     let l = |rule_line: i64, pattern_line: i64| if is_rule { rule_line } else { pattern_line };
     let (error, agent) = match ok(QuickNearlyInfImperatif::get(parameters, error, path.agent_id, &pattern.views)) {
-        (error, None) => warn(parameters, error, pos(l(1670, 2000)), "", Exn::Exit, Agent::Ghost),
+        (error, None) => warn(parameters, error, pos(l(1851, 2197)), "", Exn::Exit, Agent::Ghost),
         (error, Some(a)) => (error, a),
     };
     match agent {
         Agent::Ghost | Agent::UnknownAgent(..) | Agent::DeadAgent(..) => {
-            warn(parameters, error, pos(l(1677, 2007)), "", Exn::Exit, FlatLattice::Undefined)
+            warn(parameters, error, pos(l(1858, 2204)), "", Exn::Exit, FlatLattice::Undefined)
         }
         Agent::Agent(agent) => {
             let agent_type = agent.agent_name;
             match map::find_option_without_logs(parameters, error, &step.site_out, &agent.agent_interface) {
                 (error, None) => {
                     let (error, new_answer) = if is_rule {
-                        outside_checked(parameters, error, dynamic, path, agent_type, ctx, 1703)
+                        outside_checked(parameters, error, dynamic, path, agent_type, ctx, 1884)
                     } else {
                         precondition_outside_pattern(parameters, error, dynamic, path, agent_type, ctx)
                     };
                     let error =
-                        scan_bot(false, l(1706, 2028), parameters, error, &new_answer, " in precondition outside a pattern");
+                        scan_bot(false, l(1887, 2225), parameters, error, &new_answer, " in precondition outside a pattern");
                     (error, new_answer)
                 }
                 (error, Some(port)) => match port.site_free {
@@ -1307,15 +1420,15 @@ fn pattern_navigation(
                         let agent_id = path.agent_id;
                         let site_x = step.site_out;
                         match ok(QuickNearlyInfImperatif::unsafe_get(parameters, error, agent_id, &pattern.bonds)) {
-                            (error, None) => outside_checked(parameters, error, dynamic, path, agent_type, ctx, l(1761, 2072)),
+                            (error, None) => outside_checked(parameters, error, dynamic, path, agent_type, ctx, l(1942, 2269)),
                             (error, Some(m)) => match map::find_option_without_logs(parameters, error, &site_x, &m) {
                                 (error, None) => {
-                                    outside_checked(parameters, error, dynamic, path, agent_type, ctx, l(1779, 2090))
+                                    outside_checked(parameters, error, dynamic, path, agent_type, ctx, l(1960, 2287))
                                 }
                                 (error, Some(site_add)) => {
                                     if site_add.agent_type == agent_type_partner && site_add.site == site_x_partner {
                                         if is_rule {
-                                            // precondition_inside_pattern (check_point at line 1588)
+                                            // precondition_inside_pattern (check_point at line 1769)
                                             let (error2, new_answer) = inside_pattern(
                                                 parameters,
                                                 error.clone(),
@@ -1325,14 +1438,14 @@ fn pattern_navigation(
                                                 aux,
                                                 pattern,
                                                 ctx,
-                                                1588,
+                                                1769,
                                             );
-                                            (check_point(parameters, error, error2, pos(1804), "", Exn::Exit), new_answer)
+                                            (check_point(parameters, error, error2, pos(1985), "", Exn::Exit), new_answer)
                                         } else {
-                                            inside_pattern(parameters, error, dynamic, path, agent_type, aux, pattern, ctx, 2116)
+                                            inside_pattern(parameters, error, dynamic, path, agent_type, aux, pattern, ctx, 2313)
                                         }
                                     } else {
-                                        outside_checked(parameters, error, dynamic, path, agent_type, ctx, l(1817, 2138))
+                                        outside_checked(parameters, error, dynamic, path, agent_type, ctx, l(1998, 2335))
                                     }
                                 }
                             },
@@ -1368,8 +1481,8 @@ fn enable_aux(
             let aux = |e: Errors, d: &mut GlobalDynamic, p: &Path| enable_aux(c, parameters, &e, d, p, former_answer);
             let (error, new_answer) =
                 pattern_navigation(true, parameters, error.clone(), &aux, dynamic, path, &c.rule.rule_lhs, step, &c.nav);
-            let error = scan_bot(false, 1876, parameters, error, &new_answer, " while navigating");
-            (error, glb_list(&new_answer, former_answer))
+            let error = scan_bot(false, 2058, parameters, error, &new_answer, " while navigating");
+            glb_and(parameters, error, dynamic, &new_answer, former_answer)
         }
         None => {
             let (error, new_answer) = precondition_empty_step_list(
@@ -1382,8 +1495,8 @@ fn enable_aux(
                 &c.nav,
                 &c.proj_bdu_test_restriction,
             );
-            let error = scan_bot(false, 1893, parameters, error, &new_answer, " while navigating (empty path)");
-            (error, glb_list(&new_answer, former_answer))
+            let error = scan_bot(false, 2080, parameters, error, &new_answer, " while navigating (empty path)");
+            glb_and(parameters, error, dynamic, &new_answer, former_answer)
         }
     }
 }
@@ -1395,8 +1508,13 @@ fn enable_aux(
 fn compute_precondition_enable(precondition: Precondition, c: EnableCtx) -> Precondition {
     communication::refine_information_about_state_of_sites_in_precondition(
         precondition,
-        Rc::new(move |parameters: &Parameters, error: Errors, dynamic: &mut GlobalDynamic, current_path: &Path, former_answer: StateList| {
-            let error = scan_bot(false, 1845, parameters, error, &former_answer, " from overlying domain");
+        Rc::new(move |parameters: &Parameters,
+                      error: Errors,
+                      _static: &GlobalStatic,
+                      dynamic: &mut GlobalDynamic,
+                      current_path: &Path,
+                      former_answer: StateList| {
+            let error = scan_bot(false, 2027, parameters, error, &former_answer, " from overlying domain");
             let agent_type_of = |parameters: &Parameters, error: Errors| match map::find_option_without_logs(
                 parameters,
                 error,
@@ -1413,18 +1531,22 @@ fn compute_precondition_enable(precondition: Precondition, c: EnableCtx) -> Prec
                 &current_path.relative_address,
                 &agent_type_of,
                 &c.nav.dual_contact_map,
-                [1330, 1354, 1364, 1371],
+                [1502, 1526, 1536, 1543],
             );
             let error = scan_bot_warn(false, parameters, error, &answer_contact_map, " in the contact map");
             let (error, new_answer) = enable_aux(&c, parameters, &error, dynamic, current_path, &former_answer);
-            (error, glb_list(&answer_contact_map, &new_answer))
+            glb_and(parameters, error, dynamic, &answer_contact_map, &new_answer)
         }),
     )
 }
 
-/// `build_bdu_test_pattern parameters error pattern site_correspondence
-/// dynamic`
+/// `build_bdu_test_pattern ?start_cv ?modified_agents parameters error
+/// pattern site_correspondence dynamic`: only the agents with a new
+/// covering class in `modified_agents` (9eab3046a; UB-162: the only caller,
+/// `precondition_empty_aux`, gives no `modified_agents`, so that the list
+/// is always empty) (17d2, uncommitted)
 fn build_bdu_test_pattern(
+    modified_agents: Option<&covering_classes_main::ModifiedAgents>,
     parameters: &Parameters,
     error: Errors,
     pattern: &Mixture,
@@ -1436,10 +1558,19 @@ fn build_bdu_test_pattern(
         error,
         &mut |parameters, error, _agent_id, agent: Agent, current_list: Vec<(CAgentName, Mvbdu)>| match agent {
             Agent::UnknownAgent(..) | Agent::Ghost | Agent::DeadAgent(..) => {
-                Ok(warn(parameters, error, pos(2157), "", Exn::Exit, current_list))
+                Ok(warn(parameters, error, pos(2354), "", Exn::Exit, current_list))
             }
             Agent::Agent(agent) => {
                 let agent_type = agent.agent_name;
+                let (error, bool) = match modified_agents {
+                    None => (error, false),
+                    Some(modified_agents) => {
+                        covering_classes_main::is_there_new_cv_in_agent(modified_agents, parameters, error, agent_type)
+                    }
+                };
+                if !bool {
+                    return Ok((error, current_list));
+                }
                 let (error, get_pair_list) =
                     bdu_static_views::get_pair_cv_map_with_restriction_views(parameters, error, &agent, site_correspondence);
                 let mut error = error;
@@ -1486,8 +1617,8 @@ fn precondition_empty_aux(
     site_correspondence: &RemanentTriple,
     ctx: &NavCtx,
     cv_list: &[CvId],
-) -> (Errors, StateList) {
-    let (error, list) = build_bdu_test_pattern(parameters, error, pattern, site_correspondence, dynamic);
+) -> (Errors, FlatLattice<Vec<CState>>) {
+    let (error, list) = build_bdu_test_pattern(None, parameters, error, pattern, site_correspondence, dynamic);
     let mut error = error;
     let mut bdu = ctx.bdu_true.clone();
     for (agent_type, bdu_test) in list {
@@ -1501,15 +1632,26 @@ fn precondition_empty_aux(
                 (e, None) => (e, ctx.bdu_false.clone()),
                 (e, Some(bdu)) => (e, bdu),
             };
-            let (e, b) =
-                project_cv_on_site(parameters, e, dynamic, agent_type, site_name, cv_id, &bdu_x, &bdu_test, &bdu, new_site_name);
+            let (e, b) = project_cv_on_site(
+                parameters,
+                e,
+                dynamic,
+                agent_type,
+                site_name,
+                cv_id,
+                &bdu_x,
+                &bdu_test,
+                &bdu,
+                new_site_name,
+                None,
+            );
             error = e;
             bdu = b;
         }
     }
     let (error, h, list) = vb::extensional_of_mvbdu(parameters, handler_of(dynamic), error, &bdu);
     ah::set_mvbdu_handler(h, dynamic);
-    let (error, state_lists) = states_of_extensional(parameters, error, &list, 2273, "state is empty");
+    let (error, state_lists) = states_of_extensional(parameters, error, &list, 2489, "state is empty");
     (error, FlatLattice::Val(state_lists))
 }
 
@@ -1529,10 +1671,10 @@ fn precondition_empty_pattern(
     path: &Path,
     dynamic: &mut GlobalDynamic,
     c: &ReachCtx,
-) -> (Errors, StateList) {
+) -> (Errors, FlatLattice<Vec<CState>>) {
     let (error, agent_type) =
         match map::find_option_without_logs(parameters, error, &path.agent_id, &c.store_agent_name_from_pattern) {
-            (error, None) => warn(parameters, error, pos(2288), "unknown agent type", Exn::Exit, DUMMY_AGENT_NAME),
+            (error, None) => warn(parameters, error, pos(2504), "unknown agent type", Exn::Exit, DUMMY_AGENT_NAME),
             (error, Some(a)) => (error, a),
         };
     let (error, site_correspondence) = match ok(AgentTypeQuickNearlyInfIntStorageImperatif::get(
@@ -1541,7 +1683,7 @@ fn precondition_empty_pattern(
         agent_type,
         &c.nav.site_correspondence,
     )) {
-        (error, None) => warn(parameters, error, pos(2297), "", Exn::Exit, Vec::new()),
+        (error, None) => warn(parameters, error, pos(2513), "", Exn::Exit, Vec::new()),
         (error, Some(l)) => (error, l),
     };
     let (error, cv_list) = match map::find_option_without_logs(
@@ -1553,7 +1695,7 @@ fn precondition_empty_pattern(
         (error, None) => warn(
             parameters,
             error,
-            pos(2308),
+            pos(2524),
             "the site does not belong to the last agent type of a path",
             Exn::Exit,
             Vec::new(),
@@ -1577,13 +1719,15 @@ fn reach_aux(
             let aux = |e: Errors, d: &mut GlobalDynamic, p: &Path| reach_aux(c, parameters, &e, d, p, former_answer);
             let (error, new_answer) =
                 pattern_navigation(false, parameters, error.clone(), &aux, dynamic, path, &c.pattern, step, &c.nav);
-            let error = scan_bot(false, 2547, parameters, error, &new_answer, " whie navigating");
-            (error, glb_list(&new_answer, former_answer))
+            let error = scan_bot(false, 2774, parameters, error, &new_answer, " whie navigating");
+            glb_and(parameters, error, dynamic, &new_answer, former_answer)
         }
         None => {
             let (error, new_answer) = precondition_empty_pattern(parameters, error.clone(), path, dynamic, c);
-            let error = scan_bot(false, 2562, parameters, error, &new_answer, " while navigating (empty path)");
-            (error, glb_list(&new_answer, former_answer))
+            let error = scan_bot(false, 2797, parameters, error, &new_answer, " while navigating (empty path)");
+            // the states of the empty path come with the guard `bdu_true`
+            // (9eab3046a) (17d2, uncommitted)
+            glb_and(parameters, error, dynamic, &l_true(new_answer, &c.nav.bdu_true), former_answer)
         }
     }
 }
@@ -1617,7 +1761,7 @@ impl ViewsDomain {
         let (error, rule) = match ok(NearlyInfImperatif::unsafe_get(parameters, error, rule_id, &compil.rules)) {
             (error, None) => {
                 let (error, rule) = preprocess::empty_rule(parameters, error);
-                warn(parameters, error, pos(1926), "unknown rule", Exn::Exit, rule)
+                warn(parameters, error, pos(2123), "unknown rule", Exn::Exit, rule)
             }
             (error, Some(rule)) => (error, rule.e_rule_c_rule),
         };
@@ -1669,7 +1813,8 @@ impl ViewsDomain {
         let (error, bdu_false) = get_mvbdu_false(parameters, dynamic, error);
         let (error, bdu_true) = get_mvbdu_true(parameters, dynamic, error);
         let kappa_handler = ah::get_kappa_handler(static_);
-        let fixpoint_result = self.fixpoint_result.clone();
+        // the working-set guards abstracted away (9eab3046a) (17d2, uncommitted)
+        let (error, fixpoint_result) = self.get_fixpoint_result_without_working_set_vars(parameters, error, static_, dynamic);
         let site_correspondence = self.get_remanent_triple().clone();
         let nr_guard_parameters = handler::get_nr_guard_parameters(kappa_handler);
         let nsites = handler::get_nsites(kappa_handler);
@@ -1696,7 +1841,7 @@ impl ViewsDomain {
                             agent_type,
                             &site_correspondence,
                         )) {
-                            (error, None) => warn(parameters, error, pos(2369), "", Exn::Exit, Vec::new()),
+                            (error, None) => warn(parameters, error, pos(2592), "", Exn::Exit, Vec::new()),
                             (error, Some(l)) => (error, l),
                         };
                         let (error, get_pair_list) = bdu_static_views::get_pair_cv_map_with_restriction_views(
@@ -1720,7 +1865,7 @@ impl ViewsDomain {
                                     (e, None) => (e, bdu_false.clone()),
                                     (e, Some(bdu)) => (e, bdu),
                                 };
-                            let (e, h, bdu_inter) = vb::mvbdu_and_for_guards(parameters, handler_of(dynamic), e, &bdu_test, &bdu_x);
+                            let (e, h, bdu_inter) = vb::mvbdu_and(parameters, handler_of(dynamic), e, &bdu_test, &bdu_x);
                             ah::set_mvbdu_handler(h.clone(), dynamic);
                             if vb::equal(&bdu_inter, &bdu_false) {
                                 raised = Some(e.clone());
@@ -1728,7 +1873,7 @@ impl ViewsDomain {
                             }
                             let (e, h, bdu_proj_guard) =
                                 project_bdu_keep_only_guard_parameters(parameters, e, h, &bdu_inter, nr_guard_parameters, nsites);
-                            let (e, h, r) = vb::mvbdu_and_for_guards(parameters, h, e, &result_bdu_guard, &bdu_proj_guard);
+                            let (e, h, r) = vb::mvbdu_and(parameters, h, e, &result_bdu_guard, &bdu_proj_guard);
                             ah::set_mvbdu_handler(h, dynamic);
                             error = e;
                             result_bdu_guard = r;
@@ -1744,15 +1889,22 @@ impl ViewsDomain {
             return (error, precondition, false);
         }
         let (error, precondition) = update_state_of_guard_parameters(parameters, error, dynamic, precondition, &result_bdu_guard);
+        let mut nav = self.nav_ctx(static_, bdu_false, bdu_true);
+        nav.fixpoint_result = fixpoint_result;
         let c = ReachCtx {
-            nav: self.nav_ctx(static_, bdu_false, bdu_true),
+            nav,
             pattern: Rc::new(pattern.clone()),
             store_agent_name_from_pattern: ah::get_agent_name_from_pattern(static_).clone(),
         };
         let precondition = communication::refine_information_about_state_of_sites_in_precondition(
             precondition,
-            Rc::new(move |parameters: &Parameters, error: Errors, dynamic: &mut GlobalDynamic, current_path: &Path, former_answer: StateList| {
-                let error = scan_bot(false, 2463, parameters, error, &former_answer, " from overlying domain");
+            Rc::new(move |parameters: &Parameters,
+                          error: Errors,
+                          _static: &GlobalStatic,
+                          dynamic: &mut GlobalDynamic,
+                          current_path: &Path,
+                          former_answer: StateList| {
+                let error = scan_bot(false, 2690, parameters, error, &former_answer, " from overlying domain");
                 let agent_type_of = |parameters: &Parameters, error: Errors| match map::find_option_without_logs(
                     parameters,
                     error,
@@ -1769,11 +1921,11 @@ impl ViewsDomain {
                     &current_path.relative_address,
                     &agent_type_of,
                     &c.nav.dual_contact_map,
-                    [2489, 2510, 2520, 2526],
+                    [2716, 2737, 2747, 2753],
                 );
                 let error = scan_bot_warn(false, parameters, error, &answer_contact_map, " in the contact map");
                 let (error, new_answer) = reach_aux(&c, parameters, &error, dynamic, current_path, &former_answer);
-                (error, glb_list(&answer_contact_map, &new_answer))
+                glb_and(parameters, error, dynamic, &answer_contact_map, &new_answer)
             }),
         );
         (error, precondition, true)
@@ -1785,7 +1937,41 @@ impl ViewsDomain {
 
 impl ViewsDomain {
     /// `compute_bdu_update_aux` (= `compute_bdu_update_views`) and
-    /// `compute_bdu_update_side_effects` (the same code)
+    /// `compute_bdu_update_side_effects` (the same code, but for the
+    /// conjunction with the guard `bdu` of the side effect, `Some bdu`,
+    /// since 9eab3046a) (17d2, uncommitted)
+    #[allow(clippy::too_many_arguments)]
+    fn compute_bdu_update_gen(
+        &self,
+        static_: &GlobalStatic,
+        dynamic: &mut GlobalDynamic,
+        error: Errors,
+        bdu_test: &Mvbdu,
+        list_a: &HconsedAssociationList,
+        side_effect_bdu: Option<&Mvbdu>,
+        bdu_x: &Mvbdu,
+        precondition_guard_bdu: &Mvbdu,
+    ) -> (Errors, Mvbdu) {
+        let parameters = ah::get_parameter(static_);
+        let parameter_views = update_prefix(parameters, "\t\t\t");
+        let handler = handler_of(dynamic);
+        let (error, handler, bdu_inter) = vb::mvbdu_and(&parameter_views, handler, error, bdu_x, bdu_test);
+        let (error, handler, bdu_inter) = match side_effect_bdu {
+            None => (error, handler, bdu_inter),
+            Some(bdu) => vb::mvbdu_and(&parameter_views, handler, error, bdu, &bdu_inter),
+        };
+        let (error, handler, bdu_redefine) = vb::mvbdu_redefine(&parameter_views, handler, error, &bdu_inter, list_a);
+        let (error, handler, bdu_with_guard) =
+            vb::mvbdu_and(&parameter_views, handler, error, &bdu_redefine, precondition_guard_bdu);
+        let (error, handler, bdu_result) =
+            vb::mvbdu_or(parameters, handler, error, &bdu_with_guard, bdu_x);
+        ah::set_mvbdu_handler(handler, dynamic);
+        (error, bdu_result)
+    }
+
+    /// `compute_bdu_update_views static dynamic error bdu_test list_a bdu_X
+    /// precondition_guard_bdu`
+    #[allow(clippy::too_many_arguments)]
     fn compute_bdu_update_views(
         &self,
         static_: &GlobalStatic,
@@ -1796,18 +1982,7 @@ impl ViewsDomain {
         bdu_x: &Mvbdu,
         precondition_guard_bdu: &Mvbdu,
     ) -> (Errors, Mvbdu) {
-        let parameters = ah::get_parameter(static_);
-        let restriction_bdu = ah::get_restriction_mvbdu(static_);
-        let parameter_views = update_prefix(parameters, "\t\t\t");
-        let handler = handler_of(dynamic);
-        let (error, handler, bdu_inter) = vb::mvbdu_and_for_guards(&parameter_views, handler, error, bdu_x, bdu_test);
-        let (error, handler, bdu_redefine) = vb::mvbdu_redefine(&parameter_views, handler, error, &bdu_inter, list_a);
-        let (error, handler, bdu_with_guard) =
-            vb::mvbdu_and_for_guards(&parameter_views, handler, error, &bdu_redefine, precondition_guard_bdu);
-        let (error, handler, bdu_result) =
-            vb::mvbdu_or_for_guards(parameters, handler, error, &bdu_with_guard, bdu_x, restriction_bdu);
-        ah::set_mvbdu_handler(handler, dynamic);
-        (error, bdu_result)
+        self.compute_bdu_update_gen(static_, dynamic, error, bdu_test, list_a, None, bdu_x, precondition_guard_bdu)
     }
 
     /// `compute_bdu_update_creation static dynamic error bdu_creation bdu_X
@@ -1823,11 +1998,10 @@ impl ViewsDomain {
     ) -> (Errors, Mvbdu) {
         let parameters = ah::get_parameter(static_);
         let handler = handler_of(dynamic);
-        let restriction_bdu = ah::get_restriction_mvbdu(static_);
         let (error, handler, bdu_with_guard) =
-            vb::mvbdu_and_for_guards(parameters, handler, error, bdu_creation, precondition_guard_bdu);
+            vb::mvbdu_and(parameters, handler, error, bdu_creation, precondition_guard_bdu);
         let (error, handler, bdu_result) =
-            vb::mvbdu_or_for_guards(parameters, handler, error, &bdu_with_guard, bdu_x, restriction_bdu);
+            vb::mvbdu_or(parameters, handler, error, &bdu_with_guard, bdu_x);
         ah::set_mvbdu_handler(handler, dynamic);
         (error, bdu_result)
     }
@@ -1919,13 +2093,9 @@ impl ViewsDomain {
         let (error, precondition_guard_bdu) = get_state_of_guard_parameters(parameters, dynamic, error, precondition);
         let (error, event_list) =
             self.compute_views_test_enabled(static_, dynamic, error, rule_id, Vec::new(), &precondition_guard_bdu);
-        // can_we_prove_this_is_the_first_application
-        let b = matches!(communication::is_the_rule_applied_for_the_first_time(precondition), MaybeBool::SureValue(true));
-        if b {
-            self.compute_views_creation_enabled(static_, dynamic, error, rule_id, event_list, &precondition_guard_bdu)
-        } else {
-            (error, event_list)
-        }
+        // creation is no longer restricted to the first application of
+        // the rule (9eab3046a) (17d2, uncommitted)
+        self.compute_views_creation_enabled(static_, dynamic, error, rule_id, event_list, &precondition_guard_bdu)
     }
 
     /// `apply_one_side_effect static dynamic error _rule_id (_, (agent_name,
@@ -1935,7 +2105,7 @@ impl ViewsDomain {
         static_: &GlobalStatic,
         dynamic: &mut GlobalDynamic,
         error: Errors,
-        (agent_name, site, state): SideEffectTarget,
+        (agent_name, site, (state, side_effect_bdu)): SideEffectTarget,
         precondition: &Precondition,
     ) -> (Errors, Vec<Event>) {
         let parameters = ah::get_parameter(static_);
@@ -1964,12 +2134,14 @@ impl ViewsDomain {
                 (error, None) => (error, bdu_false),
                 (error, Some(bdu)) => (error, bdu),
             };
-            let (error, bdu_update) = self.compute_bdu_update_views(
+            // compute_bdu_update_side_effects
+            let (error, bdu_update) = self.compute_bdu_update_gen(
                 static_,
                 dynamic,
                 error,
                 &bdu_test,
                 &list_modif,
+                Some(&side_effect_bdu),
                 &bdu_x,
                 &precondition_guard_bdu,
             );
@@ -2037,7 +2209,7 @@ fn identity_decomposition(
 fn print_bdu_update_map(parameters: &Parameters, error: Errors, handler_kappa: &KappaHandler, result: &AgentCvMap<Mvbdu>) -> Errors {
     result.fold(error, &mut |&(agent_type, cv_id), bdu_update, error| {
         let (error2, agent_string) = handler::string_of_agent(parameters, error.clone(), handler_kappa, agent_type);
-        let error = check_point(parameters, error, error2, pos(2936), "", Exn::Exit);
+        let error = check_point(parameters, error, error2, pos(3176), "", Exn::Exit);
         let log = get_logger(parameters);
         fprintf(
             log,
@@ -2065,7 +2237,7 @@ fn smash_map(
 ) -> (Errors, MvbduHandler, Ranges) {
     let nsites = handler::get_nsites(handler_kappa);
     let (error_p, handler, mvbdu_true) = vb::mvbdu_true(parameters, handler, error.clone());
-    let error = check_point(parameters, error, error_p, pos(2963), "", Exn::Exit);
+    let error = check_point(parameters, error, error_p, pos(3204), "", Exn::Exit);
     let (error, agent_map) = ok(QuickNearlyInfImperatif::create::<LoggedIntMap<Mvbdu>>(parameters, error, 0));
     result.fold((error, handler, agent_map), &mut |&(agent_type, cv_id), bdu, (error, handler, output)| {
         let (error, handler, list) = decomposition(parameters, handler, error, threshold, bdu);
@@ -2078,7 +2250,7 @@ fn smash_map(
             // replaced the real errors by an `Exit` warning per mvbdu)
             let (error_r, handler, renamed_mvbdu) =
                 rename_bdu_to_original_names(parameters, error.clone(), handler, &bdu, &map2, nsites);
-            let error = check_point(parameters, error, error_r, pos(2983), "", Exn::Exit);
+            let error = check_point(parameters, error, error_r, pos(3224), "", Exn::Exit);
             let (error, handler, hconsed_vars) = vb::variables_list_of_mvbdu(parameters, handler, error, &renamed_mvbdu);
             let (error, cv_map_opt) = ok(QuickNearlyInfImperatif::unsafe_get(parameters, error, agent_type, &output));
             let cv_map = cv_map_opt.unwrap_or_else(Map::empty);
@@ -2086,7 +2258,7 @@ fn smash_map(
                 &mut |p, e, d: &Mvbdu, k, m: &LoggedIntMap<Mvbdu>| map::find_default_without_logs(p, e, d.clone(), &k, m),
                 &mut |p, e, k, d, m: LoggedIntMap<Mvbdu>| map::add_or_overwrite(p, e, k, d, &m),
                 &mvbdu_true,
-                &mut |p, h, e, a, b| vb::mvbdu_and_for_guards(p, h, e, a, b),
+                &mut |p, h, e, a, b| vb::mvbdu_and(p, h, e, a, b),
                 parameters,
                 handler,
                 error,
@@ -2104,18 +2276,6 @@ fn smash_map(
 /// an element of the list of `stabilise_bdu_update_map_gen_decomposition`
 type Translated = (String, CAgentName, Mvbdu, tnl::Token);
 
-/// `INTENSIONAL DESCRIPTION` / `EXTENSIONAL DESCRIPTION` trace
-fn trace_mvbdu(parameters: &Parameters, mvbdu: &Mvbdu) {
-    if LOCAL_TRACE || get_trace(parameters) {
-        let log = get_logger(parameters);
-        fprintf(log, "INTENSIONAL DESCRIPTION:", &mut []);
-        print_newline(log);
-        vb::print(parameters, mvbdu);
-        fprintf(log, "EXTENSIONAL DESCRIPTION:", &mut []);
-        print_newline(log);
-    }
-}
-
 /// `stabilise_bdu_update_map_gen_decomposition decomposition ~smash
 /// ~show_dep_with_dimmension_higher_than parameters handler error
 /// handler_kappa site_correspondence result restriction_bdu with_threshold`
@@ -2129,7 +2289,6 @@ fn stabilise_bdu_update_map_gen_decomposition(
     handler_kappa: &KappaHandler,
     site_correspondence: &SiteCorrespondenceMap,
     result: &AgentCvMap<Mvbdu>,
-    restriction_bdu: &Mvbdu,
     with_threshold: bool,
 ) -> (Errors, MvbduHandler, Vec<Translated>) {
     let nsites = handler::get_nsites(handler_kappa);
@@ -2146,19 +2305,22 @@ fn stabilise_bdu_update_map_gen_decomposition(
             site_correspondence,
             result,
         );
-        let error = check_point(parameters, error, error2, pos(3038), "", Exn::Exit);
+        let error = check_point(parameters, error, error2, pos(3280), "", Exn::Exit);
+        // the true and the false mvbdus are skipped (9eab3046a)
+        // (17d2, uncommitted)
+        let (error, handler, bdu_true) = vb::mvbdu_true(parameters, handler, error);
+        let (error, handler, bdu_false) = vb::mvbdu_false(parameters, handler, error);
         let (error, (handler, list)) = ok(QuickNearlyInfImperatif::fold(
             parameters,
             error,
             &mut |parameters, error, agent_type, map: LoggedIntMap<Mvbdu>, (handler, list): (MvbduHandler, Vec<Translated>)| {
-                let (error, agent_string) = try_string_of_agent(parameters, error, handler_kappa, agent_type, 3050);
+                let (error, agent_string) = try_string_of_agent(parameters, error, handler_kappa, agent_type, 3298);
                 let r = map.fold((error, (handler, list)), &mut |_, mvbdu, (error, (handler, mut list))| {
-                    let (error, handler, is_true) =
-                        vb::mvbdu_is_true_for_guards(parameters, handler, error, mvbdu, restriction_bdu);
-                    if is_true && with_threshold {
+                    let is_true = vb::equal(mvbdu, &bdu_true);
+                    let is_false = vb::equal(mvbdu, &bdu_false);
+                    if (is_true && with_threshold) || is_false {
                         (error, (handler, list))
                     } else {
-                        trace_mvbdu(parameters, mvbdu);
                         let (error, (handler, translation)) = tnl::translate(
                             parameters,
                             handler,
@@ -2167,7 +2329,6 @@ fn stabilise_bdu_update_map_gen_decomposition(
                             &|_, e, i| (e, i),
                             mvbdu,
                             nsites,
-                            restriction_bdu,
                         );
                         list.insert(0, (agent_string.clone(), agent_type, mvbdu.clone(), translation));
                         (error, (handler, list))
@@ -2184,7 +2345,7 @@ fn stabilise_bdu_update_map_gen_decomposition(
     } else {
         let (error, (handler, list)) =
             result.fold((error, (handler, Vec::new())), &mut |&(agent_type, cv_id), bdu_update, (error, (handler, list))| {
-                let (error, agent_string) = try_string_of_agent(parameters, error, handler_kappa, agent_type, 3100);
+                let (error, agent_string) = try_string_of_agent(parameters, error, handler_kappa, agent_type, 3334);
                 if LOCAL_TRACE || get_trace(parameters) {
                     fprintf(
                         log,
@@ -2201,14 +2362,13 @@ fn stabilise_bdu_update_map_gen_decomposition(
                 ) {
                     CSiteOrGuardP::GuardP(_) => (error, site_type),
                     CSiteOrGuardP::Site(_) => match ok(NearlyInfImperatif::get(parameters, error, site_type, &map2)) {
-                        (error, None) => warn(parameters, error, pos(3152), "", Exn::Exit, DUMMY_SITE_NAME_MINUS1),
+                        (error, None) => warn(parameters, error, pos(3374), "", Exn::Exit, DUMMY_SITE_NAME_MINUS1),
                         (error, Some(i)) => (error, i),
                     },
                 };
                 let mut acc = (error, (handler, list));
                 for mvbdu in list_p {
                     let (error, (handler, mut list)) = acc;
-                    trace_mvbdu(parameters, &mvbdu);
                     let (error, (handler, translation)) = tnl::translate(
                         parameters,
                         handler,
@@ -2217,7 +2377,6 @@ fn stabilise_bdu_update_map_gen_decomposition(
                         &rename_site,
                         &mvbdu,
                         nsites,
-                        restriction_bdu,
                     );
                     list.insert(0, (agent_string.clone(), agent_type, mvbdu, translation));
                     acc = (error, (handler, list));
@@ -2246,7 +2405,6 @@ fn print_bdu_update_map_gen_decomposition(
     with_threshold: bool,
     site_correspondence: &SiteCorrespondenceMap,
     result: &AgentCvMap<Mvbdu>,
-    restriction_bdu: &Mvbdu,
 ) -> (Errors, MvbduHandler) {
     let (error, handler, list) = stabilise_bdu_update_map_gen_decomposition(
         decomposition,
@@ -2257,7 +2415,6 @@ fn print_bdu_update_map_gen_decomposition(
         handler_kappa,
         site_correspondence,
         result,
-        restriction_bdu,
         with_threshold,
     );
     let (error, list) = if sort {
@@ -2294,7 +2451,6 @@ fn print_bdu_update_map_gen_decomposition(
             parameters,
             handler_kappa,
             acc.1,
-            restriction_bdu,
             acc.0,
             agent_string,
             *agent_type,
@@ -2349,7 +2505,6 @@ fn print_result_fixpoint_aux(
     handler_kappa: &KappaHandler,
     site_correspondence: &SiteCorrespondenceMap,
     result: &AgentCvMap<Mvbdu>,
-    static_: &GlobalStatic,
 ) -> (Errors, MvbduHandler) {
     let log = get_logger(parameters);
     if !get_dump_reachability_analysis_result(parameters) {
@@ -2373,12 +2528,12 @@ fn print_result_fixpoint_aux(
     fprintf(log, "* Non relational properties:", &mut []);
     print_newline(log);
     dashes(log);
-    let og_restriction_bdu = ah::get_restriction_mvbdu(static_);
     // print_bdu_update_map_cartesian_abstraction
     let (error, handler) = print_bdu_update_map_gen_decomposition(
         mvbdu_cartesian_abstraction,
         true,
-        i <= 0,
+        // ~smash:true (9eab3046a) (17d2, uncommitted)
+        true,
         1,
         parameters,
         handler,
@@ -2387,7 +2542,6 @@ fn print_result_fixpoint_aux(
         i > 0,
         site_correspondence,
         result,
-        og_restriction_bdu,
     );
     print_newline(log);
     dashes(log);
@@ -2399,7 +2553,7 @@ fn print_result_fixpoint_aux(
     print_bdu_update_map_gen_decomposition(
         mvbdu_full_cartesian_decomposition,
         true,
-        i <= 0,
+        true,
         dim_min,
         parameters,
         handler,
@@ -2408,7 +2562,6 @@ fn print_result_fixpoint_aux(
         i > 0,
         site_correspondence,
         result,
-        og_restriction_bdu,
     )
 }
 
@@ -2425,7 +2578,6 @@ fn export_relation_properties_aux(
     dynamic: &mut GlobalDynamic,
     error: Errors,
     handler_kappa: &KappaHandler,
-    restriction_bdu: &Mvbdu,
     with_threshold: bool,
     site_correspondence: &SiteCorrespondenceMap,
     fixpoint_result: &AgentCvMap<Mvbdu>,
@@ -2441,10 +2593,9 @@ fn export_relation_properties_aux(
         handler_kappa,
         site_correspondence,
         fixpoint_result,
-        restriction_bdu,
         with_threshold,
     );
-    let error = check_point(parameters, error, error2, pos(3614), "", Exn::Exit);
+    let error = check_point(parameters, error, error2, pos(3840), "", Exn::Exit);
     let mut acc: (Errors, MvbduHandler, Vec<public_data::Lemma<sg::T>>) = (error.clone(), bdu_handler, Vec::new());
     for (agent_string, agent_type, _, translation) in &list {
         let (error, bdu_handler, current_list) = acc;
@@ -2459,13 +2610,13 @@ fn export_relation_properties_aux(
             translation,
             current_list,
         );
-        let error = check_point(parameters, error, error2, pos(3629), "", Exn::Exit);
+        let error = check_point(parameters, error, error2, pos(3855), "", Exn::Exit);
         acc = (error, bdu_handler, current_list);
     }
     let (error2, bdu_handler, current_list) = acc;
-    let error = check_point(parameters, error, error2, pos(3636), "", Exn::Exit);
-    let (error, internal_constraints_list) = match rs::get_internal_constraints_list(&kasa_state) {
-        None => warn(parameters, error, pos(3644), "", Exn::Exit, Vec::new()),
+    let error = check_point(parameters, error, error2, pos(3862), "", Exn::Exit);
+    let (error, internal_constraints_list) = match rs::get_internal_constraint_list(&kasa_state) {
+        None => warn(parameters, error, pos(3870), "", Exn::Exit, Vec::new()),
         Some(l) => (error, l.clone()),
     };
     let (error, current_list) = if sort {
@@ -2482,7 +2633,7 @@ fn export_relation_properties_aux(
     };
     let mut pair_list = internal_constraints_list;
     pair_list.insert(0, (domain_name.to_string(), current_list));
-    let kasa_state = rs::set_internal_constraints_list(pair_list, kasa_state);
+    let kasa_state = rs::set_internal_constraint_list(pair_list, kasa_state);
     ah::set_mvbdu_handler(bdu_handler, dynamic);
     (error, kasa_state)
 }
@@ -2493,7 +2644,9 @@ impl ViewsDomain {
         let parameters = ah::get_parameter(static_);
         let kappa_handler = ah::get_kappa_handler(static_);
         let site_correspondence = self.get_site_correspondence_array();
-        let fixpoint_result = &self.fixpoint_result;
+        // the working-set guards abstracted away (9eab3046a) (17d2, uncommitted)
+        let (error, fixpoint_result) = self.get_fixpoint_result_without_working_set_vars(parameters, error, static_, dynamic);
+        let fixpoint_result = &fixpoint_result;
         let handler = handler_of(dynamic);
         let compil = ah::get_cc_code(static_);
         let (error, handler) = if LOCAL_TRACE || get_compute_separating_transitions(parameters) {
@@ -2505,7 +2658,7 @@ impl ViewsDomain {
             (error, handler)
         };
         let (error, handler) = if LOCAL_TRACE || get_dump_reachability_analysis_result(parameters) {
-            print_result_fixpoint_aux(parameters, handler, error, kappa_handler, site_correspondence, fixpoint_result, static_)
+            print_result_fixpoint_aux(parameters, handler, error, kappa_handler, site_correspondence, fixpoint_result)
         } else {
             (error, handler)
         };
@@ -2520,9 +2673,13 @@ impl ViewsDomain {
         let parameters = ah::get_parameter(static_);
         let error = if get_compute_local_traces(parameters) || get_compute_separating_transitions(parameters) {
             let handler_kappa = ah::get_kappa_handler(static_);
-            let handler = handler_of(dynamic);
             let compil = ah::get_cc_code(static_);
             let site_correspondence = self.get_site_correspondence_array();
+            // the fixpoint (without the working-set guards) is printed
+            // before the local traces too (9eab3046a) (17d2, uncommitted)
+            let (error, fixpoint_result) = self.get_fixpoint_result_without_working_set_vars(parameters, error, static_, dynamic);
+            let error = self.print_fixpoint_result(static_, dynamic, error);
+            let handler = handler_of(dynamic);
             let (error, handler, output) = smash_map(
                 identity_decomposition,
                 None,
@@ -2531,7 +2688,7 @@ impl ViewsDomain {
                 error,
                 handler_kappa,
                 site_correspondence,
-                &self.fixpoint_result,
+                &fixpoint_result,
             );
             let (error, log_info, handler, bridges, transition_systems_length) =
                 if get_compute_separating_transitions(parameters) && get_use_macrotransitions_in_local_traces(parameters) {
@@ -2628,7 +2785,7 @@ impl ViewsDomain {
                                                         &acc.1,
                                                     )
                                                 }
-                                                _ => warn(parameters, acc.0, pos(3550), "", Exn::Exit, acc.1),
+                                                _ => warn(parameters, acc.0, pos(3777), "", Exn::Exit, acc.1),
                                             };
                                         }
                                         (acc.0, (handler, acc.1))
@@ -2645,7 +2802,7 @@ impl ViewsDomain {
                                                         let (error, dual) =
                                                             handler::dual(parameters, acc.0, kappa_handler, ag_type, site_type, *state);
                                                         match dual {
-                                                            None => warn(parameters, error, pos(3574), "", Exn::Exit, acc.1),
+                                                            None => warn(parameters, error, pos(3801), "", Exn::Exit, acc.1),
                                                             Some((ag_type_p, site_type_p, _)) => preprocess::add_link_in_contact_map(
                                                                 parameters,
                                                                 error,
@@ -2656,7 +2813,7 @@ impl ViewsDomain {
                                                         }
                                                     }
                                                 }
-                                                _ => warn(parameters, acc.0, pos(3582), "", Exn::Exit, acc.1),
+                                                _ => warn(parameters, acc.0, pos(3809), "", Exn::Exit, acc.1),
                                             };
                                         }
                                         (acc.0, (handler, acc.1))
@@ -2664,7 +2821,7 @@ impl ViewsDomain {
                                 }
                             }
                         },
-                        Some(_) => warn(parameters, error, pos(3588), "", Exn::Exit, (handler, contact_map)),
+                        Some(_) => warn(parameters, error, pos(3815), "", Exn::Exit, (handler, contact_map)),
                     }
                 });
                 Ok(r)
@@ -2682,14 +2839,15 @@ impl ViewsDomain {
         let parameters = ah::get_parameter(static_);
         let handler_kappa = ah::get_kappa_handler(static_);
         let site_correspondence = self.get_site_correspondence_array();
-        let fixpoint_result = &self.fixpoint_result;
-        let og_restriction_bdu = ah::get_restriction_mvbdu(static_);
+        let (error, fixpoint_result) = self.get_fixpoint_result_without_working_set_vars(parameters, error, static_, dynamic);
+        let fixpoint_result = &fixpoint_result;
         let i = handler::get_nr_guard_parameters(handler_kappa);
         let with_threshold = i != 0;
-        // export_non_relation_properties
+        // export_non_relation_properties (~smash:true since 9eab3046a)
+        // (17d2, uncommitted)
         let (error, kasa_state) = export_relation_properties_aux(
             true,
-            !with_threshold,
+            true,
             1,
             mvbdu_cartesian_abstraction,
             "Views domain - non relational properties",
@@ -2697,7 +2855,6 @@ impl ViewsDomain {
             dynamic,
             error,
             handler_kappa,
-            og_restriction_bdu,
             with_threshold,
             site_correspondence,
             fixpoint_result,
@@ -2707,7 +2864,7 @@ impl ViewsDomain {
         let dim_min = if get_hide_one_d_relations_from_cartesian_decomposition(parameters) { 2 } else { 1 };
         export_relation_properties_aux(
             false,
-            !with_threshold,
+            true,
             dim_min,
             mvbdu_full_cartesian_decomposition,
             "Views domain - relational properties",
@@ -2715,7 +2872,6 @@ impl ViewsDomain {
             dynamic,
             error,
             handler_kappa,
-            og_restriction_bdu,
             with_threshold,
             site_correspondence,
             fixpoint_result,
@@ -2738,7 +2894,16 @@ impl ViewsDomain {
             let (error, b1) = handler::is_reverse(parameters, error, compil, i);
             let (error, b2) = handler::has_no_label(parameters, error, compil, i);
             let rule = rs::info_to_rule(info);
-            let rule = if b1 && b2 && hide_reverse_rule { handler::hide(rule) } else { rule };
+            // the permanently disabled rules are hidden too (9eab3046a)
+            // (17d2, uncommitted)
+            let (error, is_permanently_removed) =
+                kappa_kasa::frontend::cckappa_sig::rule_is_permanently_disabled_in_current_working_set(
+                    parameters,
+                    error,
+                    i,
+                    compil,
+                );
+            let rule = if (b1 && b2 && hide_reverse_rule) || is_permanently_removed { handler::hide(rule) } else { rule };
             l.insert(0, (rule, c.clone()));
             (error, l)
         });
@@ -2840,8 +3005,10 @@ impl Domain for ViewsDomain {
 
     fn stabilize(&mut self, static_: &GlobalStatic, dynamic: &mut GlobalDynamic, error: Errors) -> Errors {
         let parameters = ah::get_parameter(static_);
-        let handler = handler_of(dynamic);
         let handler_kappa = ah::get_kappa_handler(static_);
+        // the working-set guards abstracted away (9eab3046a) (17d2, uncommitted)
+        let (error, result) = self.get_fixpoint_result_without_working_set_vars(parameters, error, static_, dynamic);
+        let handler = handler_of(dynamic);
         let (error, handler, ranges) = smash_map(
             mvbdu_cartesian_abstraction,
             None,
@@ -2850,7 +3017,7 @@ impl Domain for ViewsDomain {
             error,
             handler_kappa,
             self.get_site_correspondence_array(),
-            &self.fixpoint_result,
+            &result,
         );
         self.ranges = Some(ranges);
         ah::set_mvbdu_handler(handler, dynamic);

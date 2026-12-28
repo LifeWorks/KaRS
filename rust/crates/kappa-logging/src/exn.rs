@@ -88,6 +88,10 @@ pub enum Exn {
     Caught(Box<CaughtException>),
     /// `Exception_without_parameter.Uncaught_exception x`
     Uncaught(Box<UncaughtException>),
+    /// `ExceptionDefn.Malformed_Decl (x, pos)`, given by `x ^ Loc.to_string
+    /// pos` (its text in the KaSa error log since 9eab3046a; JSON
+    /// `{"Unknown":null}`) (17d2, uncommitted)
+    MalformedDecl(String),
     /// Any other exception, given by its `Printexc.to_string` text (its
     /// JSON is `{"Unknown":null}`)
     Other(String),
@@ -139,6 +143,7 @@ impl Exn {
             }
             Exn::Caught(_) => "Kappa_parameters.Exception_without_parameter.Caught_exception(_)".into(),
             Exn::Uncaught(_) => "Kappa_parameters.Exception_without_parameter.Uncaught_exception(_)".into(),
+            Exn::MalformedDecl(_) => "Kappa_data_structures.ExceptionDefn.Malformed_Decl(_)".into(),
             Exn::Other(s) => s.clone(),
         }
     }

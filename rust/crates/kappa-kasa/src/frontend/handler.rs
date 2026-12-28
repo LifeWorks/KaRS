@@ -52,6 +52,12 @@ pub fn nrules(_parameter: &Parameters, _error: &Errors, handler: &KappaHandler) 
 }
 
 /// `nvars`
+/// `ninit _parameter _error handler` (17d2, uncommitted)
+pub fn ninit(_parameter: &Parameters, _error: &Errors, handler: &KappaHandler) -> i64 {
+    handler.ninits
+}
+
+/// `nvars`
 pub fn nvars(_parameter: &Parameters, _error: &Errors, handler: &KappaHandler) -> i64 {
     handler.nvars
 }
@@ -119,7 +125,7 @@ pub fn translate_agent_gen(
             warn(
                 parameter,
                 error,
-                pos(35),
+                pos(36),
                 "",
                 Exn::Exit,
                 (String::new(), (), ()),
@@ -192,13 +198,13 @@ pub fn translate_site_gen(
     agent_name: CAgentName,
     site: CSiteName,
 ) -> (Errors, Site) {
-    let (error2, dic) = site_dic_of(parameter, error.clone(), handler, agent_name, 45);
+    let (error2, dic) = site_dic_of(parameter, error.clone(), handler, agent_name, 46);
     let (error2, (a, (), ())) =
         misc_sa::unsome(SiteDic::translate(parameter, error2, site, &dic), |error| {
             warn(
                 parameter,
                 error,
-                pos(52),
+                pos(53),
                 "",
                 Exn::Exit,
                 (SiteType::Internal(String::new()), (), ()),
@@ -233,14 +239,14 @@ pub fn translate_state_gen(
     site: CSiteName,
     state: CState,
 ) -> (Errors, StateP) {
-    let (error2, dic) = state_dic_of(parameter, error.clone(), handler, agent, site, 64);
+    let (error2, dic) = state_dic_of(parameter, error.clone(), handler, agent, site, 65);
     let (error2, (a, (), ())) = misc_sa::unsome(
         StateDic::translate(parameter, error2, state, &dic),
         |error| {
             warn(
                 parameter,
                 error,
-                pos(71),
+                pos(72),
                 "",
                 Exn::Exit,
                 (SiteType::Internal(String::new()), (), ()),
@@ -288,7 +294,7 @@ pub fn translate_binding_type(
     let (error, site_name) = match translate_site(parameter, error, handler, agent, site) {
         (error, SiteType::Binding(s)) => (error, s),
         (error, SiteType::Internal(s) | SiteType::Counter(s)) => {
-            warn(parameter, error, pos(82), "", Exn::Exit, s)
+            warn(parameter, error, pos(83), "", Exn::Exit, s)
         }
     };
     let binding_type_symbol = get_symbols(parameter).at;
@@ -432,7 +438,7 @@ pub fn last_site_of_agent_gen(
     handler: &KappaHandler,
     agent_name: CAgentName,
 ) -> (Errors, CSiteName) {
-    let (error2, dic) = site_dic_of(parameters, error.clone(), handler, agent_name, 133);
+    let (error2, dic) = site_dic_of(parameters, error.clone(), handler, agent_name, 134);
     let (error2, last_entry) = SiteDic::last_entry(parameters, error2, &dic);
     (
         check_pos(parameters, ka_pos, ml_pos, message, error, error2),
@@ -467,7 +473,7 @@ pub fn last_state_of_site_gen(
         handler,
         agent_name,
         site_name,
-        149,
+        150,
     );
     let (error2, last_entry) = StateDic::last_entry(parameters, error2, &dic);
     (
@@ -540,7 +546,7 @@ pub fn is_reverse(
         &compiled.rules,
     ));
     match rule {
-        None => warn(parameters, error, pos(181), "", Exn::Exit, false),
+        None => warn(parameters, error, pos(182), "", Exn::Exit, false),
         Some(rule) => (error, rule.e_rule_initial_direction == Direction::Reverse),
     }
 }
@@ -559,7 +565,7 @@ pub fn has_no_label(
         &compiled.rules,
     ));
     match rule {
-        None => warn(parameters, error, pos(192), "", Exn::Exit, true),
+        None => warn(parameters, error, pos(193), "", Exn::Exit, true),
         Some(rule) => (error, rule.e_rule_label.is_none()),
     }
 }
@@ -578,8 +584,41 @@ pub fn string_of_guard(
         &kappa_handler.guard_parameters_dic,
     );
     match output {
-        None => warn(parameters, error, pos(207), "", Exn::Exit, String::new()),
+        None => warn(parameters, error, pos(208), "", Exn::Exit, String::new()),
         Some((guard_param_name, (), ())) => (error, guard_param_name),
+    }
+}
+
+/// `guard_of_string parameters handler guard_p_name error`: the guard
+/// parameter of that name and whether it was already declared (a new one
+/// is not added to the dictionary: OCaml drops the extended dictionary)
+/// (17d2, uncommitted)
+pub fn guard_of_string(
+    parameters: &Parameters,
+    handler: &KappaHandler,
+    guard_p_name: &str,
+    error: Errors,
+) -> (Errors, (CGuardParameter, bool)) {
+    let (error, (b, output)) = Dictionary::allocate_bool(
+        parameters,
+        error,
+        &mut |_, _| super::ckappa_sig::DUMMY_GUARD_PARAMETER,
+        guard_p_name.to_string(),
+        (),
+        &mut |_| (),
+        &handler.guard_parameters_dic,
+    );
+    match (b, output) {
+        (_, None) => warn(
+            parameters,
+            error,
+            pos(221),
+            "",
+            Exn::Exit,
+            (super::ckappa_sig::DUMMY_GUARD_PARAMETER, false),
+        ),
+        (true, Some((i, _, _, _))) => (error, (i, false)),
+        (_, Some((i, _, _, _))) => (error, (i, true)),
     }
 }
 
@@ -640,7 +679,7 @@ pub fn info_of_rule(
         None => warn(
             parameters,
             error,
-            pos(221),
+            pos(235),
             "",
             Exn::Exit,
             (
@@ -690,7 +729,7 @@ pub fn info_of_agent<C: ?Sized>(
     handler: &KappaHandler,
     _compiled: &C,
     agent: CAgentName,
-) -> (Errors, (String, Vec<Loc>, CAgentName)) {
+) -> (Errors, (String, Vec<(Loc, Option<super::cckappa_sig::AgentOrigin>)>, CAgentName)) {
     let (error, info_opt) = ok(NearlyInfImperatif::get(
         parameters,
         error,
@@ -701,7 +740,7 @@ pub fn info_of_agent<C: ?Sized>(
         None => warn(
             parameters,
             error,
-            pos(272),
+            pos(286),
             "",
             Exn::Exit,
             (String::new(), kappa_params::plist::PList::new()),
@@ -731,7 +770,7 @@ pub fn info_of_var(
         None => warn(
             parameters,
             error,
-            pos(288),
+            pos(302),
             "",
             Exn::Exit,
             (
@@ -949,7 +988,7 @@ pub fn string_of_agent(
     let (error, output) =
         AgentDic::translate(parameter, error, agent_type, &handler_kappa.agents_dic);
     match output {
-        None => warn(parameter, error, pos(455), "", Exn::Exit, String::new()),
+        None => warn(parameter, error, pos(469), "", Exn::Exit, String::new()),
         Some((agent_name, _, _)) => (error, agent_name),
     }
 }
@@ -1082,14 +1121,14 @@ pub fn string_of_state_gen(
             (agent_name, site_name),
             &handler_kappa.states_dic,
         )) {
-            (error, None) => warn(parameter, error, pos(556), "", Exn::Exit, StateDic::init()),
+            (error, None) => warn(parameter, error, pos(570), "", Exn::Exit, StateDic::init()),
             (error, Some(i)) => (error, i),
         };
         let (error, value) = match StateDic::translate(parameter, error, state, &state_dic) {
             (error, None) => warn(
                 parameter,
                 error,
-                pos(566),
+                pos(580),
                 "",
                 Exn::Exit,
                 SiteType::Internal(String::new()),
@@ -1140,16 +1179,13 @@ pub fn string_of_state_fully_deciphered(
     )
 }
 
-/// `Ckappa_sig.site_or_guard_p_of_mvbdu_var`
+/// `Ckappa_sig.site_or_guard_p_of_mvbdu_var` (guards numbered from
+/// `hack_to_separate_sites_id_from_guard_id` on, 17d2, uncommitted)
 fn site_or_guard_p_of_mvbdu_var(a: CMvbduVar, nsites: CSiteName) -> CSiteOrGuardP {
-    if a < nsites {
-        CSiteOrGuardP::Site(a)
-    } else {
-        CSiteOrGuardP::GuardP(a - nsites)
-    }
+    super::ckappa_sig::site_or_guard_p_of_mvbdu_var(a, nsites)
 }
 
-/// `Ckappa_sig.bool_of_state_index` (its `__POS__`: line 248 of ckappa_sig.ml)
+/// `Ckappa_sig.bool_of_state_index` (its `__POS__`: line 261 of ckappa_sig.ml)
 fn bool_of_state_index(parameter: &Parameters, error: Errors, a: CState) -> (Errors, bool) {
     match a {
         0 => (error, false),
@@ -1157,7 +1193,7 @@ fn bool_of_state_index(parameter: &Parameters, error: Errors, a: CState) -> (Err
         _ => warn(
             parameter,
             error,
-            (super::ckappa_sig::FILE, 248),
+            (super::ckappa_sig::FILE, 261),
             "",
             Exn::Exit,
             false,
@@ -1510,11 +1546,11 @@ pub fn has_a_binding_state(
                 &kappa_handler.sites,
             ));
             match dic_opt {
-                None => warn(parameter, error, pos(890), "", Exn::Exit, false),
+                None => warn(parameter, error, pos(937), "", Exn::Exit, false),
                 Some(dic) => SiteDic::member(parameter, error, &new_site, &dic),
             }
         }
-        SiteType::Binding(_) => warn(parameter, error, pos(893), "", Exn::Exit, false),
+        SiteType::Binding(_) => warn(parameter, error, pos(940), "", Exn::Exit, false),
     }
 }
 
@@ -1536,7 +1572,7 @@ pub fn id_of_binding_type(
         &handler_kappa.states_dic,
     ));
     match state_dic {
-        None => warn(parameter, error, pos(904), "", Exn::Exit, DUMMY_STATE_INDEX),
+        None => warn(parameter, error, pos(951), "", Exn::Exit, DUMMY_STATE_INDEX),
         Some(state_dic) => {
             let (error, b) =
                 StateDic::member(parameter, error, &SiteType::Binding(state), &state_dic);
@@ -1546,7 +1582,7 @@ pub fn id_of_binding_type(
                 warn(
                     parameter,
                     error,
-                    pos(911),
+                    pos(958),
                     &message,
                     Exn::Exit,
                     DUMMY_STATE_INDEX,
@@ -1562,7 +1598,7 @@ pub fn id_of_binding_type(
                     &state_dic,
                 ) {
                     (error, (_b, None)) => {
-                        warn(parameter, error, pos(929), "", Exn::Exit, DUMMY_STATE_INDEX)
+                        warn(parameter, error, pos(976), "", Exn::Exit, DUMMY_STATE_INDEX)
                     }
                     (error, (_b, Some((a, _, _, _)))) => (error, a),
                 }
@@ -1690,7 +1726,7 @@ pub fn print_rule_or_var(
     if rule_id < nrules {
         let (error, rule) = ok(NearlyInfImperatif::get(parameters, error, rule_id, &compiled.rules));
         match rule {
-            None => (warn(parameters, error, pos(837), "", Exn::Exit, ()).0, false),
+            None => (warn(parameters, error, pos(884), "", Exn::Exit, ()).0, false),
             Some(rule) => {
                 let (error, label) = get_label_of_rule(parameters, error, &rule);
                 let (error, (m1, _)) = misc_sa::unsome((error, label), |e| (e, (String::new(), Loc::dummy())));
@@ -1717,7 +1753,7 @@ pub fn print_rule_or_var(
         let var_id = rule_id - nrules;
         let (error, var) = ok(NearlyInfImperatif::get(parameters, error, var_id, &compiled.variables));
         match var {
-            None => (warn(parameters, error, pos(868), "", Exn::Exit, ()).0, false),
+            None => (warn(parameters, error, pos(915), "", Exn::Exit, ()).0, false),
             Some(var) => {
                 let (error, m1) = get_label_of_var(parameters, error, &var);
                 let m2 = super::ckappa_sig::string_of_rule_id(var_id);
@@ -1831,9 +1867,45 @@ pub fn mvbdu_var_to_string(
     let nsites = get_nsites(kappa_handler);
     match site_or_guard_p_of_mvbdu_var(guard_name, nsites) {
         CSiteOrGuardP::GuardP(g) => string_of_guard(parameters, g, kappa_handler, error),
-        CSiteOrGuardP::Site(_) => warn(parameters, error, pos(688), "", Exn::Exit, String::new()),
+        CSiteOrGuardP::Site(s) if s == super::ckappa_sig::DUMMY_SITE_NAME => (error, "double_bond".to_string()),
+        CSiteOrGuardP::Site(i) => warn(
+            parameters,
+            error,
+            pos(705),
+            &format!("Predicate MVBDU contains the site {i}"),
+            Exn::Exit,
+            i.to_string(),
+        ),
     }
 }
+
+/// `mvbdu_var_with_dummy_to_string dummy_name_pos parameters kappa_handler
+/// guard_name error` (17d2, uncommitted)
+pub fn mvbdu_var_with_dummy_to_string(
+    dummy_name_pos: &str,
+    parameters: &Parameters,
+    kappa_handler: &KappaHandler,
+    guard_name: CMvbduVar,
+    error: Errors,
+) -> (Errors, String) {
+    let nsites = get_nsites(kappa_handler);
+    match site_or_guard_p_of_mvbdu_var(guard_name, nsites) {
+        CSiteOrGuardP::GuardP(g) => string_of_guard(parameters, g, kappa_handler, error),
+        CSiteOrGuardP::Site(s) if s == super::ckappa_sig::DUMMY_SITE_NAME => (error, dummy_name_pos.to_string()),
+        CSiteOrGuardP::Site(i) => warn(
+            parameters,
+            error,
+            pos(720),
+            &format!("Predicate MVBDU contains the site {i}"),
+            Exn::Exit,
+            i.to_string(),
+        ),
+    }
+}
+
+/// The printer of the mvbdu variables of `mvbdu_to_string_formula` and
+/// `print_guard_mvbdu` (17d2, uncommitted)
+pub type MvbduVarToString<'a> = &'a dyn Fn(&Parameters, &KappaHandler, CMvbduVar, Errors) -> (Errors, String);
 
 /// `Logical_formulae.convert_p convert error g`
 fn convert_p<A, B>(convert: &mut dyn FnMut(&A, Errors) -> (Errors, B), error: Errors, g: &Formula<A>) -> (Errors, Formula<B>) {
@@ -1867,7 +1939,21 @@ fn convert_p<A, B>(convert: &mut dyn FnMut(&A, Errors) -> (Errors, B), error: Er
 }
 
 /// `mvbdu_to_string_formula parameters error kappa_handler bdu_handler mvbdu`
+/// (with `mvbdu_var_to_string`)
 pub fn mvbdu_to_string_formula(
+    parameters: &Parameters,
+    error: Errors,
+    kappa_handler: &KappaHandler,
+    bdu_handler: BduHandler,
+    mvbdu: &Mvbdu,
+) -> (Errors, BduHandler, Formula<String>) {
+    mvbdu_to_string_formula_with(&mvbdu_var_to_string, parameters, error, kappa_handler, bdu_handler, mvbdu)
+}
+
+/// `mvbdu_to_string_formula mvbdu_var_to_string parameters error
+/// kappa_handler bdu_handler mvbdu` (17d2, uncommitted)
+pub fn mvbdu_to_string_formula_with(
+    var_to_string: MvbduVarToString,
     parameters: &Parameters,
     error: Errors,
     kappa_handler: &KappaHandler,
@@ -1876,7 +1962,7 @@ pub fn mvbdu_to_string_formula(
 ) -> (Errors, BduHandler, Formula<String>) {
     let (error, bdu_handler, formula) = mvbdu_to_formula(parameters, error, kappa_handler, bdu_handler, mvbdu);
     let (error, formula) = convert_p(
-        &mut |g: &i64, error| mvbdu_var_to_string(parameters, kappa_handler, *g, error),
+        &mut |g: &i64, error| var_to_string(parameters, kappa_handler, *g, error),
         error,
         &kappa_ds::logical_formulae::simplify(&formula),
     );
@@ -1901,6 +1987,7 @@ pub fn mvbdu_to_string_formula_option(
 }
 
 /// `print_guard_mvbdu parameters error kappa_handler bdu_handler mvbdu`
+/// (with `mvbdu_var_to_string`)
 pub fn print_guard_mvbdu(
     parameters: &Parameters,
     error: Errors,
@@ -1908,10 +1995,43 @@ pub fn print_guard_mvbdu(
     bdu_handler: BduHandler,
     mvbdu: &Mvbdu,
 ) -> (Errors, BduHandler) {
-    let (error, bdu_handler, formula) = mvbdu_to_string_formula(parameters, error, kappa_handler, bdu_handler, mvbdu);
+    print_guard_mvbdu_with(&mvbdu_var_to_string, parameters, error, kappa_handler, bdu_handler, mvbdu)
+}
+
+/// `print_guard_mvbdu mvbdu_to_string parameters error kappa_handler
+/// bdu_handler mvbdu` (17d2, uncommitted)
+pub fn print_guard_mvbdu_with(
+    var_to_string: MvbduVarToString,
+    parameters: &Parameters,
+    error: Errors,
+    kappa_handler: &KappaHandler,
+    bdu_handler: BduHandler,
+    mvbdu: &Mvbdu,
+) -> (Errors, BduHandler) {
+    let (error, bdu_handler, formula) =
+        mvbdu_to_string_formula_with(var_to_string, parameters, error, kappa_handler, bdu_handler, mvbdu);
     let formula = kappa_ds::logical_formulae::simplify(&formula);
     print_formula(parameters, &formula);
     (error, bdu_handler)
+}
+
+/// `print_guard_with_dummy_mvbdu` (`print_guard_mvbdu
+/// (mvbdu_var_with_dummy_to_string "parallel")`) (17d2, uncommitted)
+pub fn print_guard_with_dummy_mvbdu(
+    parameters: &Parameters,
+    error: Errors,
+    kappa_handler: &KappaHandler,
+    bdu_handler: BduHandler,
+    mvbdu: &Mvbdu,
+) -> (Errors, BduHandler) {
+    print_guard_mvbdu_with(
+        &|p, k, v, e| mvbdu_var_with_dummy_to_string("parallel", p, k, v, e),
+        parameters,
+        error,
+        kappa_handler,
+        bdu_handler,
+        mvbdu,
+    )
 }
 
 /// `print_guard_option parameters error kappa_handler bdu_handler mvbdu`

@@ -16,12 +16,12 @@ use crate::parallel_bonds_static::{self as pbs, LocalStatic};
 use crate::parallel_bonds_type::{
     self as pbt, AgentIdTwoSites, AgentTwoSites, PairAgentSite, PairAgentSitesStates, PairAgentsSitesStates,
 };
-use crate::usual_domains::{lub, FlatLattice, MaybeBool};
+use crate::usual_domains::FlatLattice;
 use crate::v_mvbdu::{self as vb, Mvbdu, MvbduHandler};
 use kappa_ds::map::Map;
 use kappa_ds::set::Set;
 use kappa_kasa::frontend::cckappa_sig::{EnrichedRule, KappaHandler, Mixture, Rule};
-use kappa_kasa::frontend::ckappa_sig::{CAgentId, CAgentName, CRuleId, CSiteName, RuleMap, DUMMY_STATE_INDEX_FALSE, DUMMY_STATE_INDEX_TRUE};
+use kappa_kasa::frontend::ckappa_sig::{CAgentId, CAgentName, CRuleId, CSiteName, RuleMap};
 use kappa_kasa::ok;
 use kappa_kasa::public_data::Lemma;
 use kappa_kasa::remanent_state::{self as rs, State};
@@ -32,7 +32,7 @@ use kappa_params::exception_without_parameter::Errors;
 use kappa_params::exn::Exn;
 use kappa_params::remanent_parameters::{
     get_backend_mode, get_dump_reachability_analysis_diff, get_dump_reachability_analysis_result, get_logger,
-    get_prefix, update_prefix,
+    get_prefix, get_trace, update_prefix,
 };
 use kappa_params::remanent_parameters_sig::{Parameters, ReachabilityOutput};
 use kappa_toolset::int_storage::{NearlyInfImperatif, QuickNearlyInfImperatif, Storage};
@@ -177,22 +177,10 @@ fn scan_rules(static_: &GlobalStatic, local: &mut LocalStatic, error: Errors) ->
     error
 }
 
-/// `init_restriction_bdu`
-fn init_restriction_bdu(static_: &GlobalStatic, dynamic: &mut GlobalDynamic, error: Errors) -> (Errors, Mvbdu) {
-    let parameters = ah::get_parameter(static_);
-    let bdu_handler = ah::get_mvbdu_handler(dynamic).clone();
-    let restriction_bdu = ah::get_restriction_mvbdu(static_);
-    let pair_list = [(pbt::FIRST_VARIABLE, (Some(DUMMY_STATE_INDEX_FALSE), Some(DUMMY_STATE_INDEX_TRUE)))];
-    let (error, bdu_handler, additional) = vb::mvbdu_of_range_list(parameters, bdu_handler, error, &pair_list);
-    let (error, bdu_handler, result) = vb::mvbdu_and_for_guards(parameters, bdu_handler, error, restriction_bdu, &additional);
-    ah::set_mvbdu_handler(bdu_handler, dynamic);
-    (error, result)
-}
-
 /// `initialize`
 pub fn initialize(static_: &GlobalStatic, dynamic: &mut GlobalDynamic, error: Errors) -> (Errors, Box<dyn Domain>, Vec<Event>) {
-    let (error, restriction_bdu) = init_restriction_bdu(static_, dynamic, error);
-    let mut local = pbs::init_local_static(restriction_bdu);
+    let _ = dynamic;
+    let mut local = pbs::init_local_static();
     let error = scan_rules(static_, &mut local, error);
     (
         error,
@@ -228,30 +216,31 @@ fn common_scan(
     list: &[(PairAgentsSitesStates, bool)],
     guard_mvbdu: Mvbdu,
 ) -> (Errors, bool, MvbduHandler, Mvbdu) {
+    // the constants first, then equality tests (9eab3046a) (17d2, uncommitted)
+    let (error, bdu_handler, bdu_true) = vb::mvbdu_true(parameters, bdu_handler, error);
+    let (error, bdu_handler, bdu_false) = vb::mvbdu_false(parameters, bdu_handler, error);
     let mut error = error;
     let mut bdu_handler = bdu_handler;
     let mut precondition_guard_mvbdu = guard_mvbdu;
     for (tuple, parallel_or_not) in list {
         let pair = pbt::project2(tuple);
-        let (e, h, next_mvbdu) = match map::find_option_without_logs(parameters, error, &pair, store_value) {
+        let (e, next_mvbdu) = match map::find_option_without_logs(parameters, error, &pair, store_value) {
             (e, None) => {
                 if tuples_of_interest.mem(&pair) {
-                    vb::mvbdu_false(parameters, bdu_handler, e)
+                    (e, bdu_false.clone())
                 } else {
-                    vb::mvbdu_true(parameters, bdu_handler, e)
+                    (e, bdu_true.clone())
                 }
             }
-            (e, Some(v)) => (e, bdu_handler, v),
+            (e, Some(v)) => (e, v),
         };
-        let (e, h, inter) = pbt::add_first_variable_to_mvbdu(parameters, h, e, *parallel_or_not, &next_mvbdu);
-        let (e, h, is_false) = vb::mvbdu_is_false_for_guards(parameters, h, e, &inter);
-        if is_false {
+        let (e, h, inter) = pbt::add_first_variable_to_mvbdu(parameters, bdu_handler, e, *parallel_or_not, &next_mvbdu);
+        if vb::equal(&inter, &bdu_false) {
             return (e, false, h, precondition_guard_mvbdu);
         }
         let (e, h, next_guard_mvbdu) = pbt::mvbdu_project_abstract_away_first_variable(parameters, h, e, &inter);
-        let (e, h, pg) = vb::mvbdu_and_for_guards(parameters, h, e, &precondition_guard_mvbdu, &next_guard_mvbdu);
-        let (e, h, is_false) = vb::mvbdu_is_false_for_guards(parameters, h, e, &pg);
-        if is_false {
+        let (e, h, pg) = vb::mvbdu_and(parameters, h, e, &precondition_guard_mvbdu, &next_guard_mvbdu);
+        if vb::equal(&bdu_false, &pg) {
             return (e, false, h, pg);
         }
         error = e;
@@ -266,18 +255,45 @@ fn necessarily_double(idx: CAgentId, idy: CAgentId, (x, y): &PairAgentSitesState
     m.mem(&(idx, (*x, *y))) || m.mem(&(idy, (*y, *x)))
 }
 
-/// `can_only_be_parallel_bond`
-fn can_only_be_parallel_bond(parameters: &Parameters, error: Errors, dynamic: &mut GlobalDynamic, mvbdu: &Mvbdu) -> (Errors, bool) {
+/// `can_only_be_parallel_bond parameters error dynamic mvbdu acc`: the
+/// guards under which the double bond is parallel, conjoined with `acc`
+/// (an mvbdu since 9eab3046a) (17d2, uncommitted)
+fn can_only_be_parallel_bond(
+    parameters: &Parameters,
+    error: Errors,
+    dynamic: &mut GlobalDynamic,
+    mvbdu: &Mvbdu,
+    acc: &Mvbdu,
+) -> (Errors, Mvbdu) {
     let bdu_handler = ah::get_mvbdu_handler(dynamic).clone();
-    let (error, bdu_handler, can_be_non_parallel) = pbt::add_first_variable_to_mvbdu(parameters, bdu_handler, error, false, mvbdu);
-    let (error, bdu_handler, is_false) = vb::mvbdu_is_false_for_guards(parameters, bdu_handler, error, &can_be_non_parallel);
+    let (error, bdu_handler, can_only_be_parallel) = pbt::add_first_variable_to_mvbdu(parameters, bdu_handler, error, true, mvbdu);
+    let (error, bdu_handler, mvbdu) = vb::mvbdu_and(parameters, bdu_handler, error, &can_only_be_parallel, acc);
     ah::set_mvbdu_handler(bdu_handler, dynamic);
-    (error, is_false)
+    (error, mvbdu)
 }
 
-type LatticeMap = Map<PairAgentsSitesStates, FlatLattice<bool>>;
+/// the values computed by `apply_gen` (mvbdus since 9eab3046a)
+/// (17d2, uncommitted)
+type ValueMap = Map<PairAgentsSitesStates, Mvbdu>;
 
 impl ParallelBondsDomain {
+    /// `get_value_without_working_set_vars parameters error static dynamic`:
+    /// `store_value` with the guards of the working set abstracted away
+    /// (`AbstractWSMap`; the `store_value_current_working_set` cache is never
+    /// filled upstream, so it is not kept) (17d2, uncommitted)
+    fn get_value_without_working_set_vars(
+        &self,
+        parameters: &Parameters,
+        error: Errors,
+        static_: &GlobalStatic,
+        dynamic: &mut GlobalDynamic,
+    ) -> (Errors, Map<PairAgentSitesStates, Mvbdu>) {
+        let bdu_handler = ah::get_mvbdu_handler(dynamic).clone();
+        let (error, bdu_handler, result) = ah::abstract_ws_map(parameters, error, bdu_handler, static_, &self.store_value);
+        ah::set_mvbdu_handler(bdu_handler, dynamic);
+        (error, result)
+    }
+
     /// `apply_gen pos`
     #[allow(clippy::too_many_arguments)]
     fn apply_gen(
@@ -290,10 +306,14 @@ impl ParallelBondsDomain {
         precondition: Precondition,
         rule_id: CRuleId,
         rule: &EnrichedRule,
-    ) -> (Errors, Precondition, LatticeMap) {
+    ) -> (Errors, Precondition, ValueMap) {
         let local = &self.local_static;
         let closure = &local.store_closure;
         let store_value = &self.store_value;
+        let handler = ah::get_mvbdu_handler(dynamic).clone();
+        let (error, handler, mvbdu_false) = vb::mvbdu_false(parameters, handler, error);
+        let (error, handler, mvbdu_true) = vb::mvbdu_true(parameters, handler, error);
+        ah::set_mvbdu_handler(handler, dynamic);
         let store_site_create = match pos {
             pbs::Pos::Fst => &local.store_fst_site_create_parallel_bonds_rhs,
             pbs::Pos::Snd => &local.store_snd_site_create_parallel_bonds_rhs,
@@ -308,7 +328,7 @@ impl ParallelBondsDomain {
                 (error, Some(m)) => (error, m),
             };
         map::fold(
-            &mut |_, parallel_list: &Vec<(AgentIdTwoSites, AgentIdTwoSites)>, (error, precondition, store_result): (Errors, Precondition, LatticeMap)| {
+            &mut |_, parallel_list: &Vec<(AgentIdTwoSites, AgentIdTwoSites)>, (error, precondition, store_result): (Errors, Precondition, ValueMap)| {
                 let mut acc = (error, precondition, store_result);
                 for (z, t) in parallel_list {
                     let (error, precondition, store_result) = acc;
@@ -327,7 +347,7 @@ impl ParallelBondsDomain {
                     }
                     let (error, old_value) =
                         match map::find_option_without_logs(parameters, error, &(agent_id, (z2, t2)), &store_result) {
-                            (error, None) => (error, FlatLattice::Undefined),
+                            (error, None) => (error, mvbdu_false.clone()),
                             (error, Some(v)) => (error, v),
                         };
                     let (error, state_list) = communication::get_state_of_site_in_postcondition(
@@ -352,7 +372,7 @@ impl ParallelBondsDomain {
                         let (error, ()) = warn(
                             parameters,
                             error,
-                            (FILE, 936),
+                            (FILE, 973),
                             "empty list in potential states in post condition",
                             Exn::Exit,
                             (),
@@ -360,10 +380,16 @@ impl ParallelBondsDomain {
                         acc = (error, precondition, store_result);
                         continue;
                     }
-                    // general case: the potential list (consed, so reversed)
-                    let mut potential_list: Vec<(AgentIdTwoSites, AgentIdTwoSites)> = Vec::new();
-                    for pre_state in &state_list {
-                        for pre_state2 in &state_list2 {
+                    // general case: the potential list (consed, so reversed),
+                    // each pair of states with the conjunction of their guards
+                    let mut handler = ah::get_mvbdu_handler(dynamic).clone();
+                    let mut error = error;
+                    let mut potential_list: Vec<((AgentIdTwoSites, AgentIdTwoSites), Mvbdu)> = Vec::new();
+                    for (pre_state, g) in &state_list {
+                        for (pre_state2, g2) in &state_list2 {
+                            let (e, h, g_and) = vb::mvbdu_and(parameters, handler, error, g, g2);
+                            error = e;
+                            handler = h;
                             let tuple = match pos {
                                 pbs::Pos::Fst => (
                                     (agent_id, agent_type, site_specified, site_unspecified, state_specified, *pre_state),
@@ -374,13 +400,13 @@ impl ParallelBondsDomain {
                                     (agent_id2, agent_type2, site_unspecified2, site_specified2, *pre_state2, state_specified2),
                                 ),
                             };
-                            potential_list.push(tuple);
+                            potential_list.push((tuple, g_and));
                         }
                     }
+                    ah::set_mvbdu_handler(handler, dynamic);
                     potential_list.reverse();
-                    let mut error = error;
                     let mut value = old_value;
-                    for (x2, y2) in &potential_list {
+                    for ((x2, y2), g) in &potential_list {
                         let (pre_state_other, pre_state_other2) = match pos {
                             pbs::Pos::Fst => (x2.5, y2.5),
                             // UB-130: upstream read both states from x'
@@ -390,67 +416,75 @@ impl ParallelBondsDomain {
                         // whether the rule makes a pair for it; the second
                         // agent's (bound back or not) decides the value below
                         if pre_state_other != state_unspecified {
-                            value = lub(&value, &FlatLattice::Undefined);
-                        } else {
-                            let (e, closure_list) =
-                                map::find_default_without_logs(parameters, error, Vec::new(), &(z2, t2), closure);
-                            let mut e = e;
-                            let mut found = false;
-                            'outer: for h in &closure_list {
-                                let (site_bond_test, site_bond_test2, state_bond_test, state_bond_test2, _, _) = *h;
-                                for (site_clo_1, _, state_clo_1, _, _, _) in &closure_list {
-                                    if site_bond_test == *site_clo_1
-                                        && state_bond_test == *state_clo_1
-                                        && necessarily_double(
-                                            agent_id,
-                                            agent_id2,
-                                            &(
-                                                (agent_type, site_bond_test, site_specified, state_bond_test, state_specified),
-                                                (agent_type2, site_bond_test2, site_specified2, state_bond_test2, state_specified2),
-                                            ),
-                                            &rule_double_bonds_rhs_map,
-                                        )
-                                    {
-                                            let tuple = (
-                                                (agent_type, site_bond_test, site_unspecified, state_bond_test, state_unspecified),
-                                                (agent_type2, site_bond_test2, site_unspecified2, state_bond_test2, state_unspecified2),
-                                            );
-                                            match map::find_option_without_logs(parameters, e, &tuple, store_value) {
-                                                (e2, None) => {
-                                                    e = e2;
-                                                    found = true;
-                                                    break 'outer;
-                                                }
-                                                (e2, Some(mvbdu)) => {
-                                                    let (e3, is_parallel_bond) = can_only_be_parallel_bond(parameters, e2, dynamic, &mvbdu);
-                                                    e = e3;
-                                                    if is_parallel_bond {
-                                                        found = true;
-                                                        break 'outer;
-                                                    }
-                                                }
-                                            }
+                            // not the good states: the value is kept
+                            continue;
+                        }
+                        let (e, closure_list) =
+                            map::find_default_without_logs(parameters, error, Vec::new(), &(z2, t2), closure);
+                        // upstream's `aux`/`aux2` (9eab3046a): the guards
+                        // under which the closure proves the pair parallel,
+                        // starting from `mvbdu_true`; a closure entry whose
+                        // tuple has no value ends `aux2` with `mvbdu_true`
+                        // ("TO DO USE THE GUARDS" upstream) (17d2, uncommitted)
+                        let mut e = e;
+                        let mut acc_aux = mvbdu_true.clone();
+                        for h in &closure_list {
+                            let (site_bond_test, site_bond_test2, state_bond_test, state_bond_test2, _, _) = *h;
+                            let mut acc2 = acc_aux.clone();
+                            for (site_clo_1, _, state_clo_1, _, _, _) in &closure_list {
+                                if site_bond_test == *site_clo_1
+                                    && state_bond_test == *state_clo_1
+                                    && necessarily_double(
+                                        agent_id,
+                                        agent_id2,
+                                        &(
+                                            (agent_type, site_bond_test, site_specified, state_bond_test, state_specified),
+                                            (agent_type2, site_bond_test2, site_specified2, state_bond_test2, state_specified2),
+                                        ),
+                                        &rule_double_bonds_rhs_map,
+                                    )
+                                {
+                                    let tuple = (
+                                        (agent_type, site_bond_test, site_unspecified, state_bond_test, state_unspecified),
+                                        (agent_type2, site_bond_test2, site_unspecified2, state_bond_test2, state_unspecified2),
+                                    );
+                                    match map::find_option_without_logs(parameters, e, &tuple, store_value) {
+                                        (e2, None) => {
+                                            e = e2;
+                                            acc2 = mvbdu_true.clone();
+                                            break;
+                                        }
+                                        (e2, Some(mvbdu)) => {
+                                            let (e3, is_parallel_bond) =
+                                                can_only_be_parallel_bond(parameters, e2, dynamic, &mvbdu, &acc2);
+                                            e = e3;
+                                            acc2 = is_parallel_bond;
+                                        }
                                     }
                                 }
                             }
-                            error = e;
-                            // UB-154: when the second agent's site is not
-                            // bound back, the first agent's partner is another
-                            // agent: a non-parallel pair (upstream: Undefined,
-                            // nothing recorded, an unsound "always parallel"),
-                            // unless the closure proves the partner is the
-                            // rule's agent (then the case is impossible)
-                            let update_value = match (pre_state_other2 == state_unspecified2, found) {
-                                (true, true) => FlatLattice::Val(true),
-                                (true, false) => FlatLattice::Any,
-                                (false, true) => FlatLattice::Undefined,
-                                (false, false) => FlatLattice::Val(false),
-                            };
-                            value = lub(&value, &update_value);
+                            acc_aux = acc2;
                         }
+                        let update_value = acc_aux;
+                        let bdu_handler = ah::get_mvbdu_handler(dynamic).clone();
+                        // UB-154: when the second agent's site is not bound
+                        // back, the first agent's partner is another agent:
+                        // a non-parallel pair (upstream: nothing recorded, an
+                        // unsound "always parallel"), or impossible when the
+                        // closure proves the partner is the rule's agent
+                        let (e, bdu_handler, update_value) = if pre_state_other2 == state_unspecified2 {
+                            (e, bdu_handler, update_value)
+                        } else {
+                            pbt::add_first_variable_to_mvbdu(parameters, bdu_handler, e, false, &update_value)
+                        };
+                        let (e, bdu_handler, update_value) = vb::mvbdu_and(parameters, bdu_handler, e, &update_value, g);
+                        let (e, bdu_handler, new_value) = vb::mvbdu_or(parameters, bdu_handler, e, &value, &update_value);
+                        ah::set_mvbdu_handler(bdu_handler, dynamic);
+                        error = e;
+                        value = new_value;
                     }
                     let (error, store_result) = pbt::add_symmetric_tuple_pair(
-                        &mut |parameters, error, t, m: LatticeMap| map::add_or_overwrite(parameters, error, t, value.clone(), &m),
+                        &mut |parameters, error, t, m: ValueMap| map::add_or_overwrite(parameters, error, t, value.clone(), &m),
                         parameters,
                         error,
                         &(*z, *t),
@@ -484,17 +518,6 @@ fn discover_a_new_pair_of_modify_sites(
         store_set,
         (error, modified_sites),
     )
-}
-
-/// OCaml `can_we_prove_this_is_not_the_first_application`, renamed after
-/// what it returns (UB-132): true when the rule is surely applied for the
-/// first time (`Maybe` gives false). The boolean is right; only the
-/// upstream name and comments are inverted.
-fn is_surely_the_first_application(precondition: &Precondition) -> bool {
-    match communication::is_the_rule_applied_for_the_first_time(precondition) {
-        MaybeBool::SureValue(b) => b,
-        MaybeBool::Maybe => false,
-    }
 }
 
 /// `export_without_formula`
@@ -556,6 +579,8 @@ fn export_with_formula(
     mut current_list: Vec<Lemma<sg::T>>,
     g: &pbt::TupleGraphs,
 ) -> (Errors, MvbduHandler, Vec<Lemma<sg::T>>) {
+    // upstream warns on entry since 9eab3046a (17d2, uncommitted)
+    let (error, ()) = warn(parameters, error, (FILE, 1607), "", Exn::Exit, ());
     let (error, bdu_handler, parallel_bonds_formula) =
         vb::mvbdu_to_string_formula(parameters, error, kappa_handler, bdu_handler, &c.parallel_bond_mvbdu);
     let (error, bdu_handler, non_parallel_bond_formula) =
@@ -665,7 +690,6 @@ impl Domain for ParallelBondsDomain {
             &self.local_static.store_tuples_of_interest,
             species,
             store_result,
-            &self.local_static.restriction_mvbdu,
         );
         ah::set_mvbdu_handler(bdu_handler, dynamic);
         self.store_value = store_result;
@@ -725,6 +749,7 @@ impl Domain for ParallelBondsDomain {
             }
             PatternMatchingFlag::Embeddings => list,
         };
+        let (error, store_value) = self.get_value_without_working_set_vars(parameters, error, static_, dynamic);
         let bdu_handler = ah::get_mvbdu_handler(dynamic).clone();
         let (error, bdu_handler, mvbdu_true) = vb::mvbdu_true(parameters, bdu_handler, error);
         let (error, b, bdu_handler, precondition_guard_mvbdu) = common_scan(
@@ -732,7 +757,7 @@ impl Domain for ParallelBondsDomain {
             error,
             bdu_handler,
             &self.local_static.store_tuples_of_interest,
-            &self.store_value,
+            &store_value,
             &list,
             mvbdu_true,
         );
@@ -762,20 +787,19 @@ impl Domain for ParallelBondsDomain {
         let handler = ah::get_mvbdu_handler(dynamic).clone();
         let (error, handler, precondition_mvbdu) = communication::get_state_of_guard_parameters(parameters, handler, error, &precondition);
         ah::set_mvbdu_handler(handler, dynamic);
-        let restriction_mvbdu = self.local_static.restriction_mvbdu.clone();
         let (error, modified_sites) = communication::init_sites_working_list(parameters, error);
         let kappa_handler = ah::get_kappa_handler(static_);
         let (error, rule) = get_rule(parameters, error, static_, rule_id);
         let rule = match rule {
             None => {
-                let (error, ()) = warn(parameters, error, (FILE, 1195), "", Exn::Exit, ());
+                let (error, ()) = warn(parameters, error, (FILE, 1259), "", Exn::Exit, ());
                 return (error, (precondition, event_list));
             }
             Some(rule) => rule,
         };
         let parameters = &update_prefix(parameters, "\t\t");
         let dump_title = || {
-            if LOCAL_TRACE || get_dump_reachability_analysis_diff(parameters) {
+            if LOCAL_TRACE || get_trace(parameters) || get_dump_reachability_analysis_diff(parameters) {
                 let log = get_logger(parameters);
                 fprintf(log, "%sUpdate information about potential double bindings", &mut [Arg::s(get_prefix(parameters))]);
                 print_newline(log);
@@ -786,62 +810,67 @@ impl Domain for ParallelBondsDomain {
             self.apply_gen(pbs::Pos::Fst, parameters, error, static_, dynamic, precondition, rule_id, &rule);
         let (error, precondition, store_value2) =
             self.apply_gen(pbs::Pos::Snd, parameters, error, static_, dynamic, precondition, rule_id, &rule);
-        let mut b = if store_value1.is_empty() && store_value2.is_empty() {
-            false
-        } else {
+        if !(store_value1.is_empty() && store_value2.is_empty()) {
             dump_title();
-            true
-        };
-        let (error, store_value) = map::fold2(
+        }
+        // the handler updated by apply_gen (UB-131, fixed upstream), threaded
+        // through all the folds below (9eab3046a) (17d2, uncommitted)
+        let bdu_handler = ah::get_mvbdu_handler(dynamic).clone();
+        let (error, (bdu_handler, store_value)) = map::fold2(
             parameters,
             error,
-            &mut |parameters, error, x, value, store_result| pbt::add_value_from_refined_tuple(parameters, error, x, value, store_result),
-            &mut |parameters, error, x, value, store_result| pbt::add_value_from_refined_tuple(parameters, error, x, value, store_result),
-            &mut |parameters, error, x, value1, value2, store_result| {
-                let new_value = lub(value1, value2);
-                pbt::add_value_from_refined_tuple(parameters, error, x, &new_value, store_result)
+            &mut |parameters, error, x, value: &Mvbdu, (bdu_handler, store_result)| {
+                pbt::add_value_mvbdu_from_refined_tuple(parameters, error, x, bdu_handler, store_result, value)
+            },
+            &mut |parameters, error, x, value: &Mvbdu, (bdu_handler, store_result)| {
+                pbt::add_value_mvbdu_from_refined_tuple(parameters, error, x, bdu_handler, store_result, value)
+            },
+            &mut |parameters, error, x, value1: &Mvbdu, value2: &Mvbdu, (bdu_handler, store_result)| {
+                let (error, bdu_handler, new_value) = vb::mvbdu_or(parameters, bdu_handler, error, value1, value2);
+                pbt::add_value_mvbdu_from_refined_tuple(parameters, error, x, bdu_handler, store_result, &new_value)
             },
             &store_value1,
             &store_value2,
-            Map::empty(),
+            (bdu_handler, Map::empty()),
         );
-        let empty_map: RuleMap<DoubleBonds> = Map::empty();
-        // first application: record the double bonds created by the rhs;
-        // not the first application (or unknown): nothing new to record
-        let store_parallel_map = if is_surely_the_first_application(&precondition) {
-            &self.local_static.store_rule_double_bonds_rhs
-        } else {
-            &empty_map
-        };
+        // the double bonds of the rhs are recorded at every application
+        // (upstream commented out `can_we_prove_this_is_not_the_first_application`,
+        // UB-132, in 9eab3046a) (17d2, uncommitted)
+        let store_parallel_map = &self.local_static.store_rule_double_bonds_rhs;
         let (error, double_rhs_list) = match map::find_option_without_logs(parameters, error, &rule_id, store_parallel_map) {
             (error, None) => (error, Map::empty()),
             (error, Some(m)) => (error, m),
         };
-        let (error, store_non_parallel) = map::fold(
-            &mut |(_, y): &PairAgentsSitesStates, bb: &bool, (error, store_result): (Errors, Map<PairAgentSitesStates, FlatLattice<bool>>)| {
+        let (error, bdu_handler, store_non_parallel) = map::fold(
+            &mut |(_, y): &PairAgentsSitesStates,
+                  bb: &bool,
+                  (error, bdu_handler, store_result): (Errors, MvbduHandler, Map<PairAgentSitesStates, Mvbdu>)| {
                 if *bb {
-                    (error, store_result)
+                    (error, bdu_handler, store_result)
                 } else {
-                    map::add_or_overwrite(parameters, error, *y, FlatLattice::Val(false), &store_result)
+                    let (error, bdu_handler, data) = pbt::add_parallel_bond_lattice_variable_to_mvbdu(
+                        parameters,
+                        bdu_handler,
+                        error,
+                        &FlatLattice::Val((false, precondition_mvbdu.clone())),
+                        &precondition_mvbdu,
+                    );
+                    let (error, store_result) = map::add_or_overwrite(parameters, error, *y, data, &store_result);
+                    (error, bdu_handler, store_result)
                 }
             },
             &double_rhs_list,
-            (error, Map::empty()),
+            (error, bdu_handler, Map::empty()),
         );
         let map_value = store_value;
-        b = if b || store_non_parallel.is_empty() {
-            b
-        } else {
-            dump_title();
-            true
-        };
-        // UB-131: the handler updated by apply_gen
-        let bdu_handler = ah::get_mvbdu_handler(dynamic).clone();
+        // upstream: `if false && (...) then bool else (dump_title (); true)`:
+        // the title is always printed, and the final newline too
+        dump_title();
         let store_result = self.store_value.clone();
         let (error, (bdu_handler, store_set, store_result)) = map::fold2(
             parameters,
             error,
-            &mut |parameters, error, x, value, (bdu_handler, store_set, store_result)| {
+            &mut |parameters, error, x, value: &Mvbdu, (bdu_handler, store_set, store_result)| {
                 pbt::add_value_and_event(
                     parameters,
                     error,
@@ -852,10 +881,9 @@ impl Domain for ParallelBondsDomain {
                     store_result,
                     &precondition_mvbdu,
                     bdu_handler,
-                    &restriction_mvbdu,
                 )
             },
-            &mut |parameters, error, x, value, (bdu_handler, store_set, store_result)| {
+            &mut |parameters, error, x, value: &Mvbdu, (bdu_handler, store_set, store_result)| {
                 pbt::add_value_and_event(
                     parameters,
                     error,
@@ -866,11 +894,10 @@ impl Domain for ParallelBondsDomain {
                     store_result,
                     &precondition_mvbdu,
                     bdu_handler,
-                    &restriction_mvbdu,
                 )
             },
-            &mut |parameters, error, x, value1, value2, (bdu_handler, store_set, store_result)| {
-                let new_value = lub(value1, value2);
+            &mut |parameters, error, x, value1: &Mvbdu, value2: &Mvbdu, (bdu_handler, store_set, store_result)| {
+                let (error, bdu_handler, new_value) = vb::mvbdu_or(parameters, bdu_handler, error, value1, value2);
                 pbt::add_value_and_event(
                     parameters,
                     error,
@@ -881,7 +908,6 @@ impl Domain for ParallelBondsDomain {
                     store_result,
                     &precondition_mvbdu,
                     bdu_handler,
-                    &restriction_mvbdu,
                 )
             },
             &map_value,
@@ -890,26 +916,36 @@ impl Domain for ParallelBondsDomain {
         );
         self.store_value = store_result;
         let (error, modified_sites) = discover_a_new_pair_of_modify_sites(parameters, error, &store_set, modified_sites);
-        let (error, store_parallel) = map::fold(
-            &mut |xy: &PairAgentsSitesStates, bb: &bool, (error, store_result): (Errors, Map<PairAgentSitesStates, FlatLattice<bool>>)| {
+        let (error, bdu_handler, store_parallel) = map::fold(
+            &mut |xy: &PairAgentsSitesStates,
+                  bb: &bool,
+                  (error, bdu_handler, store_result): (Errors, MvbduHandler, Map<PairAgentSitesStates, Mvbdu>)| {
                 if *bb {
-                    map::add_or_overwrite(parameters, error, pbt::project2(xy), FlatLattice::Val(true), &store_result)
+                    let pair = pbt::project2(xy);
+                    let (error, bdu_handler, data) = pbt::add_parallel_bond_lattice_variable_to_mvbdu(
+                        parameters,
+                        bdu_handler,
+                        error,
+                        &FlatLattice::Val((true, precondition_mvbdu.clone())),
+                        &precondition_mvbdu,
+                    );
+                    let (error, store_result) = map::add_or_overwrite(parameters, error, pair, data, &store_result);
+                    (error, bdu_handler, store_result)
                 } else {
-                    (error, store_result)
+                    (error, bdu_handler, store_result)
                 }
             },
             &double_rhs_list,
-            (error, Map::empty()),
+            (error, bdu_handler, Map::empty()),
         );
-        b = if b || store_parallel.is_empty() {
-            b
-        } else {
+        // upstream: `if (false && bool) || is_empty store_parallel then bool
+        // else (dump_title (); true)`
+        if !store_parallel.is_empty() {
             dump_title();
-            true
-        };
+        }
         let store_result = self.store_value.clone();
         let (error, (bdu_handler, store_set, store_result)) = map::fold(
-            &mut |x: &PairAgentSitesStates, value: &FlatLattice<bool>, (error, (bdu_handler, store_set, store_result))| {
+            &mut |x: &PairAgentSitesStates, value: &Mvbdu, (error, (bdu_handler, store_set, store_result))| {
                 pbt::add_value_and_event(
                     parameters,
                     error,
@@ -920,7 +956,6 @@ impl Domain for ParallelBondsDomain {
                     store_result,
                     &precondition_mvbdu,
                     bdu_handler,
-                    &restriction_mvbdu,
                 )
             },
             &store_parallel,
@@ -929,7 +964,7 @@ impl Domain for ParallelBondsDomain {
         self.store_value = store_result;
         ah::set_mvbdu_handler(bdu_handler, dynamic);
         let (error, modified_sites) = discover_a_new_pair_of_modify_sites(parameters, error, &store_set, modified_sites);
-        if b && (LOCAL_TRACE || get_dump_reachability_analysis_diff(parameters)) {
+        if LOCAL_TRACE || get_trace(parameters) || get_dump_reachability_analysis_diff(parameters) {
             print_newline(get_logger(parameters));
         }
         let (error, event_list) = communication::fold_sites(
@@ -981,13 +1016,13 @@ impl Domain for ParallelBondsDomain {
     ) -> Errors {
         let kappa_handler = ah::get_kappa_handler(static_);
         let parameters = ah::get_parameter(static_);
-        let bdu_handler = ah::get_mvbdu_handler(dynamic).clone();
-        let (error, bdu_handler) = if get_dump_reachability_analysis_result(parameters) {
+        if get_dump_reachability_analysis_result(parameters) {
             fprintf(log, "------------------------------------------------------------\n", &mut []);
             fprintf(log, "* Properties of pairs of bonds\n", &mut []);
             fprintf(log, "------------------------------------------------------------\n", &mut []);
-            let restriction_bdu = &self.local_static.restriction_mvbdu;
-            map::fold(
+            let (error, store_value) = self.get_value_without_working_set_vars(parameters, error, static_, dynamic);
+            let bdu_handler = ah::get_mvbdu_handler(dynamic).clone();
+            let (error, bdu_handler) = map::fold(
                 &mut |tuple: &PairAgentSitesStates, value: &Mvbdu, (error, bdu_handler)| {
                     pbt::print_parallel_constraint(
                         true,
@@ -1000,29 +1035,28 @@ impl Domain for ParallelBondsDomain {
                         tuple,
                         value,
                         bdu_handler,
-                        restriction_bdu,
                     )
                 },
-                &self.store_value,
+                &store_value,
                 (error, bdu_handler),
-            )
+            );
+            ah::set_mvbdu_handler(bdu_handler, dynamic);
+            error
         } else {
-            (error, bdu_handler)
-        };
-        ah::set_mvbdu_handler(bdu_handler, dynamic);
-        error
+            error
+        }
     }
 
     fn export(&mut self, static_: &GlobalStatic, dynamic: &mut GlobalDynamic, error: Errors, kasa_state: State) -> (Errors, State) {
         let parameters = ah::get_parameter(static_);
         let kappa_handler = ah::get_kappa_handler(static_);
+        let (error, store_value) = self.get_value_without_working_set_vars(parameters, error, static_, dynamic);
         let domain_name = "Parallel bonds";
         let bdu_handler = ah::get_mvbdu_handler(dynamic).clone();
-        let restriction_bdu = &self.local_static.restriction_mvbdu;
         let (error, bdu_handler, current_lemma_list) = map::fold(
             &mut |tuple: &PairAgentSitesStates, value: &Mvbdu, (error, bdu_handler, current_lemma_list): (Errors, MvbduHandler, Vec<Lemma<sg::T>>)| {
                 let (error, bdu_handler, c) =
-                    pbt::compute_mvbdus_and_parallel_constraints(parameters, bdu_handler, error, value, restriction_bdu);
+                    pbt::compute_mvbdus_and_parallel_constraints(parameters, bdu_handler, error, value);
                 let ((_, site, site1, _, _), _) = *tuple;
                 let (error, g) = pbt::build_tuple_graphs(parameters, error, kappa_handler, tuple);
                 if site > site1 {
@@ -1034,19 +1068,19 @@ impl Domain for ParallelBondsDomain {
                     (error, bdu_handler, current_lemma_list)
                 }
             },
-            &self.store_value,
+            &store_value,
             (error, bdu_handler, Vec::new()),
         );
         ah::set_mvbdu_handler(bdu_handler, dynamic);
-        let (error, internal_constraints_list) = match rs::get_internal_constraints_list(&kasa_state) {
-            None => warn(parameters, error, (FILE, 1696), "", Exn::Exit, Vec::new()),
+        let (error, internal_constraints_list) = match rs::get_internal_constraint_list(&kasa_state) {
+            None => warn(parameters, error, (FILE, 1783), "", Exn::Exit, Vec::new()),
             Some(l) => (error, l.clone()),
         };
         let mut current_lemma_list = current_lemma_list;
         current_lemma_list.reverse();
         let mut pair_list = internal_constraints_list;
         pair_list.insert(0, (domain_name.to_string(), current_lemma_list));
-        let kasa_state = rs::set_internal_constraints_list(pair_list, kasa_state);
+        let kasa_state = rs::set_internal_constraint_list(pair_list, kasa_state);
         (error, kasa_state)
     }
 

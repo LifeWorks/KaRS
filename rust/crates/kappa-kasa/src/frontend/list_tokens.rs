@@ -1,7 +1,7 @@
 //! Port of core/KaSa_rep/frontend/list_tokens.ml (`List_tokens`): numbers
 //! the agents, sites and states of a ckappa model (the kappa handler).
 
-use super::cckappa_sig::KappaHandler;
+use super::cckappa_sig::{AgentOrigin, AstOrigin, KappaHandler};
 use super::ckappa_sig::{
     AgentDic, AgentSig, AgentSpecification, CAgentName, CBindingState, CGuardParameter, CSiteName,
     CState, CkCompil, Counter, CounterSig, Interface, Link, Mixture, ParametricAgent, SiteDic,
@@ -12,12 +12,11 @@ use super::handler;
 use crate::ok;
 use kappa_ds::logical_formulae::Formula;
 use kappa_grammar::ast::{InitT, ModifExpr};
-use kappa_logging::loggers;
 use kappa_params::exception::warn;
 use kappa_params::exception_without_parameter::Errors;
 use kappa_params::exn::Exn;
 use kappa_params::remanent_parameters::{
-    get_called_from, get_logger, get_trace, lexical_analysis_of_tested_only_patterns, set_trace,
+    get_called_from, get_trace, set_trace,
 };
 use kappa_params::remanent_parameters_sig::{CalledFrom, Parameters};
 use kappa_terms::lkappa::Guard;
@@ -76,6 +75,7 @@ pub fn empty_handler(parameters: &Parameters, error: Errors) -> Remanent {
         error,
         KappaHandler {
             nrules: 0,
+            ninits: 0,
             nvars: 0,
             nagents: DUMMY_AGENT_NAME,
             nsites: DUMMY_SITE_NAME_2,
@@ -87,6 +87,7 @@ pub fn empty_handler(parameters: &Parameters, error: Errors) -> Remanent {
             states_dic,
             dual,
             guard_parameters_dic: Dictionary::init(),
+            rules_label_map: kappa_ds::map::Map::empty(),
         },
     )
 }
@@ -145,16 +146,23 @@ pub fn init_agent_declaration(
     )
 }
 
-/// `add_agent_declaration parameters error handler agent_id pos_opt`
+/// The position of an agent occurrence and the rule or initial state it
+/// comes from (17d2, uncommitted)
+pub type AnnotatedPos = (kappa_ds::loc::Loc, Option<AgentOrigin>);
+
+/// `add_agent_declaration ~do_not_declare parameters error handler agent_id
+/// pos_opt`
 pub fn add_agent_declaration(
+    do_not_declare: bool,
     parameters: &Parameters,
     error: Errors,
     handler: KappaHandler,
     agent_id: CAgentName,
-    pos_opt: Option<&kappa_ds::loc::Loc>,
+    pos_opt: Option<AnnotatedPos>,
 ) -> Remanent {
     match pos_opt {
         None => (error, handler),
+        Some(_) if do_not_declare => (error, handler),
         Some(p) => {
             let (error, info_opt) = ok(NearlyInfImperatif::get(
                 parameters,
@@ -166,14 +174,14 @@ pub fn add_agent_declaration(
                 None => warn(
                     parameters,
                     error,
-                    pos(100),
+                    pos(103),
                     "",
                     Exn::Exit,
                     (String::new(), kappa_params::plist::PList::new()),
                 ),
                 Some(info) => (error, info),
             };
-            let agent_annotation = (agent_name, list.cons(p.clone()));
+            let agent_annotation = (agent_name, list.cons(p));
             let (error, agents_annotation) = ok(NearlyInfImperatif::set(
                 parameters,
                 error,
@@ -192,13 +200,14 @@ pub fn add_agent_declaration(
     }
 }
 
-/// `declare_agent parameters error handler agent_string pos`
+/// `declare_agent ~do_not_declare parameters error handler agent_string pos`
 pub fn declare_agent(
+    do_not_declare: bool,
     parameters: &Parameters,
     error: Errors,
     handler: KappaHandler,
     agent_string: &str,
-    pos_opt: Option<&kappa_ds::loc::Loc>,
+    pos_opt: Option<AnnotatedPos>,
 ) -> (Errors, (KappaHandler, CAgentName)) {
     let (error, (b, output)) = AgentDic::allocate_bool(
         parameters,
@@ -213,7 +222,7 @@ pub fn declare_agent(
         None => warn(
             parameters,
             error,
-            pos(120),
+            pos(123),
             "",
             Exn::Exit,
             (handler, DUMMY_AGENT_NAME),
@@ -263,7 +272,7 @@ pub fn declare_agent(
             }
         }
     };
-    let (error, handler) = add_agent_declaration(parameters, error, handler, agent_name, pos_opt);
+    let (error, handler) = add_agent_declaration(do_not_declare, parameters, error, handler, agent_name, pos_opt);
     (error, (handler, agent_name))
 }
 
@@ -284,7 +293,7 @@ pub fn declare_guard_p(
         &handler.guard_parameters_dic,
     );
     match output {
-        None => warn(parameters, error, pos(170), "", Exn::Exit, handler),
+        None => warn(parameters, error, pos(174), "", Exn::Exit, handler),
         Some((k, _, _, dic)) => {
             if b {
                 let handler = {
@@ -339,7 +348,7 @@ pub fn declare_site<T: Clone>(
             return warn(
                 parameters,
                 error,
-                pos(198),
+                pos(202),
                 "",
                 Exn::Exit,
                 (handler, Vec::new(), DUMMY_SITE_NAME),
@@ -361,7 +370,7 @@ pub fn declare_site<T: Clone>(
             return warn(
                 parameters,
                 error,
-                pos(207),
+                pos(211),
                 "",
                 Exn::Exit,
                 (handler, Vec::new(), DUMMY_SITE_NAME),
@@ -414,7 +423,7 @@ pub fn declare_site<T: Clone>(
                 warn(
                     parameters,
                     error,
-                    pos(244),
+                    pos(248),
                     "",
                     Exn::Exit,
                     (states_dic, dic, handler),
@@ -429,7 +438,7 @@ pub fn declare_site<T: Clone>(
                 )) {
                     (error, None) => {
                         let (error, dic_states) = create(parameters, error);
-                        warn(parameters, error, pos(255), "", Exn::Exit, dic_states)
+                        warn(parameters, error, pos(259), "", Exn::Exit, dic_states)
                     }
                     (error, Some(dic_states)) => (error, dic_states),
                 };
@@ -454,7 +463,7 @@ pub fn declare_site<T: Clone>(
             None => warn(
                 parameters,
                 error,
-                pos(272),
+                pos(276),
                 "",
                 Exn::Exit,
                 (dic_states, l, bool2),
@@ -583,19 +592,23 @@ pub fn declare_dual(
     (error, KappaHandler { dual, ..handler })
 }
 
-/// `scan_agent ~get_counter_name parameters (error, handler) agent`
+/// `scan_agent ~do_not_declare ast_origin ~get_counter_name parameters
+/// (error, handler) agent`
 pub fn scan_agent_gen<C>(
+    do_not_declare: bool,
+    ast_origin: Option<AgentOrigin>,
     get_counter_name: fn(&C) -> &str,
     parameters: &Parameters,
     (error, handler): Remanent,
     agent: &ParametricAgent<C>,
 ) -> Remanent {
     let (mut error, (mut handler, ag_id)) = declare_agent(
+        do_not_declare,
         parameters,
         error,
         handler,
         &agent.agent_name,
-        Some(&agent.agent_name_pos),
+        Some((agent.agent_name_pos.clone(), ast_origin)),
     );
     let mut interface = &agent.ag_intf;
     loop {
@@ -631,7 +644,7 @@ pub fn scan_agent_gen<C>(
                     Link::LnkMissing | Link::Free | Link::LnkAny(_) => (e, h),
                     Link::LnkValue(_, agent2, site2, _, _)
                     | Link::LnkType((agent2, _), (site2, _)) => {
-                        let (e, (h, ag_id2)) = declare_agent(parameters, e, h, agent2, None);
+                        let (e, (h, ag_id2)) = declare_agent(do_not_declare, parameters, e, h, agent2, None);
                         let (e, (h, _, _site_id)) = declare_site_with_binding_states(
                             parameters,
                             (e, h),
@@ -668,7 +681,7 @@ pub fn scan_agent_gen<C>(
                                 parameters, e, h, *agent_id1, *site_id1, *state_id1, *agent_id2,
                                 *site_id2, *state_id2,
                             ),
-                            _ => warn(parameters, e, pos(394), "", Exn::Exit, h),
+                            _ => warn(parameters, e, pos(400), "", Exn::Exit, h),
                         }
                     }
                     Link::LnkSome(_) => {
@@ -700,22 +713,36 @@ pub fn get_counter_name_sig(c: &CounterSig) -> &str {
     &c.counter_sig_name
 }
 
-/// `scan_agent_sig`
-pub fn scan_agent_sig(parameters: &Parameters, remanent: Remanent, agent: &AgentSig) -> Remanent {
-    scan_agent_gen(get_counter_name_sig, parameters, remanent, agent)
+/// `scan_agent_sig ~do_not_declare ast_origin`
+pub fn scan_agent_sig(
+    do_not_declare: bool,
+    ast_origin: Option<AgentOrigin>,
+    parameters: &Parameters,
+    remanent: Remanent,
+    agent: &AgentSig,
+) -> Remanent {
+    scan_agent_gen(do_not_declare, ast_origin, get_counter_name_sig, parameters, remanent, agent)
 }
 
-/// `scan_agent`
+/// `scan_agent ~do_not_declare ast_origin`
 pub fn scan_agent(
+    do_not_declare: bool,
+    ast_origin: Option<AgentOrigin>,
     parameters: &Parameters,
     remanent: Remanent,
     agent: &super::ckappa_sig::Agent,
 ) -> Remanent {
-    scan_agent_gen(get_counter_name, parameters, remanent, agent)
+    scan_agent_gen(do_not_declare, ast_origin, get_counter_name, parameters, remanent, agent)
 }
 
-/// `scan_mixture parameters remanent mixture`
-pub fn scan_mixture(parameters: &Parameters, remanent: Remanent, mixture: &Mixture) -> Remanent {
+/// `scan_mixture ~do_not_declare ast_origin parameters remanent mixture`
+pub fn scan_mixture(
+    do_not_declare: bool,
+    ast_origin: Option<AgentOrigin>,
+    parameters: &Parameters,
+    remanent: Remanent,
+    mixture: &Mixture,
+) -> Remanent {
     let mut remanent = remanent;
     let mut m = mixture;
     loop {
@@ -725,7 +752,7 @@ pub fn scan_mixture(parameters: &Parameters, remanent: Remanent, mixture: &Mixtu
             Mixture::Comma(agent, rest)
             | Mixture::Dot(_, agent, rest)
             | Mixture::Plus(_, agent, rest) => {
-                remanent = scan_agent(parameters, remanent, agent);
+                remanent = scan_agent(do_not_declare, ast_origin, parameters, remanent, agent);
                 m = rest;
             }
         }
@@ -740,7 +767,7 @@ pub fn scan_token(parameters: &Parameters, remanent: Remanent) -> Remanent {
             warn(
                 parameters,
                 error,
-                pos(428),
+                pos(437),
                 "Tokens are not implemented in KaSa yet",
                 Exn::Exit,
                 remanent,
@@ -788,46 +815,79 @@ pub fn scan_guard(
     }
 }
 
-/// The `scan_mixt` argument: [`scan_mixture`] or the identity
-type ScanMixt = fn(&Parameters, Remanent, &Mixture) -> Remanent;
+/// The `scan_mixt` argument: [`scan_mixture`] (the tested agents are
+/// always explored since 9eab3046a)
+type ScanMixt = fn(bool, Option<AgentOrigin>, &Parameters, Remanent, &Mixture) -> Remanent;
 
-fn scan_nothing(_parameters: &Parameters, remanent: Remanent, _mixture: &Mixture) -> Remanent {
-    remanent
+/// `next i`: the origin of the next rule or initial state (17d2, uncommitted)
+pub fn next(i: Option<AgentOrigin>) -> Option<AgentOrigin> {
+    match i {
+        None => None,
+        Some(AstOrigin::FromInit(i)) => Some(AstOrigin::FromInit(i + 1)),
+        Some(AstOrigin::FromRule(i)) => Some(AstOrigin::FromRule(i + 1)),
+    }
 }
 
-/// `scan_initial_states parameters remanent init`
+/// `match l with Some [] -> ... | Some (a :: b) when a = j -> ...` of
+/// `scan_initial_states`/`scan_rules`: whether element `j` is scanned (all
+/// of them without a diff), and the rest of the diff
+fn step_diff(l: Option<&[i64]>, j: i64) -> (Option<&[i64]>, bool) {
+    match l {
+        None => (None, true),
+        Some([]) => (Some(&[]), false),
+        Some([a, rest @ ..]) if *a == j => (Some(rest), true),
+        Some(_) => (l, false),
+    }
+}
+
+/// `scan_initial_states ~do_not_declare ast_origin diff parameters remanent
+/// init`
 pub fn scan_initial_states(
+    do_not_declare: bool,
+    ast_origin: Option<AgentOrigin>,
+    diff: Option<&[i64]>,
     parameters: &Parameters,
     remanent: Remanent,
     init: &[kappa_grammar::ast::InitDef<Mixture, Mixture, String>],
 ) -> Remanent {
     let mut remanent = remanent;
-    for (_, (guard, _alg, init_t)) in init {
-        remanent = scan_guard(parameters, remanent, guard.as_ref());
-        // scan_alg: nothing
-        match init_t {
-            InitT::InitMix((mixture, _)) => remanent = scan_mixture(parameters, remanent, mixture),
-            InitT::InitTok(tk_l) => {
-                for _ in tk_l {
-                    remanent = scan_token(parameters, remanent);
+    let mut i = ast_origin;
+    let mut l = diff;
+    for (j, (_, (guard, _alg, init_t))) in init.iter().enumerate() {
+        let (l2, b) = step_diff(l, j as i64);
+        if b {
+            remanent = scan_guard(parameters, remanent, guard.as_ref());
+            // scan_alg: nothing
+            match init_t {
+                InitT::InitMix((mixture, _)) => {
+                    remanent = scan_mixture(do_not_declare, i, parameters, remanent, mixture)
+                }
+                InitT::InitTok(tk_l) => {
+                    for _ in tk_l {
+                        remanent = scan_token(parameters, remanent);
+                    }
                 }
             }
+            i = next(i);
         }
+        l = l2;
     }
     remanent
 }
 
-/// `scan_declarations parameters remanent signatures`
-pub fn scan_declarations(parameters: &Parameters, remanent: Remanent, l: &[AgentSig]) -> Remanent {
+/// `scan_declarations ~do_not_declare parameters remanent signatures`
+pub fn scan_declarations(do_not_declare: bool, parameters: &Parameters, remanent: Remanent, l: &[AgentSig]) -> Remanent {
     let mut remanent = remanent;
     for a in l {
-        remanent = scan_agent_sig(parameters, remanent, a);
+        remanent = scan_agent_sig(do_not_declare, None, parameters, remanent, a);
     }
     remanent
 }
 
-/// `scan_perts scan_mixt parameters remanent perturbations`
+/// `scan_perts ~do_not_declare scan_mixt parameters remanent perturbations`
+/// (`scan_mixt` is `scan_tested_mixture None`)
 fn scan_perts(
+    do_not_declare: bool,
     scan_mixt: ScanMixt,
     parameters: &Parameters,
     remanent: Remanent,
@@ -838,11 +898,11 @@ fn scan_perts(
         for m in m {
             match m {
                 ModifExpr::Apply(_, (r, _)) => {
-                    let rem = scan_mixt(parameters, remanent, &r.lhs);
-                    remanent = scan_mixture(parameters, rem, &r.rhs);
+                    let rem = scan_mixt(do_not_declare, None, parameters, remanent, &r.lhs);
+                    remanent = scan_mixture(do_not_declare, None, parameters, rem, &r.rhs);
                 }
                 ModifExpr::CflowMix(_, (m, _)) | ModifExpr::SpeciesOf(_, _, (m, _)) => {
-                    remanent = scan_mixt(parameters, remanent, m);
+                    remanent = scan_mixt(do_not_declare, None, parameters, remanent, m);
                 }
                 ModifExpr::Update(..)
                 | ModifExpr::Stop(_)
@@ -861,22 +921,29 @@ fn scan_perts(
 type CkCompilPerts =
     Vec<super::ckappa_sig::Perturbation<Mixture, super::ckappa_sig::Rule<Mixture>>>;
 
-/// `scan_rules scan_mixt parameters a b`
+/// `scan_rules ~do_not_declare ast_origin diff scan_mixt parameters a b`
+/// (the "Scan rules!" trace is gone since 9eab3046a)
 fn scan_rules(
+    do_not_declare: bool,
+    ast_origin: Option<AgentOrigin>,
+    diff: Option<&[i64]>,
     scan_mixt: ScanMixt,
     parameters: &Parameters,
     a: Remanent,
     b: &[kappa_grammar::ast::RuleDef<super::ckappa_sig::Rule<Mixture>>],
 ) -> Remanent {
-    if get_trace(parameters) {
-        loggers::fprintf(get_logger(parameters), "Scan rules!", &mut []);
-        loggers::print_newline(get_logger(parameters));
-    }
     let mut remanent = a;
-    for (_, _, guard, (rule, _)) in b {
-        let rem = scan_mixt(parameters, remanent, &rule.lhs);
-        let rem = scan_mixture(parameters, rem, &rule.rhs);
-        remanent = scan_guard(parameters, rem, guard.as_ref());
+    let mut i = ast_origin;
+    let mut l = diff;
+    for (j, (_, _, guard, (rule, _))) in b.iter().enumerate() {
+        let (l2, bb) = step_diff(l, j as i64);
+        if bb {
+            let rem = scan_mixt(do_not_declare, i, parameters, remanent, &rule.lhs);
+            let rem = scan_mixture(do_not_declare, i, parameters, rem, &rule.rhs);
+            remanent = scan_guard(parameters, rem, guard.as_ref());
+            i = next(i);
+        }
+        l = l2;
     }
     remanent
 }
@@ -890,7 +957,7 @@ pub fn reverse_agents_annotation(parameters: &Parameters, (error, remanent): Rem
         &mut |parameters,
               error,
               i,
-              (a, l): (String, kappa_params::plist::PList<kappa_ds::loc::Loc>),
+              (a, l): (String, kappa_params::plist::PList<AnnotatedPos>),
               agents_annotation| {
             let mut rev = kappa_params::plist::PList::new();
             for x in l.iter() {
@@ -910,30 +977,62 @@ pub fn reverse_agents_annotation(parameters: &Parameters, (error, remanent): Rem
     )
 }
 
+/// `scan_compil_incremental ~do_not_declare parameters error ?diff compil
+/// remanent`; `diff` is the pair (new initial states, new rules) of
+/// `Diff.diff` (incremental analysis, 17e) (17d2, uncommitted)
+pub fn scan_compil_incremental(
+    do_not_declare: bool,
+    parameters: &Parameters,
+    error: Errors,
+    diff: Option<(&[i64], &[i64])>,
+    compil: &CkCompil,
+    remanent: KappaHandler,
+) -> (Errors, KappaHandler) {
+    let parameters = set_trace(parameters, LOCAL_TRACE || get_trace(parameters));
+    let parameters = &parameters;
+    let scan_tested_mixture: ScanMixt = scan_mixture;
+    let ninits = remanent.ninits;
+    let nrules = remanent.nrules;
+    let remanent = (error, remanent);
+    let remanent = scan_declarations(do_not_declare, parameters, remanent, &compil.signatures);
+    let (diff_init, diff_rules) = match diff {
+        None => (None, None),
+        Some((a, b)) => (Some(a), Some(b)),
+    };
+    let remanent = scan_initial_states(
+        do_not_declare,
+        Some(AstOrigin::FromInit(ninits)),
+        diff_init,
+        parameters,
+        remanent,
+        &compil.init,
+    );
+    // scan_observables: nothing
+    let remanent = scan_perts(
+        do_not_declare,
+        scan_tested_mixture,
+        parameters,
+        remanent,
+        &compil.perturbations,
+    );
+    let remanent = scan_rules(
+        do_not_declare,
+        Some(AstOrigin::FromRule(nrules)),
+        diff_rules,
+        scan_tested_mixture,
+        parameters,
+        remanent,
+        &compil.rules,
+    );
+    reverse_agents_annotation(parameters, remanent)
+}
+
 /// `scan_compil parameters error compil`
 pub fn scan_compil(
     parameters: &Parameters,
     error: Errors,
     compil: &CkCompil,
 ) -> (Errors, KappaHandler) {
-    let parameters = set_trace(parameters, LOCAL_TRACE || get_trace(parameters));
-    let parameters = &parameters;
-    let also_explore_tested_agents = lexical_analysis_of_tested_only_patterns(parameters);
-    let scan_tested_mixture: ScanMixt = if also_explore_tested_agents {
-        scan_mixture
-    } else {
-        scan_nothing
-    };
-    let remanent = empty_handler(parameters, error);
-    let remanent = scan_declarations(parameters, remanent, &compil.signatures);
-    let remanent = scan_initial_states(parameters, remanent, &compil.init);
-    // scan_observables: nothing
-    let remanent = scan_perts(
-        scan_tested_mixture,
-        parameters,
-        remanent,
-        &compil.perturbations,
-    );
-    let remanent = scan_rules(scan_tested_mixture, parameters, remanent, &compil.rules);
-    reverse_agents_annotation(parameters, remanent)
+    let (error, remanent) = empty_handler(parameters, error);
+    scan_compil_incremental(false, parameters, error, None, compil, remanent)
 }

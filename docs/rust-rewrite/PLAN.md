@@ -2202,3 +2202,12 @@ UPSTREAM_SYNC.md "Phase 17d":
   the frontend working-set ids, `translation_in_natural_language.ml`, the
   KaSa JSON/state changes; the stage tests `oracle_frontend`,
   `oracle_reachability`, `oracle_influence`.
+- Part 2 done (17d2, uncommitted), UPSTREAM_SYNC.md "Phase 17d part 2":
+  the KaDE/KaSa hang on fuzz-00083 fixed (`agents_domain`
+  `add_event_list`); the guard parameters through every reachability
+  domain, the frontend working-set ids and guards, the influence-map
+  working-set filter, the export / JSON / state changes; UB-161 (fixed
+  through `UB-161.patch`), UB-162, UB-163, UB-164 (reproduced).
+  kasa-output 565 -> 0; kasa-stage 3 -> 1 (`oracle_influence` timeout: the n_phos_sites
+  models now take hours in the oracle); gate run 4 unexpected 0.
+  The incremental engine stays for 17e.

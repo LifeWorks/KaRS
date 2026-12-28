@@ -153,7 +153,7 @@ impl Domain for Product {
         let mut precondition = precondition;
         let mut events: Option<Vec<Event>> = None;
         for d in self.domains.iter_mut() {
-            let (e, (p, ev)) = d.apply_one_side_effect(static_, dynamic, error, rule_id, side_effect, precondition);
+            let (e, (p, ev)) = d.apply_one_side_effect(static_, dynamic, error, rule_id, side_effect.clone(), precondition);
             error = e;
             precondition = p;
             events = Some(match events {
@@ -270,7 +270,7 @@ impl Domain for Product {
                         match (side_effect1, side_effect2) {
                             (None, output) => (error, output),
                             (output, None) => (error, output),
-                            (Some(_), Some(_)) => warn(parameter, error, (FILE, 330), "", Exn::Exit, None),
+                            (Some(_), Some(_)) => warn(parameter, error, (FILE, 347), "", Exn::Exit, None),
                         }
                     }
                 });

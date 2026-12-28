@@ -265,9 +265,9 @@ pub fn collect_dual_map(
                 (agent_type2, site_type2, state2),
                 &AgentSiteStateSet::empty(),
             );
-            let error = check_point(parameters, error, error2, (FILE, 263), "", Exn::Exit);
+            let error = check_point(parameters, error, error2, (FILE, 269), "", Exn::Exit);
             let (error2, new_set) = wset::union(parameters, error.clone(), &set, &old_set);
-            let error = check_point(parameters, error, error2, (FILE, 271), "", Exn::Exit);
+            let error = check_point(parameters, error, error2, (FILE, 277), "", Exn::Exit);
             Ok(wmap::add_or_overwrite(
                 parameters,
                 error,

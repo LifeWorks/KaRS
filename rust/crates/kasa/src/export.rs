@@ -150,8 +150,10 @@ pub(crate) fn get_gen<T: Clone>(
     Ok((State { parameters, ..state }, output))
 }
 
-/// `Cli_init.get_ast_from_list_of_files syntax_version files`
-fn get_ast_from_list_of_files(syntax: SyntaxVersion, files: &[String]) -> Result<ParsingCompil, Fatal> {
+/// `Cli_init.get_ast_from_list_of_files syntax_version files`; `Err`: the
+/// failure and, for an OCaml exception (not `exit`, not a lexer that does
+/// not terminate), the exception that `compute_compilation` catches
+fn get_ast_from_list_of_files(syntax: SyntaxVersion, files: &[String]) -> Result<ParsingCompil, Box<(Fatal, Option<Exn>)>> {
     let syntax = match syntax {
         SyntaxVersion::V3 => Syntax::V3,
         SyntaxVersion::V4 => Syntax::V4,
@@ -165,7 +167,21 @@ fn get_ast_from_list_of_files(syntax: SyntaxVersion, files: &[String]) -> Result
             f.print_newline();
         })
     };
-    driver::parse_files_logged(syntax, files, read, &mut |l| log(l)).map_err(|o| match o {
+    driver::parse_files_logged(syntax, files, read, &mut |l| log(l)).map_err(|o| {
+        let exn = match &o {
+            // `Malformed_Decl (msg, loc)`: `msg ^ Loc.to_string loc` in the log
+            ParseOutcome::MalformedDecl(m, l) => {
+                Some(Exn::MalformedDecl(format!("{}{}", String::from_utf8_lossy(m), l.to_ocaml_string())))
+            }
+            ParseOutcome::InternalError(..) => Some(Exn::Other("ExceptionDefn.Internal_Error(_)".into())),
+            ParseOutcome::Escaped(s) => Some(match s.split_once('\u{0}') {
+                Some(("Sys_error", m)) => Exn::SysError(m.to_string()),
+                _ if s == "Parse_error" => Exn::ParseError,
+                _ => Exn::Failure(s.clone()),
+            }),
+            ParseOutcome::Errors(_) | ParseOutcome::Diverges | ParseOutcome::Ok(_) => None,
+        };
+        let fatal = match o {
         ParseOutcome::Errors(l) => {
             // Klexer4.compile / KappaLexer.compile: the first error, exit 3
             if let Some((m, loc)) = l.first() {
@@ -189,6 +205,8 @@ fn get_ast_from_list_of_files(syntax: SyntaxVersion, files: &[String]) -> Result
         },
         ParseOutcome::Diverges => Fatal::Diverges,
         ParseOutcome::Ok(_) => Fatal::Text("unexpected parse outcome".into()),
+        };
+        Box::new((fatal, exn))
     })
 }
 
@@ -203,7 +221,29 @@ pub fn get_compilation(state: State) -> Result<(State, Rc<ParsingCompil>), Fatal
                 Init::Compil(c) => Rc::clone(c),
                 Init::Files(files) => {
                     show(&state);
-                    Rc::new(get_ast_from_list_of_files(syntax, files)?)
+                    match get_ast_from_list_of_files(syntax, files).map_err(|b| *b) {
+                        Ok(c) => Rc::new(c),
+                        // since 9eab3046a the exception is logged ("Ill-formed
+                        // model", export.ml line 317), then raised again: in
+                        // safe mode the warning raises `Uncaught_exception`
+                        // first (17d2, uncommitted)
+                        Err((fatal, Some(exn))) => {
+                            return match kappa_params::exception::try_warn_with_exn(
+                                &state.parameters,
+                                state.errors.clone(),
+                                None,
+                                ("core/KaSa_rep/export/export.ml", 317),
+                                "Ill-formed model",
+                                None,
+                                exn,
+                                || (),
+                            ) {
+                                Err(uncaught) => Err(Fatal::Exn(uncaught)),
+                                Ok(_) => Err(fatal),
+                            };
+                        }
+                        Err((fatal, None)) => return Err(fatal),
+                    }
                 }
             };
             Ok((State { compilation: Some(compil.clone()), ..state }, compil))
@@ -695,7 +735,12 @@ pub(crate) fn compute_reachability_result(show: Show<'_>, state: State) -> Resul
     };
     let (error, log_info, mut analyzer) =
         kappa_reachability::analyzer::main(&parameters, log_info, error, bdu_handler.clone(), c_compil, handler, &inits);
-    let (error, state) = analyzer.export(error, state);
+    // since 9eab3046a (`reachability_export`, then `set_errors error`): the
+    // error log of the export is dropped (the one of the analysis is kept),
+    // and the state's bdu handler is the analysis' one (taken before the
+    // export) (17d2, uncommitted)
+    let bdu_handler = kappa_reachability::analyzer_headers::get_mvbdu_handler(&analyzer.global).clone();
+    let (_export_error, state) = analyzer.export(error.clone(), state);
     let state = State { errors: error, log_info, ..state };
     let state = rs::set_bdu_handler(bdu_handler, state);
     let result: ReachabilityResult = Rc::new(std::cell::RefCell::new(analyzer));
@@ -761,18 +806,18 @@ pub fn get_internal_contact_map(level: AccuracyLevel, state: State) -> Result<(S
     }
 }
 
-/// `get_internal_constraints_list`
-pub fn get_internal_constraints_list(state: State) -> Result<(State, rs::InternalConstraintsList), Fatal> {
+/// `get_internal_constraint_list`
+pub fn get_internal_constraint_list(state: State) -> Result<(State, rs::InternalConstraintsList), Fatal> {
     get_gen(
         Gen {
             do_we_show_title: title_only_in_kasa,
             log_title: Some("Extract refinement lemmas"),
             ..Gen::default()
         },
-        |s| rs::get_internal_constraints_list(s).cloned(),
+        |s| rs::get_internal_constraint_list(s).cloned(),
         |_show, state| {
             let (state, _) = get_reachability_analysis(state)?;
-            match rs::get_internal_constraints_list(&state).cloned() {
+            match rs::get_internal_constraint_list(&state).cloned() {
                 None => {
                     let (error, output) = warn(&state.parameters, state.errors.clone(), (FILE, 2193), "", Exn::Exit, Vec::new());
                     Ok((State { errors: error, ..state }, output))
@@ -788,7 +833,7 @@ pub fn get_internal_constraints_list(state: State) -> Result<(State, rs::Interna
 /// `output_internal_constraints_list ?logger state` (Export_to_KaSa's
 /// `output_constraints_list`)
 pub fn output_constraints_list(state: State) -> Result<State, Fatal> {
-    let (state, constraints_list) = get_internal_constraints_list(state)?;
+    let (state, constraints_list) = get_internal_constraint_list(state)?;
     let parameters = state.parameters.clone();
     let error = state.errors.clone();
     let (state, kappa_handler) = get_handler(state)?;

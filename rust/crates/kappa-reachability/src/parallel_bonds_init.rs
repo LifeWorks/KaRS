@@ -21,7 +21,6 @@ pub fn collect_parallel_or_not_bonds_init(
     tuple_of_interest: &Set<PairAgentSitesStates>,
     init_state: &EnrichedInit,
     store_result: Map<PairAgentSitesStates, Mvbdu>,
-    restriction_bdu: &Mvbdu,
 ) -> (Errors, (MvbduHandler, Map<PairAgentSitesStates, Mvbdu>)) {
     let nsites = handler::get_nsites(kappa_handler);
     let (error, big_store) = parallel_bonds_static::collect_double_bonds_in_pattern(
@@ -35,7 +34,6 @@ pub fn collect_parallel_or_not_bonds_init(
         error,
         bdu_handler,
         init_state.e_init_guard.as_ref(),
-        restriction_bdu,
         nsites,
     );
     parallel_bonds_static::project_away_ag_id(
@@ -46,6 +44,5 @@ pub fn collect_parallel_or_not_bonds_init(
         &big_store,
         store_result,
         &mvbdu_guard,
-        restriction_bdu,
     )
 }

@@ -675,7 +675,12 @@ pub fn print_rule(
         handler,
         &r.diff_reverse,
     );
-    print_actions(&update_prefix(p, "actions:"), error, handler, &r.actions)
+    let error = print_actions(&update_prefix(p, "actions:"), error, handler, &r.actions);
+    // the working-set index (9eab3046a) (17d2, uncommitted)
+    if let Some(i) = rule.e_rule_working_set_id {
+        pf(p, "(%i)", &mut [Arg::I(i)]);
+    }
+    error
 }
 
 /// `print_rules parameters error handler rules`
@@ -737,7 +742,7 @@ pub fn print_agent_annotation(p: &Parameters, error: Errors, handler: &KappaHand
               agent_name: i64,
               (agent_string, locations): (
             String,
-            kappa_params::plist::PList<kappa_ds::loc::Loc>,
+            kappa_params::plist::PList<(kappa_ds::loc::Loc, Option<cc::AgentOrigin>)>,
         )| {
             pf(
                 p,
@@ -749,7 +754,7 @@ pub fn print_agent_annotation(p: &Parameters, error: Errors, handler: &KappaHand
                 ],
             );
             nl(p);
-            for position in locations.iter() {
+            for (position, _) in locations.iter() {
                 let s = position.to_ocaml_string();
                 pf(
                     p,

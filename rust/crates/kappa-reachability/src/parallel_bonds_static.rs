@@ -38,11 +38,10 @@ pub struct LocalStatic {
     pub store_snd_site_create_parallel_bonds_rhs: CreateMap,
     pub store_tuple_to_sites: Map<PairAgentSite, Set<PairAgentSitesStates>>,
     pub store_sites_to_tuple: Map<AgentSiteKey, Set<PairAgentSitesStates>>,
-    pub restriction_mvbdu: Mvbdu,
 }
 
 /// `init_local_static`
-pub fn init_local_static(restriction_mvbdu: Mvbdu) -> LocalStatic {
+pub fn init_local_static() -> LocalStatic {
     LocalStatic {
         store_rule_double_bonds_lhs: Map::empty(),
         store_rule_double_bonds_rhs: Map::empty(),
@@ -52,7 +51,6 @@ pub fn init_local_static(restriction_mvbdu: Mvbdu) -> LocalStatic {
         store_snd_site_create_parallel_bonds_rhs: Map::empty(),
         store_tuple_to_sites: Map::empty(),
         store_sites_to_tuple: Map::empty(),
-        restriction_mvbdu,
     }
 }
 
@@ -130,7 +128,7 @@ pub fn collect_double_bonds_in_pattern(
     ))
 }
 
-/// `project_away_ag_id parameters kappa_handler bdu_handler error big_store acc mvbdu restriction_mvbdu`
+/// `project_away_ag_id parameters kappa_handler bdu_handler error big_store acc mvbdu`
 #[allow(clippy::too_many_arguments)]
 pub fn project_away_ag_id(
     parameters: &Parameters,
@@ -140,7 +138,6 @@ pub fn project_away_ag_id(
     big_store: &Map<PairAgentsSitesStates, bool>,
     acc: Map<PairAgentSitesStates, Mvbdu>,
     mvbdu: &Mvbdu,
-    restriction_mvbdu: &Mvbdu,
 ) -> (Errors, (MvbduHandler, Map<PairAgentSitesStates, Mvbdu>)) {
     map::fold(
         &mut |tuple: &PairAgentsSitesStates, value: &bool, (error, (bdu_handler, acc))| {
@@ -152,7 +149,6 @@ pub fn project_away_ag_id(
                 *value,
                 acc,
                 mvbdu,
-                restriction_mvbdu,
             )
         },
         big_store,
@@ -252,7 +248,7 @@ pub fn collect_site_create_parallel_bonds_gen(
                         store_parallel_bonds,
                         (error, old_list),
                     );
-                    let error = check_point(parameters, error_in, error2, (FILE, 283), "", Exn::Exit);
+                    let error = check_point(parameters, error_in, error2, (FILE, 281), "", Exn::Exit);
                     map::add_or_overwrite(parameters, error, *key, new_list, &store_result)
                 },
                 s,
@@ -358,15 +354,15 @@ pub fn collect_sites_to_tuple(
             (error, Some(s)) => (error, s),
         };
         let (error2, new_set) = set::union(parameters, error.clone(), &old_set, tuple_set);
-        let error = check_point(parameters, error, error2, (FILE, 447), "", Exn::Exit);
+        let error = check_point(parameters, error, error2, (FILE, 445), "", Exn::Exit);
         map::add_or_overwrite(parameters, error, *x, new_set, &store_result)
     }
     map::fold(
         &mut |(x, y, _z, _t): &PairAgentSite, tuple_set: &Set<PairAgentSitesStates>, (error, store_result): (Errors, SitesToTuple)| {
             let (error2, store_result1) =
-                compare_pair(false, 370, parameters, error.clone(), *x, tuple_set, Map::empty());
-            let error = check_point(parameters, error, error2, (FILE, 422), "", Exn::Exit);
-            let (error, store_result2) = compare_pair(true, 399, parameters, error, *y, tuple_set, Map::empty());
+                compare_pair(false, 368, parameters, error.clone(), *x, tuple_set, Map::empty());
+            let error = check_point(parameters, error, error2, (FILE, 420), "", Exn::Exit);
+            let (error, store_result2) = compare_pair(true, 397, parameters, error, *y, tuple_set, Map::empty());
             map::fold2(
                 parameters,
                 error,
@@ -378,7 +374,7 @@ pub fn collect_sites_to_tuple(
                 },
                 &mut |parameters, error, elt, tuple_set_x, tuple_set_y, store_result| {
                     let (error2, new_set) = set::union(parameters, error.clone(), tuple_set_x, tuple_set_y);
-                    let error = check_point(parameters, error, error2, (FILE, 476), "", Exn::Exit);
+                    let error = check_point(parameters, error, error2, (FILE, 474), "", Exn::Exit);
                     add_link(parameters, error, elt, &new_set, store_result)
                 },
                 &store_result1,

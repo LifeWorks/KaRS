@@ -8,7 +8,7 @@ use crate::communication::{self, Event, Precondition};
 use crate::mvbdu_api as views_bdu;
 use crate::mvbdu_api::{Mvbdu, MvbduHandler};
 use crate::usual_domains::BotOrNot;
-use kappa_kasa::frontend::cckappa_sig::{Agent, Mixture, Rule};
+use kappa_kasa::frontend::cckappa_sig::{self, Agent, AstOrigin, Mixture, Rule};
 use kappa_kasa::frontend::ckappa_sig::{AgentMap, CAgentName, CRuleId, RuleMap};
 use kappa_kasa::frontend::handler;
 use kappa_kasa::ok;
@@ -47,22 +47,28 @@ fn handler_of(dynamic: &GlobalDynamic) -> MvbduHandler {
     analyzer_headers::get_mvbdu_handler(dynamic).clone()
 }
 
+/// `is_false_mvbdu` (an equality test with `mvbdu_false` since 9eab3046a)
+/// (17d2, uncommitted)
 fn is_false_mvbdu(parameters: &Parameters, error: Errors, dynamic: &mut GlobalDynamic, mvbdu: &Mvbdu) -> (Errors, bool) {
-    let (error, h, b) = views_bdu::mvbdu_is_false_for_guards(parameters, handler_of(dynamic), error, mvbdu);
+    let (error, h, bdu_false) = views_bdu::mvbdu_false(parameters, handler_of(dynamic), error);
+    let b = views_bdu::equal(mvbdu, &bdu_false);
     analyzer_headers::set_mvbdu_handler(h, dynamic);
     (error, b)
 }
 
-fn is_true_mvbdu(
-    parameters: &Parameters,
-    error: Errors,
-    dynamic: &mut GlobalDynamic,
-    mvbdu: &Mvbdu,
-    restriction: &Mvbdu,
-) -> (Errors, bool) {
-    let (error, h, b) = views_bdu::mvbdu_is_true_for_guards(parameters, handler_of(dynamic), error, mvbdu, restriction);
+/// `is_true_mvbdu` (no restriction since 9eab3046a) (17d2, uncommitted)
+fn is_true_mvbdu(parameters: &Parameters, error: Errors, dynamic: &mut GlobalDynamic, mvbdu: &Mvbdu) -> (Errors, bool) {
+    let (error, h, bdu_true) = views_bdu::mvbdu_true(parameters, handler_of(dynamic), error);
+    let b = views_bdu::equal(&bdu_true, mvbdu);
     analyzer_headers::set_mvbdu_handler(h, dynamic);
     (error, b)
+}
+
+/// `or_mvbdu` (17d2, uncommitted)
+fn or_mvbdu(parameters: &Parameters, error: Errors, dynamic: &mut GlobalDynamic, mvbdu: &Mvbdu, mvbdu2: &Mvbdu) -> (Errors, Mvbdu) {
+    let (error, h, output) = views_bdu::mvbdu_or(parameters, handler_of(dynamic), error, mvbdu, mvbdu2);
+    analyzer_headers::set_mvbdu_handler(h, dynamic);
+    (error, output)
 }
 
 fn get_state_of_guard_parameters(
@@ -211,25 +217,16 @@ impl AgentsDomain {
         let log = get_logger(parameters);
         let (error, mvbdu_opt) = ok(NearlyInfImperatif::get(parameters, error, agent_type, &self.local));
         match mvbdu_opt {
-            None => warn(parameters, error, (FILE, 358), "", Exn::Exit, event_list),
+            None => warn(parameters, error, (FILE, 447), "", Exn::Exit, event_list),
             Some(old_mvbdu) => {
-                let restriction_bdu = analyzer_headers::get_restriction_mvbdu(static_);
-                let (error, is_true) = is_true_mvbdu(parameters, error, dynamic, &old_mvbdu, restriction_bdu);
-                if is_true {
+                // 9eab3046a: the agent is seen for more values of the guard
+                // parameters iff the disjunction changes (17d2, uncommitted)
+                let (error, new_mvbdu) = or_mvbdu(parameters, error, dynamic, &old_mvbdu, bdu_guard);
+                if views_bdu::equal(&old_mvbdu, &new_mvbdu) {
                     return (error, event_list);
                 }
-                // UB-116: the handler after is_true_mvbdu
-                let (error, bdu_handler, new_mvbdu) = views_bdu::mvbdu_or_for_guards(
-                    parameters,
-                    handler_of(dynamic),
-                    error,
-                    &old_mvbdu,
-                    bdu_guard,
-                    restriction_bdu,
-                );
                 let (error, local) =
                     ok(NearlyInfImperatif::set(parameters, error, agent_type, new_mvbdu, self.local.clone()));
-                analyzer_headers::set_mvbdu_handler(bdu_handler, dynamic);
                 self.local = local;
                 let (error, rule_id_list) =
                     match wmap::find_option_without_logs(parameters, error, &agent_type, &self.agents_without_interface) {
@@ -242,7 +239,7 @@ impl AgentsDomain {
                         let (error, _) = acc;
                         let compiled = analyzer_headers::get_cc_code(static_);
                         let (error, rule_id_string) =
-                            communication::string_of_rule_or_id_in(FILE, parameters, error, compiled, *rule_id, 400);
+                            communication::string_of_rule_or_id_in(FILE, parameters, error, compiled, *rule_id, 482);
                         let tab = "\t\t\t\t";
                         lfprintf!(log, "%s%s(%s) should be investigated ", get_prefix(parameters), tab, rule_id_string);
                         loggers::print_newline(log);
@@ -263,21 +260,48 @@ impl AgentsDomain {
         }
     }
 
-    /// `refine_mvbdu_of_agent`
+    /// `get_seen_agent_without_working_set_vars parameters error static
+    /// dynamic` (the cache `liveness_current_working_set` is never filled
+    /// upstream: always recomputed) (17d2, uncommitted)
+    fn get_seen_agent_without_working_set_vars(
+        &self,
+        parameters: &Parameters,
+        error: Errors,
+        static_: &GlobalStatic,
+        dynamic: &mut GlobalDynamic,
+    ) -> (Errors, SeenAgentArray) {
+        let (error, h, result) =
+            analyzer_headers::abstract_ws_agent_type(parameters, error, handler_of(dynamic), static_, &self.local, &mut |_, error, _| {
+                (error, true)
+            });
+        analyzer_headers::set_mvbdu_handler(h, dynamic);
+        (error, result)
+    }
+
+    /// `refine_mvbdu_of_agent parameters error agent_type static dynamic
+    /// new_mvbdu current_ws`
+    #[allow(clippy::too_many_arguments)]
     fn refine_mvbdu_of_agent(
         &self,
         parameters: &Parameters,
         error: Errors,
         agent_type: CAgentName,
+        static_: &GlobalStatic,
         dynamic: &mut GlobalDynamic,
         new_mvbdu: &Mvbdu,
+        current_ws: bool,
     ) -> (Errors, Mvbdu) {
-        let (error, mvbdu) = ok(NearlyInfImperatif::get(parameters, error, agent_type, &self.local));
+        let (error, local) = if current_ws {
+            self.get_seen_agent_without_working_set_vars(parameters, error, static_, dynamic)
+        } else {
+            (error, self.local.clone())
+        };
+        let (error, mvbdu) = ok(NearlyInfImperatif::get(parameters, error, agent_type, &local));
         let bdu_handler = handler_of(dynamic);
         let (error, bdu_handler, bdu_result) = match mvbdu {
-            Some(mvbdu) => views_bdu::mvbdu_and_for_guards(parameters, bdu_handler, error, &mvbdu, new_mvbdu),
+            Some(mvbdu) => views_bdu::mvbdu_and(parameters, bdu_handler, error, &mvbdu, new_mvbdu),
             None => {
-                let (error, ()) = warn(parameters, error, (FILE, 504), "", Exn::Exit, ());
+                let (error, ()) = warn(parameters, error, (FILE, 613), "", Exn::Exit, ());
                 views_bdu::mvbdu_false(parameters, bdu_handler, error)
             }
         };
@@ -288,9 +312,9 @@ impl AgentsDomain {
     /// `print_dead_agent`
     fn print_dead_agent(&self, loggers: &Logger, static_: &GlobalStatic, dynamic: &mut GlobalDynamic, error: Errors) -> Errors {
         let parameters = analyzer_headers::get_parameter(static_);
-        let result = &self.local;
+        let (error, result) = self.get_seen_agent_without_working_set_vars(parameters, error, static_, dynamic);
+        let result = &result;
         let handler = analyzer_headers::get_kappa_handler(static_);
-        let restriction_bdu = analyzer_headers::get_restriction_mvbdu(static_);
         if !get_dump_reachability_analysis_result(parameters) {
             return error;
         }
@@ -302,7 +326,7 @@ impl AgentsDomain {
                 if !b {
                     Ok((error, false))
                 } else {
-                    let (error, is_true) = is_true_mvbdu(parameters, error, dynamic, &mvbdu, restriction_bdu);
+                    let (error, is_true) = is_true_mvbdu(parameters, error, dynamic, &mvbdu);
                     Ok((error, if is_true { b } else { false }))
                 }
             },
@@ -322,7 +346,7 @@ impl AgentsDomain {
                 &parameters,
                 error,
                 &mut |parameters, error, k, mvbdu: Mvbdu, ()| {
-                    let (error, is_true) = is_true_mvbdu(parameters, error, dynamic, &mvbdu, restriction_bdu);
+                    let (error, is_true) = is_true_mvbdu(parameters, error, dynamic, &mvbdu);
                     if is_true {
                         return Ok((error, ()));
                     }
@@ -330,9 +354,9 @@ impl AgentsDomain {
                     let (error2, agent_string) =
                         match catch(move || handler::string_of_agent(parameters, e, handler, k)) {
                             Ok(r) => r,
-                            Err(_) => warn(parameters, error.clone(), (FILE, 758), "", Exn::Exit, k.to_string()),
+                            Err(_) => warn(parameters, error.clone(), (FILE, 896), "", Exn::Exit, k.to_string()),
                         };
-                    let error = check_point(parameters, error, error2, (FILE, 763), "", Exn::Exit);
+                    let error = check_point(parameters, error, error2, (FILE, 901), "", Exn::Exit);
                     let (error, is_false) = is_false_mvbdu(parameters, error, dynamic, &mvbdu);
                     let error = if is_false {
                         lfprintf!(loggers, "%s cannot occur in the model", agent_string);
@@ -382,14 +406,13 @@ impl Domain for AgentsDomain {
         init_state: &InitialState,
     ) -> (Errors, Vec<Event>) {
         let parameters = analyzer_headers::get_parameter(static_);
-        let restriction_bdu = analyzer_headers::get_restriction_mvbdu(static_);
         let nsites = analyzer_headers::get_nsites(static_);
         ok(Q::fold(
             parameters,
             error,
             &mut |parameters, error, _, agent: Agent, event_list: Vec<Event>| match agent {
                 Agent::UnknownAgent(..) | Agent::Ghost | Agent::DeadAgent(..) => {
-                    Ok(warn(parameters, error, (FILE, 447), "", Exn::Exit, event_list))
+                    Ok(warn(parameters, error, (FILE, 529), "", Exn::Exit, event_list))
                 }
                 Agent::Agent(agent) => {
                     let (error, h, mvbdu_guard) = views_bdu::guard_to_bdu_opt(
@@ -397,7 +420,6 @@ impl Domain for AgentsDomain {
                         error,
                         handler_of(dynamic),
                         init_state.e_init_guard.as_ref(),
-                        restriction_bdu,
                         nsites,
                     );
                     analyzer_headers::set_mvbdu_handler(h, dynamic);
@@ -427,7 +449,7 @@ impl Domain for AgentsDomain {
         let guard_mvbdus = analyzer_headers::get_guard_mvbdus(static_);
         let (error, h, guard_bdu) = views_bdu::get_bdu_guard(guard_mvbdus, rule_id, parameters, handler_of(dynamic), error);
         let (error, h, guard_bdu_inter) =
-            views_bdu::mvbdu_and_for_guards(parameters, h, error, &guard_bdu, &state_guard_parameters);
+            views_bdu::mvbdu_and(parameters, h, error, &guard_bdu, &state_guard_parameters);
         analyzer_headers::set_mvbdu_handler(h, dynamic);
         match bot_or_not {
             BotOrNot::Bot => (error, None),
@@ -435,7 +457,7 @@ impl Domain for AgentsDomain {
                 let mut acc = (error, guard_bdu_inter);
                 for agent_type in l {
                     let (error, guard_bdu) = acc;
-                    acc = self.refine_mvbdu_of_agent(parameters, error, agent_type, dynamic, &guard_bdu);
+                    acc = self.refine_mvbdu_of_agent(parameters, error, agent_type, static_, dynamic, &guard_bdu, false);
                 }
                 let (error, state_guard_parameters) = acc;
                 let (error, is_false) = is_false_mvbdu(parameters, error, dynamic, &state_guard_parameters);
@@ -474,7 +496,7 @@ impl Domain for AgentsDomain {
                     Agent::UnknownAgent(..) | Agent::Ghost | Agent::DeadAgent(..) => Ok((error, current_mvbdu)),
                     Agent::Agent(agent) => {
                         let (error, current_mvbdu) =
-                            self.refine_mvbdu_of_agent(parameters, error, agent.agent_name, dynamic, &current_mvbdu);
+                            self.refine_mvbdu_of_agent(parameters, error, agent.agent_name, static_, dynamic, &current_mvbdu, true);
                         let (error, is_false) = is_false_mvbdu(parameters, error, dynamic, &current_mvbdu);
                         if is_false {
                             stopped = Some(error.clone());
@@ -521,17 +543,44 @@ impl Domain for AgentsDomain {
         let parameters = analyzer_headers::get_parameter(static_);
         let handler = analyzer_headers::get_kappa_handler(static_);
         let compil = analyzer_headers::get_cc_code(static_);
-        let restriction_bdu = analyzer_headers::get_restriction_mvbdu(static_);
+        let cc_compil = compil;
+        let (error, array) = self.get_seen_agent_without_working_set_vars(parameters, error, static_, dynamic);
         let (error, (dead, cond)) = ok(NearlyInfImperatif::fold(
             parameters,
             error,
             &mut |_, error, agent, mvbdu: Mvbdu, (mut dead, mut cond): (Vec<AgentKind>, Vec<_>)| {
-                let (error, is_true) = is_true_mvbdu(parameters, error, dynamic, &mvbdu, restriction_bdu);
+                let (error, is_true) = is_true_mvbdu(parameters, error, dynamic, &mvbdu);
                 if is_true {
                     return Ok((error, (dead, cond)));
                 }
-                let (error, info) = handler::info_of_agent(parameters, error, handler, compil, agent);
-                let agent = remanent_state::info_to_agent(info);
+                let (error, (a, list, c)) = handler::info_of_agent(parameters, error, handler, compil, agent);
+                // `filter static error list`: only the occurrences of the
+                // rules and initial states of the current working set
+                // (9eab3046a) (17d2, uncommitted)
+                let mut error = error;
+                let mut kept = Vec::new();
+                for elt in list {
+                    let b = match elt.1 {
+                        None => true,
+                        Some(AstOrigin::FromRule(rule_id)) => {
+                            let (e, b) = cckappa_sig::rule_is_enabled_in_current_working_set(parameters, error, rule_id, cc_compil);
+                            error = e;
+                            b
+                        }
+                        Some(AstOrigin::FromInit(init_id)) => {
+                            let (e, b) = cckappa_sig::init_is_enabled_in_current_working_set(parameters, error, init_id, cc_compil);
+                            error = e;
+                            b
+                        }
+                    };
+                    if b {
+                        kept.push(elt);
+                    }
+                }
+                if kept.is_empty() {
+                    return Ok((error, (dead, cond)));
+                }
+                let agent = remanent_state::info_to_agent((a, kept, c));
                 let (error, is_false) = is_false_mvbdu(parameters, error, dynamic, &mvbdu);
                 if is_false {
                     dead.insert(0, agent);
@@ -544,7 +593,7 @@ impl Domain for AgentsDomain {
                     Ok((error, (dead, cond)))
                 }
             },
-            &self.local,
+            &array,
             (Vec::new(), Vec::new()),
         ));
         (

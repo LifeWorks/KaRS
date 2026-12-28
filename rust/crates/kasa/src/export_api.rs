@@ -668,14 +668,14 @@ pub fn get_separating_transitions(state: State) -> Result<(State, kappa_kasa::pu
     )
 }
 
-/// `get_constraints_list` (the public one)
-pub fn get_constraints_list(state: State) -> Result<(State, rs::ConstraintsList), Fatal> {
+/// `get_constraint_list` (the public one)
+pub fn get_constraint_list(state: State) -> Result<(State, rs::ConstraintsList), Fatal> {
     get_gen(
         Gen { do_we_show_title: export::title_only_in_kasa, log_title: Some("translate refinement lemmas"), ..Gen::default() },
         |s| s.constraints_list.clone(),
         |_show, state| {
             let error = state.errors.clone();
-            let (state, internal) = export::get_internal_constraints_list(state)?;
+            let (state, internal) = export::get_internal_constraint_list(state)?;
             let mut error = error;
             let mut constraints_list: rs::ConstraintsList = Vec::new();
             for (domain_name, lemma_list) in &internal {
@@ -699,7 +699,7 @@ pub fn get_constraints_list(state: State) -> Result<(State, rs::ConstraintsList)
 
 /// `get_constraints_list_to_json state`
 pub fn get_constraints_list_to_json(state: State) -> Result<(State, kappa_ds::json::Json), Fatal> {
-    let (state, l) = get_constraints_list(state)?;
+    let (state, l) = get_constraint_list(state)?;
     Ok((state, kappa_kasa::remanent_state_json::lemmas_list_to_json(&l)))
 }
 
@@ -715,6 +715,18 @@ pub fn json_local_influence_map(
     origin: Option<ShortInfluenceNode>,
     state: State,
 ) -> Result<(State, kappa_ds::json::Json), Fatal> {
+    // since 9eab3046a: a model without rules and variables gives the empty
+    // map when no origin is given (17d2, uncommitted)
+    let (state, nrules) = nrules(state)?;
+    let (state, nvars) = nvars(state)?;
+    if nvars == 0 && nrules == 0 && origin.is_none() {
+        let im = kappa_kasa::public_data::InfluenceMap {
+            nodes: Vec::new(),
+            positive: kappa_ds::map::Map::empty(),
+            negative: kappa_ds::map::Map::empty(),
+        };
+        return Ok((state, pj::local_influence_map_to_json(level, total, bwd, fwd, &None, &im)));
+    }
     let (state, flattened_id) = flattened_id_of_short_node_opt_or_default_origin(state, origin)?;
     // `Export.get_local_influence_map`: the local map and its conversion
     let (state, local) = get_local_internal_influence_map(level, fwd, bwd, total, flattened_id, state)?;
@@ -723,9 +735,21 @@ pub fn json_local_influence_map(
     Ok((state, pj::local_influence_map_to_json(level, total, bwd, fwd, &origin, &im)))
 }
 
+/// `default_origin_of_influence_map state` (the node): none for a model
+/// without rules and variables (9eab3046a) (17d2, uncommitted)
+fn default_origin_node(state: State) -> Result<(State, Option<RefinedInfluenceNode>), Fatal> {
+    let (state, nrules) = nrules(state)?;
+    let (state, nvars) = nvars(state)?;
+    if nrules == 0 && nvars == 0 {
+        Ok((state, None))
+    } else {
+        refined_node_of_flattened_id(state, 0)
+    }
+}
+
 /// `short_default_origin_of_influence_map state`
 fn short_default_origin_of_influence_map(state: State) -> Result<(State, Option<ShortInfluenceNode>), Fatal> {
-    let (state, o) = refined_node_of_flattened_id(state, 0)?;
+    let (state, o) = default_origin_node(state)?;
     Ok((state, o.as_ref().map(pj::short_node_of_refined_node)))
 }
 
@@ -776,6 +800,6 @@ pub fn next_node_in_influence_map(state: State, n: Option<ShortInfluenceNode>) -
 
 /// `Export_to_json.default_origin_of_influence_map state`
 pub fn default_origin_of_influence_map(state: State) -> Result<(State, kappa_ds::json::Json), Fatal> {
-    let (state, node) = refined_node_of_flattened_id(state, 0)?;
+    let (state, node) = default_origin_node(state)?;
     Ok((state, pj::of_option(&node, pj::refined_influence_node_to_json)))
 }

@@ -50,8 +50,9 @@ pub type SideEffectsFn = Rc<dyn Fn(&Parameters, Errors, CRuleId) -> (Errors, Opt
 /// the source of `apply_one_side_effect`: `(agent_id, agent_name, site,
 /// state) option`
 pub type SideEffectSource = Option<(CAgentId, CAgentName, CSiteName, CState)>;
-/// the target of `apply_one_side_effect`
-pub type SideEffectTarget = (CAgentName, CSiteName, CState);
+/// the target of `apply_one_side_effect` (the state comes with its guard
+/// mvbdu since 9eab3046a) (17d2, uncommitted)
+pub type SideEffectTarget = (CAgentName, CSiteName, (CState, kappa_mvbdu::mvbdu_sig::Mvbdu));
 
 /// `initialize global_static global_dynamic error`: the domain (its static
 /// and local dynamic information) and its events

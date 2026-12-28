@@ -61,7 +61,7 @@ impl Analyzer {
         let (error, rule_working_list) = working_list::push(parameters, error, r_id, working_list);
         let error = if !was_in && get_dump_reachability_analysis_wl(parameters) {
             let (error, rule_id_string) =
-                communication::string_of_rule_or_id_in(FILE, parameters, error, compiled, r_id, 186);
+                communication::string_of_rule_or_id_in(FILE, parameters, error, compiled, r_id, 229);
             lfprintf!(get_logger(parameters), "\t\t\t(%s) should be investigated\n", rule_id_string);
             error
         } else {
@@ -108,7 +108,7 @@ impl Analyzer {
             let (e, agent) = ok(Q::get(&parameters, error, *agent_id, &rule.rule_rhs.views));
             error = match agent {
                 Some(Agent::DeadAgent(..)) | Some(Agent::Ghost) => e,
-                None => warn(&parameters, e, (FILE, 242), "", Exn::Exit, ()).0,
+                None => warn(&parameters, e, (FILE, 285), "", Exn::Exit, ()).0,
                 Some(Agent::UnknownAgent(..)) | Some(Agent::Agent(_)) => self.push_rule(e, rule_id),
             };
         }
@@ -256,9 +256,15 @@ impl Analyzer {
     ) -> (Errors, Analyzer) {
         let (error, domain, event_list) = Product::initialize(inits, &static_, &mut global, error);
         let parameters = static_.global_parameter.clone();
+        // the wake-up relation is computed within a profiling event
+        // (9eab3046a) (17d2, uncommitted)
+        let (error, log_info) = add_event(&parameters, error, StepKind::WakeUpComputation, global.log_info.clone());
+        global.log_info = log_info;
         let (error, wake_up_tmp) = common_static::empty_site_to_rules(&parameters, error);
         let (error, wake_up_tmp) = domain.complete_wake_up_relation(&static_, error, wake_up_tmp);
         let (error, wake_up) = common_static::consolidate_site_rule_dependencies(&parameters, error, &wake_up_tmp);
+        let (error, log_info) = close_event(&parameters, error, StepKind::WakeUpComputation, global.log_info.clone());
+        global.log_info = log_info;
         let mut static_ = static_;
         analyzer_headers::add_wake_up_relation(&mut static_, wake_up);
         let (error, sites_blackboard) = communication::init_sites_working_list(&parameters, error);
@@ -296,7 +302,7 @@ impl Analyzer {
         &mut self,
         error: Errors,
         r_id: CRuleId,
-        side_effect: (Option<(CAgentId, CAgentName, CSiteName, CState)>, (CAgentName, CSiteName, CState)),
+        side_effect: (Option<(CAgentId, CAgentName, CSiteName, CState)>, crate::analyzer_domain_sig::SideEffectTarget),
         precondition: Precondition,
         event_list: Vec<Event>,
     ) -> (Errors, (Precondition, Vec<Event>)) {
@@ -316,7 +322,7 @@ impl Analyzer {
         r_id: CRuleId,
         rule: &EnrichedRule,
         source: (CAgentId, CAgentName, CSiteName, CState),
-        target: (CAgentName, CSiteName, CState),
+        target: crate::analyzer_domain_sig::SideEffectTarget,
     ) -> (Errors, (Precondition, Vec<Event>)) {
         let (agent_id, _, site, state) = source;
         let (error, state_list) = communication::get_state_of_site_in_precondition(
@@ -328,7 +334,7 @@ impl Analyzer {
             site,
             &precondition,
         );
-        if state_list.contains(&state) {
+        if state_list.iter().any(|(a, _)| *a == state) {
             self.apply_one_side_effect(error, r_id, (Some(source), target), precondition, event_list)
         } else {
             (error, (precondition, event_list))
@@ -344,6 +350,11 @@ impl Analyzer {
         event_list: Vec<Event>,
     ) -> (Errors, (Precondition, Vec<Event>)) {
         let parameters = get_parameter(&self.static_).clone();
+        // the targets come with the guard `bdu_true` (9eab3046a)
+        // (17d2, uncommitted)
+        let (error, bdu_handler, bdu_true) =
+            crate::mvbdu_api::mvbdu_true(&parameters, analyzer_headers::get_mvbdu_handler(&self.global).clone(), error);
+        analyzer_headers::set_mvbdu_handler(bdu_handler, &mut self.global);
         let (error, side_effects) = wmap::find_default_without_logs(
             &parameters,
             error,
@@ -359,7 +370,8 @@ impl Analyzer {
                 match side_effects_opt {
                     None => {
                         let mut acc = (error, (precondition, event_list));
-                        for (source, target) in side_effects {
+                        for (source, (b, c, d)) in side_effects {
+                            let target = (b, c, (d, bdu_true.clone()));
                             let (error, (precondition, event_list)) = acc;
                             acc = self.check_side_effect(error, precondition, event_list, r_id, &rule, source, target);
                         }
@@ -367,7 +379,8 @@ impl Analyzer {
                     }
                     Some(side_effects) => {
                         let mut acc = (error, (precondition, event_list));
-                        for target in side_effects.seen.elements() {
+                        for (a, b, c) in side_effects.seen.elements() {
+                            let target = (a, b, (c, bdu_true.clone()));
                             let (error, (precondition, event_list)) = acc;
                             acc = self.apply_one_side_effect(error, r_id, (None, target), precondition, event_list);
                         }
@@ -377,7 +390,8 @@ impl Analyzer {
                                 l.push((*k, *v));
                                 l
                             });
-                        for (source, target) in entries {
+                        for (source, (a, b, c)) in entries {
+                            let target = (a, b, (c, bdu_true.clone()));
                             let (error, (precondition, event_list)) = acc;
                             acc =
                                 self.apply_one_side_effect(error, r_id, (Some(source), target), precondition, event_list);
@@ -387,7 +401,7 @@ impl Analyzer {
                 }
             }
             None => {
-                let (error, ()) = warn(&parameters, error, (FILE, 560), "", Exn::Exit, ());
+                let (error, ()) = warn(&parameters, error, (FILE, 697), "", Exn::Exit, ());
                 (error, (precondition, event_list))
             }
         }
@@ -419,8 +433,17 @@ impl Analyzer {
 
     /// `Analyzer.print` (`Composite_domain.print`)
     pub fn print(&mut self, error: Errors, loggers: &Logger) -> Errors {
+        // within a profiling event (9eab3046a) (17d2, uncommitted)
+        let parameters = self.static_.global_parameter.clone();
+        let (error, log_info) =
+            add_event(&parameters, error, StepKind::PrintReachabilityResult, self.global.log_info.clone());
+        self.global.log_info = log_info;
         let dead_rules = self.domain.get_dead_rules(&self.static_, &self.global);
-        self.domain.print(&self.static_, &mut self.global, error, Some(&dead_rules), loggers)
+        let error = self.domain.print(&self.static_, &mut self.global, error, Some(&dead_rules), loggers);
+        let (error, log_info) =
+            close_event(&parameters, error, StepKind::PrintReachabilityResult, self.global.log_info.clone());
+        self.global.log_info = log_info;
+        error
     }
 
     /// `Analyzer.maybe_reachable`
@@ -438,22 +461,22 @@ impl Analyzer {
 
     /// `Analyzer.export`
     pub fn export(&mut self, error: Errors, kasa_state: State) -> (Errors, State) {
-        let kasa_state = kappa_kasa::remanent_state::set_internal_constraints_list(Vec::new(), kasa_state);
+        let kasa_state = kappa_kasa::remanent_state::set_internal_constraint_list(Vec::new(), kasa_state);
         let (error, kasa_state) = self.domain.export(&self.static_, &mut self.global, error, kasa_state);
-        let kasa_state = match kappa_kasa::remanent_state::get_constraints_list(&kasa_state) {
+        let kasa_state = match kappa_kasa::remanent_state::get_constraint_list(&kasa_state) {
             None => kasa_state,
             Some(l) => {
                 let mut l = l.clone();
                 l.reverse();
-                kappa_kasa::remanent_state::set_constraints_list(l, kasa_state)
+                kappa_kasa::remanent_state::set_constraint_list(l, kasa_state)
             }
         };
-        let kasa_state = match kappa_kasa::remanent_state::get_internal_constraints_list(&kasa_state) {
+        let kasa_state = match kappa_kasa::remanent_state::get_internal_constraint_list(&kasa_state) {
             None => kasa_state,
             Some(l) => {
                 let mut l = l.clone();
                 l.reverse();
-                kappa_kasa::remanent_state::set_internal_constraints_list(l, kasa_state)
+                kappa_kasa::remanent_state::set_internal_constraint_list(l, kasa_state)
             }
         };
         (error, kasa_state)
@@ -487,18 +510,33 @@ pub fn main(
         compil.clone(),
         kappa_handler,
     );
-    let log_info = dynamic.log_info.clone();
-    let (error, log_info) = close_event(parameters, error, StepKind::GlobalInitialization, log_info);
-    analyzer_headers::set_log_info(log_info, &mut dynamic);
-    let (error, init) = analyzer_headers::compute_initial_state(error, &static_);
+    // since 9eab3046a, the global initialization event also covers the
+    // initialization of the domains, the initial states (numbered by their
+    // ids) are in an event, and so is the fixpoint computation
+    // (17d2, uncommitted)
     let log_info = dynamic.log_info.clone();
     let (error, log_info) = add_event(parameters, error, StepKind::DomainsInitialization, log_info);
     analyzer_headers::set_log_info(log_info, &mut dynamic);
     let (error, mut a) = Analyzer::initialize(static_, dynamic, inits, error);
     let log_info = a.global.log_info.clone();
-    let (mut error, log_info) = close_event(parameters, error, StepKind::DomainsInitialization, log_info);
+    let (error, log_info) = close_event(parameters, error, StepKind::DomainsInitialization, log_info);
+    let (error, log_info) = close_event(parameters, error, StepKind::GlobalInitialization, log_info);
+    let (mut error, log_info) = add_event(parameters, error, StepKind::InitialStates, log_info);
     a.global.log_info = log_info;
-    for (i, chemical_species) in (1_i64..).zip(init.iter()) {
+    // `fold_two_steps ~start:0`: every initial state is new
+    let (e, init) = ok(NearlyInfImperatif::fold(
+        parameters,
+        error,
+        &mut |_parameters, error, i, chemical_species: kappa_kasa::frontend::cckappa_sig::EnrichedInit, mut l: Vec<_>| {
+            l.push((i, chemical_species));
+            Ok((error, l))
+        },
+        &compil.init,
+        Vec::new(),
+    ));
+    error = e;
+    for (i, chemical_species) in init.iter() {
+        let i = *i;
         let log_info = a.global.log_info.clone();
         let (e, log_info) = add_event(parameters, error, StepKind::InitialState(i), log_info);
         a.global.log_info = log_info;
@@ -508,6 +546,11 @@ pub fn main(
         a.global.log_info = log_info;
         error = e;
     }
+    let log_info = a.global.log_info.clone();
+    let (e, log_info) = close_event(parameters, error, StepKind::InitialStates, log_info);
+    let (e, log_info) = add_event(parameters, e, StepKind::ReachabilityAnalysis, log_info);
+    a.global.log_info = log_info;
+    error = e;
     let log = get_logger(parameters).clone();
     let verbose = LOCAL_TRACE || get_dump_reachability_analysis_iteration(parameters) || get_trace(parameters);
     loop {
@@ -518,11 +561,21 @@ pub fn main(
             Some(rule_id) => {
                 if verbose {
                     let (e, rule_id_string) =
-                        communication::string_of_rule_or_id_in(FILE_ANALYZER, parameters, error, &compil, rule_id, 150);
+                        communication::string_of_rule_or_id_in(FILE_ANALYZER, parameters, error, &compil, rule_id, 309);
                     error = e;
                     loggers::print_newline(&log);
                     lfprintf!(&log, "\tApplying %s:", rule_id_string);
                     loggers::print_newline(&log);
+                }
+                // a permanently disabled rule stops the iteration
+                // (9eab3046a; UB-163: upstream returns instead of going on
+                // with the next rule) (17d2, uncommitted)
+                let (e, b) = kappa_kasa::frontend::cckappa_sig::rule_is_permanently_disabled_in_current_working_set(
+                    parameters, error, rule_id, &compil,
+                );
+                error = e;
+                if b {
+                    break;
                 }
                 let (e, is_enabled) = a.is_enabled(error, rule_id);
                 error = e;
@@ -545,6 +598,9 @@ pub fn main(
         }
     }
     let error = a.stabilize(error);
+    let log_info = a.global.log_info.clone();
+    let (error, log_info) = close_event(parameters, error, StepKind::ReachabilityAnalysis, log_info);
+    a.global.log_info = log_info;
     let error = a.print(error, &log);
     let log_info = a.global.log_info.clone();
     (error, log_info, a)

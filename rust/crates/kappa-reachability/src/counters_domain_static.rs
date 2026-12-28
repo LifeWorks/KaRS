@@ -88,8 +88,8 @@ fn add_dependence(
     Ok((error, (counter_set, packs, backward_dependences, equivalence_relation)))
 }
 
-fn quotient_packs(parameters: &Parameters, error: Errors, packs: &Packs, equivalence: EquT) -> R<(Errors, EquT, Packs)> {
-    let (error, agent_array) = NearlyInfImperatif::create(parameters, error, 1)?;
+/// Upstream 9eab3046a folds into `former_packs` (the patch accumulator; a fresh empty array on the non-incremental path) instead of a fresh array (17d2, uncommitted)
+fn quotient_packs(parameters: &Parameters, error: Errors, former_packs: Packs, packs: &Packs, equivalence: EquT) -> R<(Errors, EquT, Packs)> {
     let (error, (equivalence, packs)) = NearlyInfImperatif::fold(
         parameters,
         error,
@@ -113,7 +113,7 @@ fn quotient_packs(parameters: &Parameters, error: Errors, packs: &Packs, equival
                         };
                         NearlyInfImperatif::set(parameters, error, site2, new_pack, new_site_map)?
                     } else {
-                        warn(parameters, error, (FILE, 114), "", Exn::Exit, new_site_map)
+                        warn(parameters, error, (FILE, 110), "", Exn::Exit, new_site_map)
                     };
                     Ok((error, (equivalence, new_site_map)))
                 },
@@ -124,13 +124,19 @@ fn quotient_packs(parameters: &Parameters, error: Errors, packs: &Packs, equival
             Ok((error, (equivalence, new_agent_array)))
         },
         packs,
-        (equivalence, agent_array),
+        (equivalence, former_packs),
     )?;
     Ok((error, equivalence, packs))
 }
 
-fn quotient_back(parameters: &Parameters, error: Errors, back: &Backward, equivalence: EquT) -> R<(Errors, EquT, Backward)> {
-    let (error, new_back) = AgentSiteNI::create(parameters, error, (1, 1))?;
+/// Upstream 9eab3046a folds into `former_backward_dependences` instead of a fresh array (17d2, uncommitted)
+fn quotient_back(
+    parameters: &Parameters,
+    error: Errors,
+    former_backward_dependences: Backward,
+    back: &Backward,
+    equivalence: EquT,
+) -> R<(Errors, EquT, Backward)> {
     let (error, (equivalence, back)) = AgentSiteNI::fold(
         parameters,
         error,
@@ -144,7 +150,7 @@ fn quotient_back(parameters: &Parameters, error: Errors, back: &Backward, equiva
                     let (error, new_set) = set::add_when_not_in(parameters, error, key2, &new_set);
                     (error, equivalence, new_set)
                 } else {
-                    let (error, ()) = warn(parameters, error, (FILE, 153), "", Exn::Exit, ());
+                    let (error, ()) = warn(parameters, error, (FILE, 147), "", Exn::Exit, ());
                     (error, equivalence, new_set)
                 };
             }
@@ -153,14 +159,23 @@ fn quotient_back(parameters: &Parameters, error: Errors, back: &Backward, equiva
             Ok((error, (equivalence, new_back)))
         },
         back,
-        (equivalence, new_back),
+        (equivalence, former_backward_dependences),
     )?;
     Ok((error, equivalence, back))
 }
 
-fn quotient(parameters: &Parameters, error: Errors, packs: &Packs, backward: &Backward, equivalence: EquT) -> R<(Errors, EquT, Packs, Backward)> {
-    let (error, equivalence, packs) = quotient_packs(parameters, error, packs, equivalence)?;
-    let (error, equivalence, backward) = quotient_back(parameters, error, backward, equivalence)?;
+fn quotient(
+    former_packs: Packs,
+    former_backward_dependences: Backward,
+    parameters: &Parameters,
+    error: Errors,
+    packs: &Packs,
+    backward: &Backward,
+    equivalence: EquT,
+) -> R<(Errors, EquT, Packs, Backward)> {
+    let (error, equivalence, packs) = quotient_packs(parameters, error, former_packs, packs, equivalence)?;
+    let (error, equivalence, backward) =
+        quotient_back(parameters, error, former_backward_dependences, backward, equivalence)?;
     Ok((error, equivalence, packs, backward))
 }
 
@@ -170,10 +185,13 @@ fn compute_packs(
     handler: &KappaHandler,
     compil: &Compil,
 ) -> R<(Errors, (AgentSiteSet, Packs, Backward))> {
-    let (error, packs) = NearlyInfImperatif::create(parameters, error, 0)?;
-    let (error, backward_dependences) = AgentSiteNI::create(parameters, error, (0, 0))?;
+    // Upstream 9eab3046a: the `?patch_packs` branch is not ported (no incremental path); `None` creates the former arrays (17d2, uncommitted)
+    let (error, former_packs) = NearlyInfImperatif::create(parameters, error, 0)?;
+    let (error, former_backward_dependences) = AgentSiteNI::create(parameters, error, (0, 0))?;
     let counter_set: AgentSiteSet = set::empty();
     let (error, equivalence_relation) = Equrel::create(parameters, error, (1, 1))?;
+    let (error, packs) = NearlyInfImperatif::create(parameters, error, 0)?;
+    let (error, backward_dependences) = AgentSiteNI::create(parameters, error, (0, 0))?;
     let (error, (_counter_set_, packs, backward_dependences, equivalence_relation)) = NearlyInfImperatif::fold(
         parameters,
         error,
@@ -221,7 +239,7 @@ fn compute_packs(
         (counter_set, packs, backward_dependences, equivalence_relation),
     )?;
     let (error, _, packs, backward_dependences) =
-        quotient(parameters, error, &packs, &backward_dependences, equivalence_relation)?;
+        quotient(former_packs, former_backward_dependences, parameters, error, &packs, &backward_dependences, equivalence_relation)?;
     Ok((error, (_counter_set_, packs, backward_dependences)))
 }
 
@@ -478,7 +496,7 @@ fn collect_updates(
         error,
         &mut |_, error, _, _: &Port<Interval<CState>>, agent_restriction: AgentRestriction| (error, agent_restriction),
         &mut |parameters, error, _, _: &Port<Interval<CState>>, agent_restriction: AgentRestriction| {
-            warn(parameters, error, (FILE, 470), "", Exn::Exit, agent_restriction)
+            warn(parameters, error, (FILE, 487), "", Exn::Exit, agent_restriction)
         },
         &mut |parameters,
               error,
@@ -570,7 +588,7 @@ fn collect_updates(
                     }
                     _ => ok(add_action(parameters, error, backward, agent_type, site, agent_restriction, ar, 1, false)),
                 },
-                _ => warn(parameters, error, (FILE, 550), "", Exn::Exit, agent_restriction),
+                _ => warn(parameters, error, (FILE, 567), "", Exn::Exit, agent_restriction),
             }
         },
         &agl.agent_interface,
@@ -605,7 +623,7 @@ fn compute_rule_restrictions(
                     _ => Ok((error, restriction)),
                 },
                 &mut |parameters, error, _id, _r_diff: ProperAgent<SiteMap<Port<Interval<CState>>>>, restriction| {
-                    Ok(warn(parameters, error, (FILE, 591), "", Exn::Exit, restriction))
+                    Ok(warn(parameters, error, (FILE, 612), "", Exn::Exit, restriction))
                 },
                 &mut |parameters, error, id, l_view: Agent, r_diff, restriction| match l_view {
                     Agent::Agent(agl) => {
@@ -633,7 +651,7 @@ fn compute_rule_restrictions(
                     (Some(a), None) => (error, Some((ComparisonOp::Gteq, a))),
                     (None, Some(a)) => (error, Some((ComparisonOp::Lteq, a))),
                     (Some(a), Some(b)) if a == b => (error, Some((ComparisonOp::Eq, a))),
-                    (Some(_), Some(_)) => warn(parameters, error, (FILE, 640), "", Exn::Exit, None),
+                    (Some(_), Some(_)) => warn(parameters, error, (FILE, 661), "", Exn::Exit, None),
                 };
                 let (error, agent_restriction) = match test {
                     None => (error, agent_restriction),
@@ -684,7 +702,7 @@ pub fn convert_view(
 ) -> R<(Errors, Vec<((CAgentName, CSiteName), Vec<(Trans, i64)>)>)> {
     let ag_r = match ag {
         Some(Agent::Agent(ag_r)) => ag_r,
-        _ => return Ok(warn(parameters, error, (FILE, 687), "", Exn::Exit, Vec::new())),
+        _ => return Ok(warn(parameters, error, (FILE, 708), "", Exn::Exit, Vec::new())),
     };
     let (error, agent_packs) = match NearlyInfImperatif::unsafe_get(parameters, error, agent_type, packs)? {
         (error, None) => return Ok((error, Vec::new())),
@@ -712,7 +730,7 @@ pub fn convert_view(
                     }
                     (error, Some(port)) => match (port.site_state.min, port.site_state.max) {
                         (Some(a), Some(b)) if a == b => (error, a),
-                        _ => warn(parameters, error, (FILE, 729), "", Exn::Exit, 0),
+                        _ => warn(parameters, error, (FILE, 750), "", Exn::Exit, 0),
                     },
                 };
                 acc = if is_counter {

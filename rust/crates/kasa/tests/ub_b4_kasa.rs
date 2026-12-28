@@ -197,9 +197,13 @@ fn ub125_high_influence_map_keeps_the_reachability_error_log() {
     let low = kasa("ub125_low", UB125, &[]);
     let high = kasa("ub125", UB125, &["--influence-map-accuracy-level", "High"]);
     assert!(low.ok && high.ok, "{}{}", low.stderr, high.stderr);
-    let msg = "common_static.ml; message: line 563; exception:Exit";
-    assert!(low.stdout.contains(msg), "{}", low.stdout);
-    assert!(high.stdout.contains(msg), "{}", high.stdout);
+    // since upstream 9eab3046a the analysis no longer logs the
+    // `common_static.ml` error on this model: every error of the Low run
+    // must still be in the High run's log (17d2, uncommitted)
+    let errors = |s: &str| s.lines().filter(|l| l.starts_with("error: ")).map(str::to_string).collect::<std::collections::BTreeSet<_>>();
+    let (el, eh) = (errors(&low.stdout), errors(&high.stdout));
+    assert!(!el.is_empty(), "{}", low.stdout);
+    assert!(el.is_subset(&eh), "{}{}", low.stdout, high.stdout);
 }
 
 #[test]

@@ -708,4 +708,147 @@ kasa-output 565 = kasa_agent 487, kasa-cli 52, integ_all 25, kade_compare
 1; kasa-stage 3 = `oracle_frontend`, `oracle_reachability`,
 `oracle_influence` (timeout).
 
+## Phase 17d part 2: the KaSa guard and working-set port (17d2, uncommitted)
+
+The non-incremental part of the "Not ported in 17d" list above. The
+incremental engine (`KaSaIncremental.ml`, `PATCH`, `RULE_ENABLE_OR_DISABLE`,
+`WORKING_SET_ELEMENTS`, `Diff.summarize_from_ast`) stays for 17e; the
+ported code keeps the working-set valuations and the enable / disable
+predicates in the places where 17e will plug them in.
+
+- **The KaDE/KaSa hang on fuzz-00083** (`min.ka`, a guarded `%init` and
+  rule with counters): `agents_domain` `add_event_list` now emits an event
+  only when `or(old, guard)` differs from `old`, as upstream; the fixpoint
+  terminates (0.02 s, PBS 376847) and every variant of the case matches
+  OCaml. kade_compare `fuzz-00083-oct-symnodom` is now same.
+- **Guard parameters through the reachability domains**: `views_domain`
+  (guarded state lists, `glb_list_with_and`, the "Non relational
+  properties" printing, the results without working-set variables, the
+  `--debugging-mode` dumps), `agents_domain`, `rules_domain`,
+  `communication` (guarded `StateList`), `parallel_bonds*`,
+  `site_across_bonds_domain*`, `covering_classes_main`, `counters_domain*`,
+  `side_effects_domain` (`(agent, site, (state, mvbdu))` targets),
+  `bdu_static_views` (the potential side-effect mvbdus are built once, in
+  `scan_rule_set`, before any rule: the hash-consing order, hence the node
+  ids of the `--debugging-mode` dumps, now match), `analyzer_headers`
+  (global working-set mvbdu, the `*_without_working_set_vars`
+  abstraction), `analyzer` main (profiling phases "Domains
+  initialization", "Initial state i", "Compute fixpoint of reachability
+  analysis", "Print result of reachability analysis", "Compute dynamic
+  table"; the new `StepKind`s), `translation_in_natural_language`,
+  `agent_trace`; the restriction mvbdu and the `*_for_guards` helpers are
+  gone, as upstream.
+- **Frontend**: working-set ids (`@rule-<ws>` guards added to the rules and
+  inits in `prepreprocess`, `working_set_valuations` in `preprocess`,
+  `rule_is_enabled_in_current_working_set`,
+  `rule_is_permanently_disabled_in_current_working_set`, `AstOrigin` of the
+  agents), `handler` / `print_handler` (agents dump), `list_tokens`,
+  `print_cckappa`, renames `get_constraint_list` /
+  `get_internal_constraint_list`.
+- **Influence map**: `filter_influence_high` drops the influences whose
+  rules are disabled in the working set (`rule_id N does not exist`
+  warnings and the Int_storage prints when an id is a variable).
+- **Export**: `compute_reachability_result` keeps main's error log (the
+  export's own warnings are dropped, as upstream) and takes the analysis'
+  bdu handler; `compute_compilation` logs "Ill-formed model" (export.ml
+  line 317) with the parse exception (`Malformed_Decl` printed as
+  `msg ^ Loc.to_string pos`, the new `stringlist_of_exception` case:
+  `Exn::MalformedDecl`) and raises it again; `export_to_json`: no default
+  origin and an empty local influence map for a model without rules and
+  variables; the conditionally dead agents give their rule ids as
+  `{"rule_id": n}` (`Ckappa_sig.rule_id_to_json`).
+- **Public data / remanent state**: agent positions with their
+  `ast_origin`, the new state fields.
+- **Positions**: every warning position remapped to the 9eab3046a
+  `__POS__` lines (tools `runs/17/d2/tools/posmap.py`, `stale.py`,
+  `stale2.py`, `ambig.py`).
+- **Upstream bugs** (UPSTREAM_BUGS.md, not reported upstream): UB-161
+  (Low, fixed in Rust through `UB-161.patch`, line-neutral: the new
+  `Misc_sa.inter_list_with_and` returns a decreasing list, the bug of
+  UB-51 again); UB-162 (Medium, reproduced: `build_bdu_test_pattern`
+  without `modified_agents`); UB-163 (Low, reproduced: the fixpoint loop
+  stops at a permanently disabled rule); UB-164 (Low, reproduced: the
+  parallel-bonds closure conjoins its entries, scc4). Tests pinned to the
+  upstream behaviour: `ub154_parallel_bonds.rs` (UB-164), `ub_b4_kasa.rs`
+  (the common_static error is no longer logged).
+- Patched oracle: `runs/17/d2/patched-17d2/bin` (PBS 376860; 97 patches
+  with UB-161; validate and selftest OK).
+
+### Gates (17d2)
+
+Settings as 17d with `SYNC_V=runs/17/d2/gates/outN`,
+`KNOWN_DIFFS_PATCHED_BIN=runs/17/d2/patched-17d2/bin` (driver
+`runs/17/d2/scripts/gates2.sh`):
+
+- Run 1 (build 376850; parts 376855–376859): 19 unexpected, all handled
+  (the ws guards of `prepreprocess`, the export's dropped warnings, the
+  influence-map working-set filter, the two pinned tests, the strays of the
+  new UB-161 files).
+- Run 2 (build 376899; testsA 376902, testsB 376903, rest1 376904, rest2
+  376905, rest3 376906): expected diff 4994, **unexpected 0**, now same
+  422; kasa-output 144 (kasa_agent 142, kasa_cli 2), kasa-stage 2.
+- Run 3 (build 377015; testsA 377017, testsB 377018, rest1 377019, rest2
+  377020, rest3 377021): **unexpected 0**; kasa_agent 487/487 now same,
+  integ_all 25/25, kade_compare 1/1, `oracle_frontend` and
+  `oracle_reachability` pass; left: kasa_cli `debug-safe`, `cm-safe` (the
+  `Malformed_Decl` text of the "Ill-formed model" warning, fixed after
+  run 3) and `oracle_influence` (timeout).
+- Run 4, final sources (build 377094: release, clippy 0 warnings, test
+  build; testsA 377123, testsB 377118 (4 h timeout instead of 3300 s,
+  `runs/17/d2/scripts/inflong.sh`), rest1 377119, rest2 377120, rest3
+  377108): expected diff 4812 (agents only), **unexpected diff 0**, now
+  same 604. integ 159/0, integ_all 277/0, kasa-cli 140/0, kade_compare
+  integration SAME 67, cli SAME 123, fuzz SAME 1764 DIFF 0, kasa agent
+  SAME 1545 DIFF 0, lockstep 57/57, agents cli 80/82 + 2 known, agent
+  stack direct 446/446, malformed 540/540, astfuzz 2000/2000 x2, cargo
+  test binaries 335 passed. `oracle_influence` timed out at 14000 s
+  in the OCaml oracle on `n_phos_sites_10` variant 0 (model set 275); split
+  over 26 jobs instead (KAPPA_KASA_SHARD i/8 x KAPPA_KASA_VARIANTS,
+  `runs/17/d2/scripts/infshard.sh`, PBS 377168–377179 and 377275–377288,
+  coverage `infcover.py`): no failure; every model set passes except
+  `n_phos_sites_8` (variants 0–3 still running when this was written;
+  variant 4 passed) and `n_phos_sites_10` (not finished: the OCaml oracle
+  alone takes more than 3.5 h per variant). Pruned with `check.py
+  --prune` (603 entries): left kasa-stage 1 (`oracle_influence::<exit
+  124>`) and agents 4812.
+- Workspace on the final sources (377110): `cargo clippy --workspace
+  --all-targets -- -D warnings` clean, wasm32 clippy of the 14 engine
+  crates clean, `KAPPA_ORACLE=none cargo test --workspace` 337 passed,
+  0 failed, 2 ignored; GUI workspace clippy clean (377137, after
+  `rust/gui/core` was adapted to the `(Loc, ast_origin option)` agent
+  positions).
+
+| Class | Step | after 17d | after 17d2 |
+|---|---|---|---|
+| kasa-output | 17d–17d2 | 565 | 0 |
+| kasa-stage | 17d–17d2 | 3 | 1 |
+| agents | 17f | 4847 | 4812 |
+| new-corpus | 17g | 1 | 0 |
+
+`oracle_influence` still times out, for a reason outside the port:
+since 9eab3046a the syntax-4 parser rejects the
+`examples/benchmarks/CMSB2017-KaDe-tool-paper/n_phos_sites/*.ka` models
+(`Malformed_Decl`, OCaml and Rust alike; before, they parsed with every
+rule "missaligned" and ignored, PBS 377011), so the test falls back to
+syntax 3 and analyses the real models (12k rules for `n_phos_sites_10`).
+Plain KaSa on `n_phos_sites_10 -syntax V3` takes 305 s and 20 GB in
+patched OCaml, 164 s and 13.7 GB in Rust (PBS 377162, 377161); the
+`oracle_kasa_influence` request (every stage, local maps) takes more than
+3.5 h per variant on the OCaml side. Also new in the example corpus: the
+`incremental-KaSa` benchmarks (korkut, wnt), about 1 h per model set. The
+test needs a model list without the largest `n_phos_sites` cases, not a
+code change.
+
+Performance (S4 cases of KaSa, KaDE, KaMoHa and KaSaAgent; Rust before
+the sync, `runs/11/s4b/bin-rust` at fa24e7da9, against Rust after 17d2,
+interleaved, 5 runs each, one 16-core job, PBS 377025,
+`runs/17/d2/s4k/`): KaDE `n_phos_sites_10` 2.40 → 2.41 s, with
+symmetries 19.53 → 19.47 s, KaSaAgent INIT + contact map + dead rules
+18.82 → 18.71 s, KaSa `big_1 -syntax 3` 2.05 → 2.03 s, symmetries
+unchanged, peak memory within 1%; KaSa reachability on TGF_21 0.82 →
+0.40 s (the 9eab3046a algorithm; patched OCaml 0.68 s, same output,
+PBS 377036). The `n_phos_sites_9`/`_10` KaSa rows and KaMoHa
+`ProjectParse` are faster only because the models no longer parse as
+syntax 4 (above).
+
 Last synced upstream commit: `7f8fd869c` (the rewrite's base).

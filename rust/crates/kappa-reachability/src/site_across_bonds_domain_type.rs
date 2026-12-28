@@ -178,16 +178,16 @@ pub fn project2((x, y): &PairAgentsSitesStates) -> ((CAgentName, CSiteName, CSit
     (project(x), project(y))
 }
 
-/// `print_guard_mvbdu parameters error handler kappa_handler mvbdu restriction_bdu`
+/// `print_guard_mvbdu parameters error bdu_handler kappa_handler mvbdu`
 pub fn print_guard_mvbdu(
     parameters: &Parameters,
     error: Errors,
     handler: BduHandler,
     kappa_handler: &KappaHandler,
     mvbdu: &Mvbdu,
-    restriction_bdu: &Mvbdu,
 ) -> (Errors, BduHandler) {
-    let (error, handler, is_true) = ck::mvbdu_is_true_for_guards(parameters, handler, error, mvbdu, restriction_bdu);
+    let (error, handler, bdu_true) = views_bdu::mvbdu_true(parameters, handler, error);
+    let is_true = views_bdu::equal(mvbdu, &bdu_true);
     if is_true {
         (error, handler)
     } else {
@@ -213,7 +213,6 @@ fn print_site_across_bonds_domain_raw(
     agent_id2: sg::AgentId,
     site_type2b: CSiteName,
     pattern: &sg::T,
-    restriction_bdu: &Mvbdu,
 ) -> (Errors, BduHandler) {
     let error = if final_result {
         let error = sg::print(log, parameters, error, pattern);
@@ -281,7 +280,7 @@ fn print_site_across_bonds_domain_raw(
                 lfprintf!(log, ",");
             }
             let error = sg::print(log, parameters, error, &pattern);
-            let (error, handler) = print_guard_mvbdu(parameters, error, handler, kappa_handler, mvbdu, restriction_bdu);
+            let (error, handler) = print_guard_mvbdu(parameters, error, handler, kappa_handler, mvbdu);
             (error, handler, true)
         });
     if final_result {
@@ -307,7 +306,6 @@ fn print_site_across_bonds_domain_natural_language(
     site_type1: CSiteName,
     agent_type2: CAgentName,
     site_type2: CSiteName,
-    restriction_bdu: &Mvbdu,
 ) -> (Errors, BduHandler) {
     lfprintf!(
         log,
@@ -341,22 +339,22 @@ fn print_site_across_bonds_domain_natural_language(
                             convert_single(parameters, error, kappa_handler, (agent_type2, site_type2, *state));
                         (error, statey)
                     } else {
-                        warn(parameters, error, pos(455), "", Exn::Exit, String::new())
+                        warn(parameters, error, pos(454), "", Exn::Exit, String::new())
                     }
                 }
-                CSiteOrGuardP::GuardP(_) => warn(parameters, error, pos(458), "", Exn::Exit, String::new()),
+                CSiteOrGuardP::GuardP(_) => warn(parameters, error, pos(457), "", Exn::Exit, String::new()),
             };
             lfprintf!(log, "%s", string.as_str());
             (error, true)
         });
-        let (error, handler) = print_guard_mvbdu(parameters, error, handler, kappa_handler, mvbdu, restriction_bdu);
+        let (error, handler) = print_guard_mvbdu(parameters, error, handler, kappa_handler, mvbdu);
         loggers::print_newline(log);
         (error, handler)
     })
 }
 
 /// `print_site_across_bonds_domain ?verbose ?sparse ?final_result ?dump_any
-/// parameters error kappa_handler handler tuple mvbdu restriction_bdu`
+/// parameters error kappa_handler bdu_handler tuple mvbdu`
 #[allow(clippy::too_many_arguments)]
 pub fn print_site_across_bonds_domain(
     sparse: bool,
@@ -367,10 +365,11 @@ pub fn print_site_across_bonds_domain(
     handler: BduHandler,
     tuple: &PairAgentSitesState,
     mvbdu: &Mvbdu,
-    restriction_bdu: &Mvbdu,
 ) -> (Errors, BduHandler) {
     let prefix = get_prefix(parameters);
     let log = get_logger(parameters);
+    let (error, handler, bdu_true) = views_bdu::mvbdu_true(parameters, handler, error);
+    let (error, handler, bdu_false) = views_bdu::mvbdu_false(parameters, handler, error);
     let nsites = handler::get_nsites(kappa_handler);
     let ((agent_type1, site_type1, site_type1b, _), (agent_type2, site_type2, site_type2b, _)) = *tuple;
     let (error, (agent1, site1, site1b, _, agent2, site2, site2b, _)) =
@@ -389,8 +388,11 @@ pub fn print_site_across_bonds_domain(
     if non_relational {
         return (error, handler);
     }
-    let (error, handler, is_true) = ck::mvbdu_is_true_for_guards(parameters, handler, error, mvbdu, restriction_bdu);
-    if is_true {
+    // the false mvbdu is no longer printed either (9eab3046a)
+    // (17d2, uncommitted)
+    let is_true = views_bdu::equal(mvbdu, &bdu_true);
+    let is_false = views_bdu::equal(mvbdu, &bdu_false);
+    if is_true || is_false {
         return (error, handler);
     }
     let threshold = nsites - 1;
@@ -417,7 +419,6 @@ pub fn print_site_across_bonds_domain(
                 agent_id2,
                 site_type2b,
                 &pattern,
-                restriction_bdu,
             )
         }
         ReachabilityOutput::NaturalLanguage => print_site_across_bonds_domain_natural_language(
@@ -434,7 +435,6 @@ pub fn print_site_across_bonds_domain(
             site_type1,
             agent_type2,
             site_type2,
-            restriction_bdu,
         ),
     }
 }
@@ -464,7 +464,6 @@ pub fn add_link(
     pair: &PairAgentSitesState,
     mvbdu: &Mvbdu,
     store_result: PairAgentSitesStateMap<Mvbdu>,
-    restriction_mvbdu: &Mvbdu,
 ) -> (Errors, BduHandler, PairAgentSitesStateMap<Mvbdu>) {
     let (error, bdu_old) = get_mvbdu_from_tuple_pair(parameter, error, pair, bdu_false, &store_result);
     let (error, handler, new_bdu) = views_bdu::mvbdu_or(parameter, handler, error, &bdu_old, mvbdu);
@@ -479,7 +478,6 @@ pub fn add_link(
             handler,
             pair,
             mvbdu,
-            restriction_mvbdu,
         )
     } else {
         (error, handler)
@@ -515,7 +513,8 @@ pub fn check(
 ) -> (Errors, BduHandler, bool) {
     let (error, bdu_old) = get_mvbdu_from_tuple_pair(parameters, error, pair, bdu_false, store_result);
     let (error, handler, new_bdu) = views_bdu::mvbdu_and(parameters, handler, error, &bdu_old, mvbdu);
-    if views_bdu::equal(&new_bdu, bdu_false) {
+    let (error, handler, mvbdu_false) = views_bdu::mvbdu_false(parameters, handler, error);
+    if views_bdu::equal(&new_bdu, &mvbdu_false) {
         (error, handler, false)
     } else {
         (error, handler, true)
@@ -536,7 +535,6 @@ pub fn add_link_and_check(
     mvbdu: &Mvbdu,
     modified_sites: SiteWorkingList,
     store_result: PairAgentSitesStateMap<Mvbdu>,
-    restriction_mvbdu: &Mvbdu,
 ) -> (Errors, bool, BduHandler, SiteWorkingList, PairAgentSitesStateMap<Mvbdu>) {
     let (error, bdu_old) = get_mvbdu_from_tuple_pair(parameter, error, x, bdu_false, &store_result);
     let (error, handler, new_bdu) = views_bdu::mvbdu_or(parameter, handler, error, &bdu_old, mvbdu);
@@ -557,13 +555,12 @@ pub fn add_link_and_check(
             handler,
             x,
             mvbdu,
-            restriction_mvbdu,
         )
     } else {
         (error, handler)
     };
     let (error, store_result) = map::add_or_overwrite(parameter, error, *x, new_bdu, &store_result);
     let (error2, modified_sites) = add_sites_from_tuples(parameter, error.clone(), x, modified_sites);
-    let error = check_point(parameter, error, error2, pos(645), "", Exn::Exit);
+    let error = check_point(parameter, error, error2, pos(654), "", Exn::Exit);
     (error, true, handler, modified_sites, store_result)
 }

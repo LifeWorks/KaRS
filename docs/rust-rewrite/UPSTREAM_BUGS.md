@@ -1,6 +1,6 @@
 # Upstream KappaTools bugs found during the Rust rewrite
 
-Status (end of the rewrite, 2026-12-25; updated 2026-12-26 (ub155, 2117e3d42)): **141 entries; 136 fixed in Rust, 0 open, 3 with nothing to fix, 2 not fixed by decision, UB-104 and UB-156 (ub104, 222fed15f).** Fixed: every entry whose row below says "fixed in Rust" (commits from 7c8b2aa5a to 08ed64bb9, listed in PLAN.md §11, "After Phase 10"; UB-155, UB-154 and UB-130 in batch ub155 (2117e3d42)). Nothing to fix: UB-30 (not a bug any more: its cause was UB-18), UB-37 (Rust already equivalent to the fix) and UB-69 (not a bug). Not fixed by decision (ub104, 222fed15f): UB-104 (re-rated None after an audit: `site_test_bound` is not lost, and the only arcs it hides start from rules that can never apply, so the upstream output is the sound one; KaSa and KaSim evidence in its entry) and UB-156 (Low, latent: wrong id offsets in the dead-quark products of the influence map, reachable only through a UB-104 fix). Fixed in batch ub155 (ub155, 2117e3d42): UB-155 (Medium; KaStor's canonical form of a story was empty whenever two causes tied, so non-isomorphic stories were merged; exact canonical form), UB-154 (Medium; found live on the `Fst` side: a non-parallel pair dropped, so an unsound "always parallel" line; KaSim evidence for every changed line) with UB-130 (Low). The GitHub issue of UB-104 (#89) can be closed as "won't fix" with the evidence of its entry (ub104, 222fed15f) (UB-156 is #141); #115 (UB-130), #139 (UB-154) and #140 (UB-155) are closed; every other issue is closed. Triaged 2026-12-22 (severity, affected outputs, Rust location, complete fix, fix order). Added (17c, 856303c8f): UB-157 (High), UB-158 (Low), UB-159 (Cosmetic), UB-160 (Low), new in upstream 9eab3046a, reproduced in Rust, not fixed (main session decides; not reported upstream). Since (17d, 03f5753b6): 145 entries, 137 fixed in Rust: UB-157 fixed through the known-diff mechanism (`UB-157.patch`, line-neutral; the check is kept for counter tests in a rule's right-hand side); UB-158, UB-159, UB-160 still reproduced; no new entry in 17d.
+Status (end of the rewrite, 2026-12-25; updated 2026-12-26 (ub155, 2117e3d42)): **141 entries; 136 fixed in Rust, 0 open, 3 with nothing to fix, 2 not fixed by decision, UB-104 and UB-156 (ub104, 222fed15f).** Fixed: every entry whose row below says "fixed in Rust" (commits from 7c8b2aa5a to 08ed64bb9, listed in PLAN.md §11, "After Phase 10"; UB-155, UB-154 and UB-130 in batch ub155 (2117e3d42)). Nothing to fix: UB-30 (not a bug any more: its cause was UB-18), UB-37 (Rust already equivalent to the fix) and UB-69 (not a bug). Not fixed by decision (ub104, 222fed15f): UB-104 (re-rated None after an audit: `site_test_bound` is not lost, and the only arcs it hides start from rules that can never apply, so the upstream output is the sound one; KaSa and KaSim evidence in its entry) and UB-156 (Low, latent: wrong id offsets in the dead-quark products of the influence map, reachable only through a UB-104 fix). Fixed in batch ub155 (ub155, 2117e3d42): UB-155 (Medium; KaStor's canonical form of a story was empty whenever two causes tied, so non-isomorphic stories were merged; exact canonical form), UB-154 (Medium; found live on the `Fst` side: a non-parallel pair dropped, so an unsound "always parallel" line; KaSim evidence for every changed line) with UB-130 (Low). The GitHub issue of UB-104 (#89) can be closed as "won't fix" with the evidence of its entry (ub104, 222fed15f) (UB-156 is #141); #115 (UB-130), #139 (UB-154) and #140 (UB-155) are closed; every other issue is closed. Triaged 2026-12-22 (severity, affected outputs, Rust location, complete fix, fix order). Added (17c, 856303c8f): UB-157 (High), UB-158 (Low), UB-159 (Cosmetic), UB-160 (Low), new in upstream 9eab3046a, reproduced in Rust, not fixed (main session decides; not reported upstream). Since (17d, 03f5753b6): 145 entries, 137 fixed in Rust: UB-157 fixed through the known-diff mechanism (`UB-157.patch`, line-neutral; the check is kept for counter tests in a rule's right-hand side); UB-158, UB-159, UB-160 still reproduced; no new entry in 17d. Added (17d2, uncommitted): UB-161 (Low, fixed in Rust through `UB-161.patch`), UB-162 (Medium), UB-163 (Low) and UB-164 (Low), new in upstream 9eab3046a, reproduced (149 entries).
 
 The rewrite first reproduced OCaml bit for bit (PLAN.md, decision 2), so
 the Rust port reproduced every bug below *on purpose*, and a differential
@@ -196,6 +196,10 @@ Counts: High 9, Medium 23, Low 104, Cosmetic 7, None 2; 145 entries (UB-157 High
 | UB-158 | Low | KaSa (and KaSaAgent's file parse) on a syntax-4 file that fails the new parser checks: uncaught `Malformed_Decl` (`Fatal error: exception Kappa_data_structures.ExceptionDefn.Malformed_Decl(_)`, exit 2), no message, no location | `kasa/export.rs get_ast_from_list_of_files` (reproduced) | S | UB-157; new in upstream 9eab3046a (17c); not fixed |
 | UB-159 | Cosmetic | KaSim, KaSa, KaDE with syntax 3: each `%init` of a `%working_set` block prints `adding init` on stdout (debug print) | `kappa-grammar/parser3.rs` (working_set INIT; logged by `driver::get_ast_from_list_of_files`) (reproduced) | S | new in upstream 9eab3046a (17c); not fixed |
 | UB-160 | Low | the syntax-4 parser checks of `%var`, `%obs`, `%init` expressions, `%conflict`, `%config`: located at the whole file (`File "m.ka", lines 1-N, characters 0-0:`) | `kappa-grammar/v4_checks.rs get_pos_sentence` (reproduced) | S | UB-157; new in upstream 9eab3046a (17c); not fixed |
+| UB-161 | Low | KaSa reachability (views domain): the intersection of the guarded state lists (`glb_list_with_and`) comes out decreasing, so the chained glb of a precondition drops common states (the bug of UB-51, again, in the new `Misc_sa.inter_list_with_and`) | `kappa-toolset/misc_sa.rs inter_list_with_and` (fixed: increasing) | S | UB-51; new in upstream 9eab3046a (17d2, uncommitted); fixed in Rust (`UB-161.patch`) |
+| UB-162 | Medium | KaSa reachability (views domain): the precondition of a path without steps (`precondition_empty_pattern`) never tests the pattern: `build_bdu_test_pattern` is called without `modified_agents`, so its list is always empty, the conjunction stays `true`, and the answer is `Val []` with the warning "state is empty" | `kappa-reachability/views_domain.rs build_bdu_test_pattern`, `precondition_empty_aux` (reproduced) | S | new in upstream 9eab3046a (17d2, uncommitted); not fixed |
+| UB-163 | Low | KaSa reachability: the fixpoint loop stops at the first rule of the working list that is permanently disabled in the current working set (`if b then error, static, dynamic` ends the recursion), so the rules still waiting are never applied | `kappa-reachability/analyzer.rs main` (reproduced) | S | new in upstream 9eab3046a (17d2, uncommitted); not fixed |
+| UB-164 | Low | KaSa reachability (parallel-bonds domain): the closure no longer proves a pair of bonds parallel when another entry of the closure does not (scc4: the y-z pair of an x dimer gets no value, so no line for it and a potential polymer that the base version excluded) | `kappa-reachability/parallel_bonds.rs apply_gen` (closure fold; reproduced) | S | UB-154; new in upstream 9eab3046a (17d2, uncommitted); not fixed |
 
 ## Proposed fix order
 
@@ -2044,6 +2048,46 @@ known diff).
 - **Fix:** locate `DECLARE`/`OBS` by their label, `INIT` by its mixture or expression.
 - **Status:** **not fixed (reproduced)** (17c, 856303c8f).
 - **Fix size:** S. **Depends on / group:** UB-157.
+
+## UB-161: `Misc_sa.inter_list_with_and` returns a decreasing list (Low) (17d2, uncommitted)
+
+- **Severity:** Low: lost precision in the views domain (the same reach as UB-51).
+- **Affects:** KaSa's reachability analysis (views domain): the refinement of a precondition chains two glbs (`glb_list_with_and answer_contact_map (glb_list_with_and new_answer former_answer)`).
+- **OCaml:** upstream 9eab3046a tags the states of a precondition with a guard mvbdu, and `Usual_domains.glb_list_with_and` replaces `glb_list`. It calls `Misc_sa.inter_list_with_and`, which reverses the result of `rev_inter_list_with_and`; that one already reverses its accumulator, so the intersection of two increasing lists is decreasing, and the next merge walk drops common elements. UB-51 fixed the same pattern in `rev_inter_list`.
+- **Rust:** fixed, `rust/crates/kappa-toolset/src/misc_sa.rs` `inter_list_with_and` returns the increasing list; `kappa-reachability/src/usual_domains.rs` `glb_list_with_and`.
+- **Fix:** `rev_inter_list_with_and` returns its accumulator (decreasing), so `inter_list_with_and` is increasing. OCaml: `dev/oracle/known_diffs/UB-161.patch` (misc_sa.ml, 1 line for 1, line-neutral); `UB-161.json` (strict, `patched_kasa`).
+- **Status:** **fixed in Rust (17d2, uncommitted)**, through the known-diff mechanism.
+- **Fix size:** S. **Depends on / group:** UB-51.
+
+## UB-162: the precondition of a path without steps never tests the pattern (Medium) (17d2, uncommitted)
+
+- **Severity:** Medium: the answer for such a path is the empty list of states, with a spurious warning.
+- **Affects:** KaSa's reachability analysis (views domain): `precondition_empty_pattern`, used by `maybe_reachable` (the influence-map refinement and the pattern queries).
+- **OCaml:** upstream 9eab3046a makes `build_bdu_test_pattern` collect only the agents with a new covering class in `?modified_agents` (an incremental filter). Its only caller, `precondition_empty_aux`, does not pass `modified_agents`, so every agent is skipped and the list is empty. The conjunction then stays `bdu_true`, `extensional_of_mvbdu` gives one empty assignment, which raises "state is empty", and the result is `Val []`.
+- **Rust:** reproduced, `rust/crates/kappa-reachability/src/views_domain.rs` `build_bdu_test_pattern` (with `modified_agents: None`) and `precondition_empty_aux`.
+- **Fix:** with no `modified_agents`, keep every agent (the behaviour before 9eab3046a).
+- **Status:** **not fixed (reproduced)** (17d2, uncommitted).
+- **Fix size:** S. **Depends on / group:** none.
+
+## UB-163: the fixpoint iteration stops at a permanently disabled rule (Low) (17d2, uncommitted)
+
+- **Severity:** Low: needs a `%working_set` whose rule is permanently disabled; then the analysis stops before the fixpoint (unsound: the rules still in the working list are never applied).
+- **Affects:** KaSa's reachability analysis (`Analyzer.main`).
+- **OCaml:** in the loop over `Domain.next_rule`, `if b then error, static, dynamic` (b: `rule_is_permanently_disabled_in_current_working_set`) returns from the recursive `aux` instead of calling `aux error dynamic` again.
+- **Rust:** reproduced, `rust/crates/kappa-reachability/src/analyzer.rs` `main` (`break`).
+- **Fix:** skip the rule and go on (`aux error dynamic`).
+- **Status:** **not fixed (reproduced)** (17d2, uncommitted).
+- **Fix size:** S. **Depends on / group:** none.
+
+## UB-164: the parallel-bonds closure conjoins its entries (Low) (17d2, uncommitted)
+
+- **Severity:** Low: lost precision (sound): a pair of bonds that the closure proved parallel gets no value.
+- **Affects:** KaSa's parallel-bonds domain (pairs of bonds, `--compute-potential-cycles`).
+- **OCaml:** upstream 9eab3046a turned the values of the domain into mvbdus over the guards. In `apply_gen`, the closure fold (`aux`/`aux2`, "TO DO USE THE GUARDS") now starts from `mvbdu_true` and conjoins `can_only_be_parallel_bond` (the parallel part of each stored value) over every matching closure entry, where the base version stopped at the first entry that proves the pair parallel (`if is_parallel_bond then true`). One entry that is not parallel then makes the conjunction empty; an entry with no stored value resets it to `mvbdu_true`. On `tests/integration/scc/scc4/scc4.ka` the line `R(y[z.R],z[y.R]) => [ ... ]` is gone and `--compute-potential-cycles` reports `(R,z)--(R,y)`, which the base version (with the UB-154 fix) excluded. The patched OCaml (with `UB-154.patch`) prints the same.
+- **Rust:** reproduced, `rust/crates/kappa-reachability/src/parallel_bonds.rs` (`apply_gen`); `kasa/tests/ub154_parallel_bonds.rs` `ub154_closure_keeps_the_dimer_precision` now pins the upstream output.
+- **Fix:** a disjunction over the entries (the guards under which one entry proves the pair parallel), as in the base version.
+- **Status:** **not fixed (reproduced)** (17d2, uncommitted). The cause is read from the code; not yet confirmed by a patched build.
+- **Fix size:** S. **Depends on / group:** UB-154.
 
 ## Not bugs (recorded so they are not "fixed" by mistake)
 

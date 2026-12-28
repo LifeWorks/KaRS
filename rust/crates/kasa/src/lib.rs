@@ -231,16 +231,16 @@ fn main_body(args: &[String], input: &mut Vec<String>, start_time: f64, oracle: 
         // it: the oracle dump below sees the state before the section, as
         // OCaml's)
         let mut st = state.clone();
-        // `Export_to_KaSa.get_constraints_list` is the internal one
+        // `Export_to_KaSa.get_constraint_list` is the internal one
         if b.backdoor_nbr_of_constraints {
             let constraints;
-            (st, constraints) = export::get_internal_constraints_list(st)?;
+            (st, constraints) = export::get_internal_constraint_list(st)?;
             let n: usize = constraints.iter().map(|(_, l)| l.len()).sum();
             fprintf(log, "%i", &mut [Arg::I(n as i64)]);
         }
         if b.backdoor_nbr_of_nr_constraints {
             let constraints;
-            (st, constraints) = export::get_internal_constraints_list(st)?;
+            (st, constraints) = export::get_internal_constraint_list(st)?;
             let n: usize = constraints
                 .iter()
                 .map(|(x, l)| if x != "Views domain - non relational properties" { l.len() } else { 0 })

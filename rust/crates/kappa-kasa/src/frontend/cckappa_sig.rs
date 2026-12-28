@@ -33,6 +33,8 @@ pub type GuardPDic = DictionaryOfGuards<(), ()>;
 #[derive(Debug, Clone)]
 pub struct KappaHandler {
     pub nrules: i64,
+    /// (17d2, uncommitted)
+    pub ninits: i64,
     pub nvars: i64,
     pub nagents: CAgentName,
     /// highest number of sites of any agent
@@ -41,13 +43,28 @@ pub struct KappaHandler {
     pub agents_dic: AgentDic,
     /// the positions as a persistent list (OCaml conses one per
     /// occurrence: a `Vec` copy would be quadratic)
-    pub agents_annotation: NearlyInf<(String, kappa_params::plist::PList<Loc>)>,
+    /// each position with the rule or initial state it comes from
+    /// (17d2, uncommitted)
+    pub agents_annotation: NearlyInf<(String, kappa_params::plist::PList<(Loc, Option<AgentOrigin>)>)>,
     pub interface_constraints: NearlyInf<AgentSpecification>,
     pub sites: NearlyInf<SiteDic>,
     pub states_dic: AgentSiteStorage<StateDic>,
     pub dual: AgentSiteStateStorage<(CAgentName, CSiteName, CState)>,
     pub guard_parameters_dic: GuardPDic,
+    /// `rules_label_map`: rule label -> rule id (17d2, uncommitted)
+    pub rules_label_map: kappa_ds::map::Map<String, ck::CRuleId>,
 }
+
+/// `('rule_id, 'init_id) Public_data.ast_origin` (17d2, uncommitted)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AstOrigin<R, I> {
+    FromRule(R),
+    FromInit(I),
+}
+
+/// the origin of an agent occurrence (`(c_rule_id, int) ast_origin`)
+/// (17d2, uncommitted)
+pub type AgentOrigin = AstOrigin<ck::CRuleId, i64>;
 
 /// `'a interval`
 pub type Interval<A> = ck::Interval<A>;
@@ -200,6 +217,8 @@ pub struct EnrichedRule {
     pub e_rule_label_dot: Option<(String, Position)>,
     pub e_rule_initial_direction: ck::Direction,
     pub e_rule_guard_string: Option<Guard<String>>,
+    /// (17d2, uncommitted)
+    pub e_rule_working_set_id: Option<i64>,
     pub e_rule_rule: ck::Rule<ck::Mixture>,
     pub e_rule_c_rule: Rule,
 }
@@ -208,10 +227,14 @@ pub struct EnrichedRule {
 #[derive(Debug, Clone)]
 pub struct EnrichedInit {
     pub e_init_guard: Option<Guard<CGuardParameter>>,
+    /// (17d2, uncommitted)
+    pub e_init_working_set_id: Option<i64>,
     pub e_init_factor: AlgExpr<ck::Mixture, String>,
     pub e_init_c_factor: AlgExpr<Mixture, String>,
     pub e_init_mixture: ck::Mixture,
     pub e_init_c_mixture: Mixture,
+    /// (17d2, uncommitted)
+    pub e_init_position: Loc,
 }
 
 /// `compil`
@@ -221,6 +244,9 @@ pub struct Compil {
     pub signatures: NearlyInf<AgentSig>,
     pub counter_default: kappa_ds::map::Map<(CAgentName, CSiteName), Option<CState>>,
     pub rules: NearlyInf<EnrichedRule>,
+    /// working-set index -> its Boolean guard parameter and whether it is
+    /// enabled (`None`: permanently disabled) (17d2, uncommitted)
+    pub working_set_valuations: kappa_ds::map::Map<i64, (CGuardParameter, Option<bool>)>,
     pub observables: NearlyInf<Annoted<AlgExpr<Mixture, String>>>,
     pub init: NearlyInf<EnrichedInit>,
     pub perturbations: NearlyInf<ck::Perturbation<Mixture, Rule>>,
@@ -256,6 +282,7 @@ pub fn dummy_init(parameters: &Parameters, error: Errors) -> (Errors, EnrichedIn
         error,
         EnrichedInit {
             e_init_guard: None,
+            e_init_working_set_id: None,
             e_init_factor: AlgExpr::Const(Nbr::I(0)),
             e_init_c_factor: AlgExpr::Const(Nbr::I(0)),
             e_init_mixture: ck::Mixture::EmptyMix,
@@ -266,6 +293,7 @@ pub fn dummy_init(parameters: &Parameters, error: Errors) -> (Errors, EnrichedIn
                 plus: Vec::new(),
                 dot: Vec::new(),
             },
+            e_init_position: Loc::dummy(),
         },
     )
 }
@@ -292,7 +320,7 @@ pub fn join_port(
         let (error, site_free) = match (a.site_free, b.site_free) {
             (None, x) | (x, None) => (error, x),
             (Some(b1), Some(b2)) if b1 == b2 => (error, a.site_free),
-            (Some(_), Some(_)) => warn(parameters, error, pos(273), "", Exn::Exit, None),
+            (Some(_), Some(_)) => warn(parameters, error, pos(285), "", Exn::Exit, None),
         };
         let site_state = Interval {
             min: std::cmp::max(a.site_state.min, b.site_state.min),
@@ -307,7 +335,7 @@ pub fn join_port(
             },
         )
     } else {
-        warn(parameters, error, pos(283), "", Exn::Exit, a.clone())
+        warn(parameters, error, pos(295), "", Exn::Exit, a.clone())
     }
 }
 
@@ -361,7 +389,7 @@ pub fn join_proper_agent(
             },
         )
     } else {
-        warn(parameters, error, pos(317), "", Exn::Exit, agent1.clone())
+        warn(parameters, error, pos(329), "", Exn::Exit, agent1.clone())
     }
 }
 
@@ -398,7 +426,7 @@ pub fn join_props(
     map1: &SiteMap<SiteType<Option<String>, (), ()>>,
     map2: &SiteMap<SiteType<Option<String>, (), ()>>,
 ) -> (Errors, SiteMap<SiteType<Option<String>, (), ()>>) {
-    join_equal(parameters, error, map1, map2, 326)
+    join_equal(parameters, error, map1, map2, 338)
 }
 
 /// `join_bonds' parameters error map1 map2`
@@ -461,7 +489,7 @@ pub fn join_agent(
         (
             Agent::Agent(_) | Agent::DeadAgent(..) | Agent::UnknownAgent(..),
             Agent::Agent(_) | Agent::DeadAgent(..) | Agent::UnknownAgent(..),
-        ) => warn(parameters, error, pos(366), "", Exn::Exit, agent1.clone()),
+        ) => warn(parameters, error, pos(378), "", Exn::Exit, agent1.clone()),
     }
 }
 
@@ -484,7 +512,7 @@ pub fn join_views(
             };
             let (error2, v) =
                 QuickNearlyInfImperatif::set(parameters, error.clone(), id, agent3, v)?;
-            let error = check_point(parameters, error, error2, pos(386), "", Exn::Exit);
+            let error = check_point(parameters, error, error2, pos(398), "", Exn::Exit);
             Ok((error, v))
         },
         views1,
@@ -506,11 +534,11 @@ pub fn join_bonds(
             let (error, b2) = QuickNearlyInfImperatif::unsafe_get(parameters, error, id, bond2)?;
             let (error, bond3) = match b2 {
                 None => (error, b1),
-                Some(b2) => join_equal(parameters, error, &b1, &b2, 412),
+                Some(b2) => join_equal(parameters, error, &b1, &b2, 424),
             };
             let (error2, b) =
                 QuickNearlyInfImperatif::set(parameters, error.clone(), id, bond3, b)?;
-            let error = check_point(parameters, error, error2, pos(420), "", Exn::Exit);
+            let error = check_point(parameters, error, error2, pos(432), "", Exn::Exit);
             Ok((error, b))
         },
         bond1,
@@ -655,7 +683,7 @@ pub fn rename_views(
             let (error, agent) = rename_agent(parameters, error, f, &agent);
             let (error2, v) =
                 QuickNearlyInfImperatif::set(parameters, error.clone(), id, agent, v)?;
-            let error = check_point(parameters, error, error2, pos(513), "", Exn::Exit);
+            let error = check_point(parameters, error, error2, pos(525), "", Exn::Exit);
             Ok((error, v))
         },
         views,
@@ -686,7 +714,7 @@ pub fn rename_bonds(
             );
             let (error2, map) =
                 QuickNearlyInfImperatif::set(parameters, error.clone(), key, value, map)?;
-            let error = check_point(parameters, error, error2, pos(544), "", Exn::Exit);
+            let error = check_point(parameters, error, error2, pos(556), "", Exn::Exit);
             Ok((error, map))
         },
         bonds,
@@ -753,24 +781,24 @@ pub fn join_mixture(
         check_point(parameters, error, error2, pos(line), "", Exn::Exit)
     };
     let (error2, mixture1) = rename_mixture(parameters, error.clone(), f, mixture1);
-    let error = cp(error, error2, 575);
+    let error = cp(error, error2, 587);
     let (error2, mixture2) = rename_mixture(parameters, error.clone(), g, mixture2);
-    let error = cp(error, error2, 579);
+    let error = cp(error, error2, 591);
     let (error2, c_mixture) = ck::join_mixture(
         parameters,
         error.clone(),
         &mixture1.c_mixture,
         &mixture2.c_mixture,
     );
-    let error = cp(error, error2, 586);
+    let error = cp(error, error2, 598);
     let (error2, views) = join_views(parameters, error.clone(), &mixture1.views, &mixture2.views);
-    let error = cp(error, error2, 592);
+    let error = cp(error, error2, 604);
     let (error2, bonds) = join_bonds(parameters, error.clone(), &mixture1.bonds, &mixture2.bonds);
     let error = cp(error, error2, 598);
     let (error2, plus) = join_rel(error.clone(), &mixture1.plus, &mixture2.plus);
-    let error = cp(error, error2, 602);
+    let error = cp(error, error2, 614);
     let (error2, dot) = join_rel(error.clone(), &mixture1.dot, &mixture2.dot);
-    let error = cp(error, error2, 606);
+    let error = cp(error, error2, 618);
     (
         error,
         Mixture {
@@ -807,7 +835,7 @@ pub fn get_state_port_interval(
     agent_interface: &Interface<Interval<CState>>,
 ) -> (Errors, IntervalPort) {
     match wmap::find_option_without_logs(parameters, error, &site, agent_interface) {
-        (error, None) => warn(parameters, error, pos(637), "", Exn::Exit, empty_port(site)),
+        (error, None) => warn(parameters, error, pos(649), "", Exn::Exit, empty_port(site)),
         (error, Some(value)) => (error, value),
     }
 }
@@ -864,7 +892,7 @@ pub fn add_port(
         warn(
             parameters,
             error,
-            pos(669),
+            pos(681),
             "incompatible states",
             Exn::Exit,
             empty_port(site),
@@ -897,9 +925,135 @@ pub fn add_agent_interface(
         parameters,
         error,
         error2,
-        pos(685),
+        pos(697),
         "this agent interface is already used",
         Exn::Exit,
     );
     (error, agent_interface)
+}
+
+// ---------------------------------------------------------------------------
+// WORKING SETS (17d2, uncommitted)
+
+/// `working_set_id_of_rule_id parameters error rule_id compilation`
+pub fn working_set_id_of_rule_id(
+    parameters: &Parameters,
+    error: Errors,
+    rule_id: ck::CRuleId,
+    compilation: &Compil,
+) -> (Errors, Option<i64>) {
+    match ok(kappa_toolset::int_storage::NearlyInfImperatif::get(parameters, error, rule_id, &compilation.rules)) {
+        (error, None) => warn(
+            parameters,
+            error,
+            pos(708),
+            &format!("rule_id {} does not exist", ck::string_of_rule_id(rule_id)),
+            Exn::Exit,
+            None,
+        ),
+        (error, Some(rule_info)) => (error, rule_info.e_rule_working_set_id),
+    }
+}
+
+/// `working_set_id_of_init_id parameters error init_id compilation`
+pub fn working_set_id_of_init_id(
+    parameters: &Parameters,
+    error: Errors,
+    init_id: i64,
+    compilation: &Compil,
+) -> (Errors, Option<i64>) {
+    match ok(kappa_toolset::int_storage::NearlyInfImperatif::get(parameters, error, init_id, &compilation.init)) {
+        (error, None) => warn(
+            parameters,
+            error,
+            pos(721),
+            &format!("init_id {init_id} does not exist"),
+            Exn::Exit,
+            None,
+        ),
+        (error, Some(info)) => (error, info.e_init_working_set_id),
+    }
+}
+
+/// `rule_is_enabled_in_current_working_set parameters error rule_id compilation`
+pub fn rule_is_enabled_in_current_working_set(
+    parameters: &Parameters,
+    error: Errors,
+    rule_id: ck::CRuleId,
+    compilation: &Compil,
+) -> (Errors, bool) {
+    match working_set_id_of_rule_id(parameters, error, rule_id, compilation) {
+        // rules that are not in the working set are always enabled
+        (error, None) => (error, true),
+        (error, Some(ws_id)) => match compilation.working_set_valuations.find_option(&ws_id) {
+            // permanently disabled
+            None => warn(parameters, error, pos(738), "", Exn::Exit, false),
+            Some((_, None)) => (error, false),
+            Some((_, Some(b))) => (error, *b),
+        },
+    }
+}
+
+/// `rule_is_permanently_disabled_in_current_working_set parameters error
+/// rule_id compilation`
+pub fn rule_is_permanently_disabled_in_current_working_set(
+    parameters: &Parameters,
+    error: Errors,
+    rule_id: ck::CRuleId,
+    compilation: &Compil,
+) -> (Errors, bool) {
+    match working_set_id_of_rule_id(parameters, error, rule_id, compilation) {
+        (error, None) => (error, false),
+        (error, Some(ws_id)) => (error, compilation.working_set_valuations.find_option(&ws_id).is_none()),
+    }
+}
+
+/// `is_ws_permanently_disabled parameters error ws_id compilation`
+pub fn is_ws_permanently_disabled(
+    parameters: &Parameters,
+    error: Errors,
+    ws_id: i64,
+    compilation: &Compil,
+) -> (Errors, bool) {
+    match compilation.working_set_valuations.find_option(&ws_id) {
+        // should not exist
+        None => warn(parameters, error, pos(762), "", Exn::Exit, true),
+        // permanently disabled
+        Some((_, None)) => (error, true),
+        Some((_, Some(_))) => (error, false),
+    }
+}
+
+/// `init_is_enabled_in_current_working_set parameters error init_id compilation`
+pub fn init_is_enabled_in_current_working_set(
+    parameters: &Parameters,
+    error: Errors,
+    init_id: i64,
+    compilation: &Compil,
+) -> (Errors, bool) {
+    match working_set_id_of_init_id(parameters, error, init_id, compilation) {
+        // inits that are not in the working set are always enabled
+        (error, None) => (error, true),
+        (error, Some(ws_id)) => match compilation.working_set_valuations.find_option(&ws_id) {
+            // should not exist
+            None => warn(parameters, error, pos(777), "", Exn::Exit, false),
+            // permanently disabled
+            Some((_, None)) => (error, false),
+            Some((_, Some(b))) => (error, *b),
+        },
+    }
+}
+
+/// `init_is_permanently_disabled_in_current_working_set parameters error
+/// init_id compilation`
+pub fn init_is_permanently_disabled_in_current_working_set(
+    parameters: &Parameters,
+    error: Errors,
+    init_id: i64,
+    compilation: &Compil,
+) -> (Errors, bool) {
+    match working_set_id_of_init_id(parameters, error, init_id, compilation) {
+        (error, None) => (error, false),
+        (error, Some(ws_id)) => (error, compilation.working_set_valuations.find_option(&ws_id).is_none()),
+    }
 }

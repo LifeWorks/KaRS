@@ -33,6 +33,10 @@ pub const DUMMY_CV_ID: CvId = 0;
 pub fn int_of_cv_id(a: CvId) -> i64 {
     a
 }
+/// `next_cv_id a` (17d2, uncommitted)
+pub fn next_cv_id(a: CvId) -> CvId {
+    a + 1
+}
 pub fn cv_id_of_int(a: i64) -> CvId {
     a
 }

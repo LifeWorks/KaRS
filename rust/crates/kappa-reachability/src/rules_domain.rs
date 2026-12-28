@@ -39,24 +39,41 @@ fn take_handler(dynamic: &mut GlobalDynamic) -> MvbduHandler {
     analyzer_headers::get_mvbdu_handler(dynamic).clone()
 }
 
+/// `is_false_mvbdu` (an equality test since 9eab3046a) (17d2, uncommitted)
 fn is_false_mvbdu(parameters: &Parameters, error: Errors, dynamic: &mut GlobalDynamic, mvbdu: &Mvbdu) -> (Errors, bool) {
     let h = take_handler(dynamic);
-    let (error, h, is_false) = views_bdu::mvbdu_is_false_for_guards(parameters, h, error, mvbdu);
+    let (error, h, bdu_false) = views_bdu::mvbdu_false(parameters, h, error);
+    let is_false = views_bdu::equal(mvbdu, &bdu_false);
     analyzer_headers::set_mvbdu_handler(h, dynamic);
     (error, is_false)
 }
 
-fn is_true_mvbdu(
-    parameters: &Parameters,
-    error: Errors,
-    dynamic: &mut GlobalDynamic,
-    mvbdu: &Mvbdu,
-    restriction: &Mvbdu,
-) -> (Errors, bool) {
+/// `is_true_mvbdu` (no restriction since 9eab3046a) (17d2, uncommitted)
+fn is_true_mvbdu(parameters: &Parameters, error: Errors, dynamic: &mut GlobalDynamic, mvbdu: &Mvbdu) -> (Errors, bool) {
     let h = take_handler(dynamic);
-    let (error, h, is_true) = views_bdu::mvbdu_is_true_for_guards(parameters, h, error, mvbdu, restriction);
+    let (error, h, bdu_true) = views_bdu::mvbdu_true(parameters, h, error);
+    let is_true = views_bdu::equal(mvbdu, &bdu_true);
     analyzer_headers::set_mvbdu_handler(h, dynamic);
     (error, is_true)
+}
+
+/// `get_dead_rule_without_working_set_vars parameters error static dynamic`:
+/// the liveness of the rules enabled in the current working set, with the
+/// working-set parameters abstracted away (17d2, uncommitted)
+fn get_dead_rule_without_working_set_vars(
+    local: &DeadRuleArray,
+    parameters: &Parameters,
+    error: Errors,
+    static_: &GlobalStatic,
+    dynamic: &mut GlobalDynamic,
+) -> (Errors, DeadRuleArray) {
+    let compilation = analyzer_headers::get_cc_code(static_);
+    let (error, h, result) =
+        analyzer_headers::abstract_ws_rule(parameters, error, take_handler(dynamic), static_, local, &mut |parameters, error, rule_id| {
+            kappa_kasa::frontend::cckappa_sig::rule_is_enabled_in_current_working_set(parameters, error, rule_id, compilation)
+        });
+    analyzer_headers::set_mvbdu_handler(h, dynamic);
+    (error, result)
 }
 
 /// `initialize`
@@ -64,12 +81,14 @@ pub fn initialize(static_: &GlobalStatic, dynamic: &mut GlobalDynamic, error: Er
     let kappa_handler = analyzer_headers::get_kappa_handler(static_);
     let parameters = analyzer_headers::get_parameter(static_);
     let nrules = handler::nrules(parameters, &error, kappa_handler);
-    let h = take_handler(dynamic);
-    let (error, h, mvbdu_false) = views_bdu::mvbdu_false(parameters, h, error);
-    analyzer_headers::set_mvbdu_handler(h, dynamic);
+    // 9eab3046a: mvbdu_false is only built when there is a rule
+    // (17d2, uncommitted)
     let (error, init) = if nrules == 0 {
         ok(NearlyInfImperatif::create(parameters, error, 0))
     } else {
+        let h = take_handler(dynamic);
+        let (error, h, mvbdu_false) = views_bdu::mvbdu_false(parameters, h, error);
+        analyzer_headers::set_mvbdu_handler(h, dynamic);
         ok(NearlyInfImperatif::init(parameters, error, nrules - 1, &mut |_, error, _| {
             Ok((error, mvbdu_false.clone()))
         }))
@@ -80,10 +99,10 @@ pub fn initialize(static_: &GlobalStatic, dynamic: &mut GlobalDynamic, error: Er
 impl RulesDomain {
     fn print_dead_rule(&self, static_: &GlobalStatic, dynamic: &mut GlobalDynamic, error: Errors) -> Errors {
         let parameters = analyzer_headers::get_parameter(static_);
-        let result = &self.local;
+        let (error, result) = get_dead_rule_without_working_set_vars(&self.local, parameters, error, static_, dynamic);
+        let result = &result;
         let compiled = analyzer_headers::get_cc_code(static_);
         let kappa_handler = analyzer_headers::get_kappa_handler(static_);
-        let restriction = analyzer_headers::get_restriction_mvbdu(static_);
         if !get_dump_reachability_analysis_result(parameters) {
             return error;
         }
@@ -91,7 +110,7 @@ impl RulesDomain {
             parameters,
             error,
             &mut |_, error, _k, mvbdu: Mvbdu, b: bool| {
-                let (error, is_true) = is_true_mvbdu(parameters, error, dynamic, &mvbdu, restriction);
+                let (error, is_true) = is_true_mvbdu(parameters, error, dynamic, &mvbdu);
                 Ok((error, if is_true { b } else { false }))
             },
             result,
@@ -111,7 +130,7 @@ impl RulesDomain {
                 &parameters,
                 error,
                 &mut |parameters, error, k, mvbdu: Mvbdu, ()| {
-                    let (error, is_true) = is_true_mvbdu(parameters, error, dynamic, &mvbdu, restriction);
+                    let (error, is_true) = is_true_mvbdu(parameters, error, dynamic, &mvbdu);
                     if is_true {
                         return Ok((error, ()));
                     }
@@ -125,9 +144,9 @@ impl RulesDomain {
                         error.clone(),
                         compiled,
                         k,
-                        443,
+                        527,
                     );
-                    let error = check_point(parameters, error, error2, (FILE, 448), "", Exn::Exit);
+                    let error = check_point(parameters, error, error2, (FILE, 532), "", Exn::Exit);
                     let (error, is_false) = is_false_mvbdu(parameters, error, dynamic, &mvbdu);
                     let log = get_logger(parameters);
                     let error = if is_false {
@@ -215,15 +234,13 @@ impl Domain for RulesDomain {
     ) -> (Errors, (Precondition, Vec<Event>)) {
         let parameters = analyzer_headers::get_parameter(static_);
         let compil = analyzer_headers::get_cc_code(static_);
-        let (error, rule_id_string) = communication::string_of_rule_or_id_in(FILE, parameters, error, compil, rule_id, 252);
+        let (error, rule_id_string) = communication::string_of_rule_or_id_in(FILE, parameters, error, compil, rule_id, 330);
         let error = match ok(NearlyInfImperatif::get(parameters, error, rule_id, &self.local)) {
             (error, Some(mvbdu)) => {
                 let h = take_handler(dynamic);
                 let (error, h, state_guard_parameters) =
                     communication::get_state_of_guard_parameters(parameters, h, error, &precondition);
-                let restriction_mvbdu = analyzer_headers::get_restriction_mvbdu(static_);
-                let (error, h, bdu_union) =
-                    views_bdu::mvbdu_or_for_guards(parameters, h, error, &mvbdu, &state_guard_parameters, restriction_mvbdu);
+                let (error, h, bdu_union) = views_bdu::mvbdu_or(parameters, h, error, &mvbdu, &state_guard_parameters);
                 analyzer_headers::set_mvbdu_handler(h, dynamic);
                 let (error, dead_rule_array) =
                     ok(NearlyInfImperatif::set(parameters, error, rule_id, bdu_union, self.local.clone()));
@@ -242,7 +259,7 @@ impl Domain for RulesDomain {
                 self.local = dead_rule_array;
                 error
             }
-            (error, None) => warn(parameters, error, (FILE, 302), "", Exn::Exit, ()).0,
+            (error, None) => warn(parameters, error, (FILE, 379), "", Exn::Exit, ()).0,
         };
         (error, (precondition, Vec::new()))
     }
@@ -252,13 +269,13 @@ impl Domain for RulesDomain {
         let hide_reverse_rule = get_hide_reverse_rule_without_label_from_dead_rules(parameters);
         let original = hide_reverse_rule;
         let compil = analyzer_headers::get_cc_code(static_);
-        let restriction_bdu = analyzer_headers::get_restriction_mvbdu(static_);
+        let (error, array) = get_dead_rule_without_working_set_vars(&self.local, parameters, error, static_, dynamic);
         let kappa_handler = analyzer_headers::get_kappa_handler(static_);
         let (error, (dead_rules_list, conditionally_dead_rules_list)) = ok(NearlyInfImperatif::fold(
             parameters,
             error,
             &mut |_, error, i, mvbdu: Mvbdu, (mut dead, mut cond): (Vec<_>, Vec<_>)| {
-                let (error, is_true) = is_true_mvbdu(parameters, error, dynamic, &mvbdu, restriction_bdu);
+                let (error, is_true) = is_true_mvbdu(parameters, error, dynamic, &mvbdu);
                 if is_true {
                     return Ok((error, (dead, cond)));
                 }
@@ -266,7 +283,11 @@ impl Domain for RulesDomain {
                 let (error, b1) = handler::is_reverse(parameters, error, compil, i);
                 let (error, b2) = handler::has_no_label(parameters, error, compil, i);
                 let rule = remanent_state::info_to_rule(info);
-                let rule = if b1 && b2 && hide_reverse_rule { handler::hide(rule) } else { rule };
+                let (error, is_permanently_removed) =
+                    kappa_kasa::frontend::cckappa_sig::rule_is_permanently_disabled_in_current_working_set(
+                        parameters, error, i, compil,
+                    );
+                let rule = if (b1 && b2 && hide_reverse_rule) || is_permanently_removed { handler::hide(rule) } else { rule };
                 let (error, is_false) = is_false_mvbdu(parameters, error, dynamic, &mvbdu);
                 if is_false {
                     dead.insert(0, rule);
@@ -279,7 +300,7 @@ impl Domain for RulesDomain {
                     Ok((error, (dead, cond)))
                 }
             },
-            &self.local,
+            &array,
             (Vec::new(), Vec::new()),
         ));
         (
@@ -303,15 +324,22 @@ impl Domain for RulesDomain {
     }
 
     fn get_dead_rules(&self, static_: &GlobalStatic, dynamic: &GlobalDynamic) -> DeadRulesFn {
+        // 9eab3046a: the working-set variables are abstracted away at each
+        // call, from the dynamic information of the call to get_dead_rules
+        // (17d2, uncommitted)
         let local = self.local.clone();
-        let handler = analyzer_headers::get_mvbdu_handler(dynamic).clone();
-        let static_parameters = analyzer_headers::get_parameter(static_).clone();
-        Rc::new(move |parameters, error, r_id| match ok(NearlyInfImperatif::get(parameters, error, r_id, &local)) {
-            (error, None) => warn(parameters, error, (FILE, 521), "", Exn::Exit, false),
-            (error, Some(b)) => {
-                let (error, _, is_false) =
-                    views_bdu::mvbdu_is_false_for_guards(&static_parameters, handler.clone(), error, &b);
-                (error, is_false)
+        let static_ = static_.clone();
+        let dynamic = dynamic.clone();
+        Rc::new(move |parameters, error, r_id| {
+            let mut dynamic = dynamic.clone();
+            let (error, dead_rules) = get_dead_rule_without_working_set_vars(&local, parameters, error, &static_, &mut dynamic);
+            match ok(NearlyInfImperatif::get(parameters, error, r_id, &dead_rules)) {
+                (error, None) => warn(parameters, error, (FILE, 608), "", Exn::Exit, false),
+                (error, Some(b)) => {
+                    let static_parameters = analyzer_headers::get_parameter(&static_).clone();
+                    let (error, is_false) = is_false_mvbdu(&static_parameters, error, &mut dynamic, &b);
+                    (error, is_false)
+                }
             }
         })
     }

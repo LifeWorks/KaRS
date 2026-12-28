@@ -1319,6 +1319,22 @@ fn sequential_guard_p_name(agent: &str, site1: &str, site2: &str) -> String {
     format!("@sq-{agent}-{site1}-{site2}")
 }
 
+/// `add_ws_id_to_guard guard ws_id loc` (9eab3046a): a rule or an
+/// initial state of a working set is guarded by the Boolean parameter
+/// `@rule-<ws_id>` (first conjunct) (17d2, uncommitted)
+fn add_ws_id_to_guard(guard: &Option<Guard<String>>, ws_id: Option<i64>, loc: Option<&Loc>) -> Option<Guard<String>> {
+    match (loc, ws_id) {
+        (None, _) | (_, None) => guard.clone(),
+        (Some(loc), Some(ws_id)) => {
+            let guard_param = Formula::P((kappa_grammar::ast::working_set_index_to_string(ws_id), loc.clone()));
+            match guard {
+                None => Some(guard_param),
+                Some(guard) => Some(Formula::And(Box::new(guard_param), Box::new(guard.clone()))),
+            }
+        }
+    }
+}
+
 /// `add_param_to_guard`
 fn add_param_to_guard(
     guard_opt: &Option<Guard<String>>,
@@ -1556,6 +1572,7 @@ pub fn translate_compil(
     // rules (rules_rev: head = last)
     let mut rules_rev: Vec<CkRuleDef> = Vec::new(); // kept in order (head first = last pushed)
     for (ws, id, guard, (rule, p)) in &compil.rules {
+        let guard = &add_ws_id_to_guard(guard, *ws, Some(p));
         if let Some(id) = id {
             let (e, s) = check_freshness(parameters, error, "Label", &id.0, id_set);
             error = e;
@@ -1626,6 +1643,11 @@ pub fn translate_compil(
     // init
     let mut init = Vec::with_capacity(compil.init.len());
     for (ws, (guard, alg_ex, init_t)) in &compil.init {
+        let loc = match init_t {
+            InitT::InitMix((_, pos)) => Some(pos),
+            _ => None,
+        };
+        let guard = &add_ws_id_to_guard(guard, *ws, loc);
         let (e, alg) = alg_with_pos_map(&mut rf, error, alg_ex);
         let (e, i) = refine_init_t(parameters, e, init_t);
         error = e;

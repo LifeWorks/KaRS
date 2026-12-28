@@ -1,0 +1,11 @@
+--- a/core/KaSa_rep/more_datastructures/misc_sa.ml
++++ b/core/KaSa_rep/more_datastructures/misc_sa.ml
+@@ -46,7 +46,7 @@
+ let rev_inter_list_with_and and_fun compare parameters handler error l1 l2 =
+   let rec aux error handler l1 l2 rep =
+     match l1, l2 with
+-    | [], _ | _, [] -> error, handler, List.rev rep
++    | [], _ | _, [] -> error, handler, rep (* UB-161: decreasing, so inter_list_with_and is increasing *)
+     | (a, a') :: b, (c, c') :: d ->
+       if compare a c = 0 then (
+         let error, handler, answer = and_fun parameters handler error a' c' in

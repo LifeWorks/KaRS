@@ -166,7 +166,7 @@ pub fn site_graph_list_to_list<M: Clone>(error: Errors, list: &[(T, M)]) -> (Err
 }
 
 /// `internal_pair_list_to_list parameters error handler kappa_handler pattern
-/// agent_id1 site_type1' agent_id2 site_type2' pair_list restriction_bdu`:
+/// agent_id1 site_type1' agent_id2 site_type2' pair_list`:
 /// the result list is reversed (a `fold_left` pushing on the front)
 #[allow(clippy::too_many_arguments)]
 pub fn internal_pair_list_to_list(
@@ -180,11 +180,11 @@ pub fn internal_pair_list_to_list(
     agent_id2: sg::AgentId,
     site_type2: crate::frontend::ckappa_sig::CSiteName,
     pair_list: &[(Vec<(crate::frontend::ckappa_sig::CMvbduVar, crate::frontend::ckappa_sig::CState)>, kappa_mvbdu::mvbdu_sig::Mvbdu)],
-    restriction_bdu: &kappa_mvbdu::mvbdu_sig::Mvbdu,
 ) -> (Errors, (kappa_mvbdu::boolean_mvbdu::Handler, Vec<(T, Option<Formula<String>>)>)) {
-    use crate::frontend::ckappa_sig::{mvbdu_is_true_for_guards, FST_SITE, SND_SITE};
+    use crate::frontend::ckappa_sig::{views_bdu, FST_SITE, SND_SITE};
+    let (error, handler, bdu_true) = views_bdu::mvbdu_true(parameters, handler, error);
     pair_list.iter().fold((error, (handler, Vec::new())), |(error, (handler, mut current_list)), (l, mvbdu)| {
-        let (error, handler, is_true) = mvbdu_is_true_for_guards(parameters, handler, error, mvbdu, restriction_bdu);
+        let is_true = views_bdu::equal(&bdu_true, mvbdu);
         let (error, handler, formula) = if is_true {
             (error, handler, None)
         } else {
@@ -198,7 +198,7 @@ pub fn internal_pair_list_to_list(
                 current_list.insert(0, (pattern, formula));
                 (error, (handler, current_list))
             }
-            _ => kappa_params::exception::warn(parameters, error, pos(263), "", kappa_params::exn::Exn::Exit, (handler, Vec::new())),
+            _ => kappa_params::exception::warn(parameters, error, pos(264), "", kappa_params::exn::Exn::Exit, (handler, Vec::new())),
         }
     })
 }

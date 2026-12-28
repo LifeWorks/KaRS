@@ -41,7 +41,9 @@ pub struct GlobalStatic {
     pub global_common_views: CommonViews,
     pub global_wake_up_relation: SiteToRules,
     pub global_guard_mvbdus: kappa_ds::map::Map<CRuleId, Mvbdu>,
-    pub global_restriction_mvbdu: Mvbdu,
+    /// `global_working_set_mvbdu` (replaces `global_restriction_mvbdu`,
+    /// 9eab3046a) (17d2, uncommitted)
+    pub global_working_set_mvbdu: Mvbdu,
 }
 
 /// `add_wake_up_relation`
@@ -176,8 +178,122 @@ pub fn set_mvbdu_handler(handler: MvbduHandler, dynamic: &mut GlobalDynamic) {
 pub fn get_guard_mvbdus(static_: &GlobalStatic) -> &kappa_ds::map::Map<CRuleId, Mvbdu> {
     &static_.global_guard_mvbdus
 }
-pub fn get_restriction_mvbdu(static_: &GlobalStatic) -> &Mvbdu {
-    &static_.global_restriction_mvbdu
+/// `get_working_set_mvbdu` (17d2, uncommitted)
+pub fn get_working_set_mvbdu(static_: &GlobalStatic) -> &Mvbdu {
+    &static_.global_working_set_mvbdu
+}
+/// `set_working_set_mvbdu` (17d2, uncommitted)
+pub fn set_working_set_mvbdu(global_working_set_mvbdu: Mvbdu, static_: &mut GlobalStatic) {
+    static_.global_working_set_mvbdu = global_working_set_mvbdu;
+}
+/// `set_guard_mvbdus` (17d2, uncommitted)
+pub fn set_guard_mvbdus(global_guard_mvbdus: kappa_ds::map::Map<CRuleId, Mvbdu>, static_: &mut GlobalStatic) {
+    static_.global_guard_mvbdus = global_guard_mvbdus;
+}
+
+/// `get_working_set_guard_parameters ?full static` (the mvbdu variables of
+/// the working-set parameters, in reverse order of the working-set ids; with
+/// `full`, of every guard parameter) (17d2, uncommitted)
+pub fn get_working_set_guard_parameters(full: bool, static_: &GlobalStatic) -> Vec<kappa_kasa::frontend::ckappa_sig::CMvbduVar> {
+    let compilation = get_cc_code(static_);
+    let nsites = get_nsites(static_);
+    if !full {
+        compilation.working_set_valuations.fold(Vec::new(), &mut |_, (guard_p, _), mut guards| {
+            guards.insert(0, kappa_kasa::frontend::ckappa_sig::mvbdu_var_of_guard(*guard_p, nsites));
+            guards
+        })
+    } else {
+        let n = get_nr_guard_parameters(static_);
+        let mut acc = Vec::new();
+        let mut k = 0;
+        while k != n {
+            acc.insert(0, kappa_kasa::frontend::ckappa_sig::mvbdu_var_of_guard(k, nsites));
+            k += 1;
+        }
+        acc
+    }
+}
+
+/// `abstract_away_working_set_vars parameters error bdu_handler mvbdu
+/// working_set_mvbdu working_set_guards_hcons` (17d2, uncommitted)
+pub fn abstract_away_working_set_vars(
+    parameters: &Parameters,
+    error: Errors,
+    bdu_handler: MvbduHandler,
+    mvbdu: &Mvbdu,
+    working_set_mvbdu: &Mvbdu,
+    working_set_guards_hcons: &kappa_mvbdu::mvbdu_wrapper::HconsedVariablesList,
+) -> (Errors, MvbduHandler, Mvbdu) {
+    let (error, bdu_handler, mvbdu) = views_bdu::mvbdu_and(parameters, bdu_handler, error, mvbdu, working_set_mvbdu);
+    views_bdu::mvbdu_project_abstract_away(parameters, bdu_handler, error, &mvbdu, working_set_guards_hcons)
+}
+
+/// `AbstractWS(IntStorageT).abstract_away_working_set_vars parameters error
+/// bdu_handler global_static dynamic_local keep`, for an array indexed by
+/// the agent types (`Agent_type_nearly_Inf_Int_storage_Imperatif`)
+/// (17d2, uncommitted)
+pub fn abstract_ws_agent_type(
+    parameters: &Parameters,
+    error: Errors,
+    bdu_handler: MvbduHandler,
+    global_static: &GlobalStatic,
+    dynamic_local: &<kappa_kasa::frontend::ckappa_sig::AgentTypeNearlyInfIntStorageImperatif as Storage>::T<Mvbdu>,
+    keep: &mut dyn FnMut(&Parameters, Errors, kappa_kasa::frontend::ckappa_sig::CAgentName) -> (Errors, bool),
+) -> (Errors, MvbduHandler, <kappa_kasa::frontend::ckappa_sig::AgentTypeNearlyInfIntStorageImperatif as Storage>::T<Mvbdu>) {
+    use kappa_kasa::frontend::ckappa_sig::AgentTypeNearlyInfIntStorageImperatif as AT;
+    let working_set_mvbdu = get_working_set_mvbdu(global_static).clone();
+    let working_set_guards = get_working_set_guard_parameters(false, global_static);
+    let (error, bdu_handler, working_set_guards_hcons) =
+        views_bdu::build_variables_list(parameters, bdu_handler, error, &working_set_guards);
+    let (error, current_working_set) = ok(AT::create(parameters, error, 0));
+    let (error, (result, bdu_handler)) = ok(AT::fold(
+        parameters,
+        error,
+        &mut |parameters, error, agent_id, mvbdu: Mvbdu, (current_working_set, bdu_handler)| {
+            let (error, bool) = keep(parameters, error, agent_id);
+            if bool {
+                let (error, bdu_handler, mvbdu) = abstract_away_working_set_vars(
+                    parameters,
+                    error,
+                    bdu_handler,
+                    &mvbdu,
+                    &working_set_mvbdu,
+                    &working_set_guards_hcons,
+                );
+                let (error, current_working_set) = ok(AT::set(parameters, error, agent_id, mvbdu, current_working_set));
+                Ok((error, (current_working_set, bdu_handler)))
+            } else {
+                Ok((error, (current_working_set, bdu_handler)))
+            }
+        },
+        dynamic_local,
+        (current_working_set, bdu_handler),
+    ));
+    (error, bdu_handler, result)
+}
+
+/// `AbstractWSMap(MapT).abstract_away_working_set_vars parameters error
+/// bdu_handler global_static dynamic_local` (17d2, uncommitted)
+pub fn abstract_ws_map<K: Ord + Clone>(
+    parameters: &Parameters,
+    error: Errors,
+    bdu_handler: MvbduHandler,
+    global_static: &GlobalStatic,
+    dynamic_local: &kappa_ds::map::Map<K, Mvbdu>,
+) -> (Errors, MvbduHandler, kappa_ds::map::Map<K, Mvbdu>) {
+    let working_set_mvbdu = get_working_set_mvbdu(global_static).clone();
+    let working_set_guards = get_working_set_guard_parameters(false, global_static);
+    let (mut error, mut bdu_handler, working_set_guards_hcons) =
+        views_bdu::build_variables_list(parameters, bdu_handler, error, &working_set_guards);
+    let mut current_working_set = kappa_ds::map::Map::empty();
+    for (rule_id, mvbdu) in dynamic_local.bindings() {
+        let (e, h, mvbdu) =
+            abstract_away_working_set_vars(parameters, error, bdu_handler, &mvbdu, &working_set_mvbdu, &working_set_guards_hcons);
+        error = e;
+        bdu_handler = h;
+        current_working_set = current_working_set.add(rule_id, mvbdu);
+    }
+    (error, bdu_handler, current_working_set)
 }
 pub fn get_nr_guard_parameters(static_: &GlobalStatic) -> CGuardParameter {
     handler::get_nr_guard_parameters(get_kappa_handler(static_))
@@ -192,27 +308,14 @@ pub fn set_log_info(log_info: LogInfo, dynamic: &mut GlobalDynamic) {
     dynamic.log_info = log_info;
 }
 
-/// `scan_rule static error mvbdu_handler`
+/// `scan_rule static error mvbdu_handler` (the guard mvbdus are computed by
+/// `initialize_global_information` since 9eab3046a) (17d2, uncommitted)
 pub fn scan_rule(static_: &mut GlobalStatic, error: Errors, mvbdu_handler: MvbduHandler) -> (Errors, MvbduHandler) {
     let parameters = static_.global_parameter.clone();
     let kappa_handler = static_.global_compilation_result.kappa_handler.clone();
-    let nsites = get_nsites(static_);
-    let nr_guard_parameters = get_nr_guard_parameters(static_);
     let compilation = static_.global_compilation_result.cc_code.clone();
     let (error, store_result) = common_static::scan_rule_set(&parameters, error, &kappa_handler, &compilation);
     static_.global_common_views = store_result;
-    let (error, mvbdu_handler, restriction_mvbdu) =
-        common_static::compute_restriction_mvbdu(&parameters, error, mvbdu_handler, nr_guard_parameters, nsites);
-    static_.global_restriction_mvbdu = restriction_mvbdu.clone();
-    let (error, mvbdu_handler, guard_mvbdus) = common_static::collect_guard_mvbdus(
-        &parameters,
-        error,
-        mvbdu_handler,
-        &compilation,
-        &restriction_mvbdu,
-        nsites,
-    );
-    static_.global_guard_mvbdus = guard_mvbdus;
     (error, mvbdu_handler)
 }
 
@@ -228,7 +331,11 @@ pub fn initialize_global_information(
 ) -> (Errors, GlobalStatic, GlobalDynamic) {
     let (error, init_common) = common_static::init_common_views(parameters, error);
     let (error, wake_up) = common_static::empty_site_to_rules(parameters, error);
-    let (error, mvbdu_handler, restriction_mvbdu) = views_bdu::mvbdu_true(parameters, mvbdu_handler, error);
+    let nsites = handler::get_nsites(&kappa_handler);
+    let (error, mvbdu_handler, guard_mvbdus) =
+        common_static::collect_guard_mvbdus(parameters, error, mvbdu_handler, &compilation, nsites);
+    let (error, mvbdu_handler, working_set_mvbdu) =
+        common_static::compute_working_set_mvbdu(parameters, error, mvbdu_handler, &compilation, nsites);
     let mut static_ = GlobalStatic {
         global_compilation_result: CompilationResult {
             cc_code: compilation,
@@ -237,8 +344,8 @@ pub fn initialize_global_information(
         global_parameter: parameters.clone(),
         global_common_views: init_common,
         global_wake_up_relation: wake_up,
-        global_guard_mvbdus: kappa_ds::map::Map::empty(),
-        global_restriction_mvbdu: restriction_mvbdu,
+        global_guard_mvbdus: guard_mvbdus,
+        global_working_set_mvbdu: working_set_mvbdu,
     };
     let (error, mvbdu_handler) = scan_rule(&mut static_, error, mvbdu_handler);
     (error, static_, GlobalDynamic { mvbdu_handler, log_info })
@@ -257,3 +364,7 @@ pub fn dummy_side_effects(
 ) -> (Errors, Option<kappa_kasa::frontend::ckappa_sig::SideEffects>) {
     (error, None)
 }
+
+/// `AbstractWS(Ckappa_sig.Rule_nearly_Inf_Int_storage_Imperatif)` (the
+/// same storage as the agent-type one) (17d2, uncommitted)
+pub use self::abstract_ws_agent_type as abstract_ws_rule;

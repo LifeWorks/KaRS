@@ -92,6 +92,22 @@ fn get_state_of_guard_parameters(
     (error, s)
 }
 
+/// `get_value_without_working_set_vars parameters error static dynamic`:
+/// `store_value` with the working-set guard variables abstracted away
+/// (`AbstractWSMap`; the `store_value_current_working_set` cache is never
+/// filled upstream, so it is recomputed each time) (17d2, uncommitted)
+fn get_value_without_working_set_vars(
+    parameters: &Parameters,
+    error: Errors,
+    static_: &GlobalStatic,
+    dynamic: &mut GlobalDynamic,
+    store_value: &PairAgentSitesStateMap<Mvbdu>,
+) -> (Errors, PairAgentSitesStateMap<Mvbdu>) {
+    let (error, h, result) = ah::abstract_ws_map(parameters, error, handler_of(dynamic), static_, store_value);
+    ah::set_mvbdu_handler(h, dynamic);
+    (error, result)
+}
+
 /// `context rule_id agent_id site_type`
 fn context(rule_id: CRuleId, agent_id: CAgentId, site_type: CSiteName) -> String {
     format!(" rule {rule_id} agent_id {agent_id} site_type {site_type}")
@@ -318,7 +334,7 @@ fn common_scan(
         let tuple2: PairAgentSitesState = ((b, c, d, e), (b2, c2, d2, e2));
         let (e1, mvbdu_value) = ty::get_mvbdu_from_tuple_pair(parameters, error, &tuple2, bdu_false, store_value);
         let (e1, h, mvbdu_value_with_guard) =
-            ck::mvbdu_and_for_guards(parameters, handler_of(dynamic), e1, &mvbdu_value, &guard_bdu);
+            kappa_kasa::frontend::ckappa_sig::views_bdu::mvbdu_and(parameters, handler_of(dynamic), e1, &mvbdu_value, &guard_bdu);
         ah::set_mvbdu_handler(h, dynamic);
         let (e1, new_mvbdu) = build_mvbdu_range_list(parameters, e1, dynamic, tuple, &mvbdu_value_with_guard);
         if views_bdu::equal(&new_mvbdu, bdu_false) {
@@ -326,7 +342,7 @@ fn common_scan(
         }
         let (e1, h, bdu_restricted_to_guards) =
             ty::mvbdu_project_abstract_away_sites(parameters, handler_of(dynamic), e1, &new_mvbdu);
-        let (e1, h, bdu_inter) = ck::mvbdu_and_for_guards(parameters, h, e1, &precondition_bdu, &bdu_restricted_to_guards);
+        let (e1, h, bdu_inter) = kappa_kasa::frontend::ckappa_sig::views_bdu::mvbdu_and(parameters, h, e1, &precondition_bdu, &bdu_restricted_to_guards);
         ah::set_mvbdu_handler(h, dynamic);
         error = e1;
         precondition_bdu = bdu_inter;
@@ -335,20 +351,31 @@ fn common_scan(
 }
 
 
-/// `whether_or_not_it_has_precondition`
+/// `whether_or_not_it_has_precondition parameters error bdu_false
+/// tuple_set static dynamic precondition guard_bdu current_ws` (with
+/// `current_ws`, the values without the working-set variables, 9eab3046a)
+/// (17d2, uncommitted)
+#[allow(clippy::too_many_arguments)]
 fn whether_or_not_it_has_precondition(
     parameters: &Parameters,
     error: Errors,
     bdu_false: &Mvbdu,
     tuple_set: &PairAgentSitesPStatesSet,
+    static_: &GlobalStatic,
     dynamic: &mut GlobalDynamic,
     store_value: &PairAgentSitesStateMap<Mvbdu>,
     precondition: Precondition,
     guard_bdu: Mvbdu,
+    current_ws: bool,
 ) -> (Errors, Option<Precondition>) {
     let list = set::elements(tuple_set);
+    let (error, store_value) = if current_ws {
+        get_value_without_working_set_vars(parameters, error, static_, dynamic, store_value)
+    } else {
+        (error, store_value.clone())
+    };
     let (error, bool, precondition_bdu) =
-        common_scan(parameters, error, bdu_false, dynamic, store_value, &list, guard_bdu);
+        common_scan(parameters, error, bdu_false, dynamic, &store_value, &list, guard_bdu);
     let (error, h, precondition) =
         communication::update_state_of_guard_parameters(parameters, error, handler_of(dynamic), precondition, &precondition_bdu);
     ah::set_mvbdu_handler(h, dynamic);
@@ -359,17 +386,24 @@ fn whether_or_not_it_has_precondition(
     }
 }
 
-/// `check_association_list`
+/// `check_association_list`: the states of `check` come with guard mvbdus,
+/// and-ed with the association list (9eab3046a) (17d2, uncommitted)
 fn check_association_list(
     parameters: &Parameters,
     error: Errors,
     bdu_false: &Mvbdu,
     pair: &PairAgentSitesState,
-    check: &[(ck::CMvbduVar, CState)],
+    check: &[(ck::CMvbduVar, (CState, Mvbdu))],
     dynamic: &mut GlobalDynamic,
     store_value: &PairAgentSitesStateMap<Mvbdu>,
 ) -> (Errors, bool) {
-    let (error, h, mvbdu) = views_bdu::mvbdu_of_association_list(parameters, handler_of(dynamic), error, check);
+    // `List.fold_left ... (List.rev check)` with conses: both lists in the
+    // order of `check`
+    let assoc: Vec<(ck::CMvbduVar, CState)> = check.iter().map(|(a, (b, _))| (*a, *b)).collect();
+    let (error, h, mvbdu) = views_bdu::mvbdu_of_association_list(parameters, handler_of(dynamic), error, &assoc);
+    let (error, h, mvbdu) = check.iter().fold((error, h, mvbdu), |(error, h, bdu), (_, (_, bdu2))| {
+        views_bdu::mvbdu_and(parameters, h, error, &bdu, bdu2)
+    });
     let (error, h, bool) = ty::check(parameters, error, bdu_false, h, pair, &mvbdu, store_value);
     ah::set_mvbdu_handler(h, dynamic);
     (error, bool)
@@ -390,11 +424,10 @@ fn build_mvbdu_association_list(
     dynamic: &mut GlobalDynamic,
     store_value: &mut PairAgentSitesStateMap<Mvbdu>,
     guard_bdu: &Mvbdu,
-    restriction_bdu: &Mvbdu,
 ) -> (Errors, bool, SiteWorkingList) {
     let store_result = store_value.clone();
     let (error, h, mvbdu) = views_bdu::mvbdu_of_association_list(parameters, handler_of(dynamic), error, pair_list);
-    let (error, h, mvbdu_with_guard) = ck::mvbdu_and_for_guards(parameters, h, error, &mvbdu, guard_bdu);
+    let (error, h, mvbdu_with_guard) = kappa_kasa::frontend::ckappa_sig::views_bdu::mvbdu_and(parameters, h, error, &mvbdu, guard_bdu);
     let (error, bool, h, modified_sites, store_result) = ty::add_link_and_check(
         parameters,
         error,
@@ -407,7 +440,6 @@ fn build_mvbdu_association_list(
         &mvbdu_with_guard,
         modified_sites,
         store_result,
-        restriction_bdu,
     );
     *store_value = store_result;
     ah::set_mvbdu_handler(h, dynamic);
@@ -433,7 +465,6 @@ fn apply_rule_created_bonds(
     let kappa_handler = ah::get_kappa_handler(static_);
     let (error, bdu_false) = mvbdu_false(static_, dynamic, error);
     let (error, guard_bdu) = get_state_of_guard_parameters(parameters, dynamic, error, &precondition);
-    let restriction_bdu = ah::get_restriction_mvbdu(static_);
     let (error, created_bonds_set) = common_map::get_rule_id_map_and_set(
         parameters,
         error,
@@ -480,7 +511,7 @@ fn apply_rule_created_bonds(
                         parameters,
                         error,
                         error2,
-                        pos(1087),
+                        pos(1192),
                         &context(rule_id, agent_id_t, *site_type_x2),
                         Exn::Exit,
                     );
@@ -497,7 +528,7 @@ fn apply_rule_created_bonds(
                         parameters,
                         error,
                         error2,
-                        pos(1098),
+                        pos(1203),
                         &context(rule_id, agent_id_u, *site_type_y2),
                         Exn::Exit,
                     );
@@ -505,7 +536,7 @@ fn apply_rule_created_bonds(
                         let (error, ()) = warn(
                             parameters,
                             error,
-                            pos(1109),
+                            pos(1214),
                             "empty list in potential states in post condition",
                             Exn::Exit,
                             (),
@@ -513,8 +544,10 @@ fn apply_rule_created_bonds(
                         return (error, bool, precondition, modified_sites);
                     }
                     let mut acc = (error, bool, modified_sites);
-                    for state_x in &state_list_x {
-                        for state_y in &state_list_y {
+                    // the guards of the states are not used ("TO DO use it"
+                    // upstream) (17d2, uncommitted)
+                    for (state_x, _bdu) in &state_list_x {
+                        for (state_y, _bdu) in &state_list_y {
                             let pair_list = [(FST_SITE, *state_x), (SND_SITE, *state_y)];
                             let pair = (
                                 (agent_type_t, site_type_t, *site_type_x2, state_t),
@@ -534,7 +567,6 @@ fn apply_rule_created_bonds(
                                 dynamic,
                                 store_value,
                                 &guard_bdu,
-                                restriction_bdu,
                             );
                         }
                     }
@@ -549,7 +581,9 @@ fn apply_rule_created_bonds(
 }
 
 /// the common part of `get_state_of_site_in_pre_post_condition_2` and
-/// `get_state_of_site_in_precondition_2`
+/// `get_state_of_site_in_precondition_2`: the states come with their guard
+/// mvbdus, `bdu_true` for the signature states of `Any` (9eab3046a)
+/// (17d2, uncommitted)
 #[allow(clippy::too_many_arguments)]
 fn state_list_of_path(
     error: Errors,
@@ -560,7 +594,7 @@ fn state_list_of_path(
     agent_type: CAgentName,
     site_type: CSiteName,
     line: i64,
-) -> (Errors, Vec<CState>) {
+) -> (Errors, communication::StateList) {
     let (error, state_list_lattice) = communication::get_state_of_site(error, precondition, static_, dynamic, path);
     match state_list_lattice {
         FlatLattice::Val(l) => (error, l),
@@ -572,7 +606,9 @@ fn state_list_of_path(
             } else {
                 (error, ())
             };
-            handler::state_list(parameter, ah::get_kappa_handler(static_), error, agent_type, site_type)
+            let (error, bdu_true) = mvbdu_true(static_, dynamic, error);
+            let (error, l) = handler::state_list(parameter, ah::get_kappa_handler(static_), error, agent_type, site_type);
+            (error, l.into_iter().map(|a| (a, bdu_true.clone())).collect())
         }
     }
 }
@@ -595,7 +631,7 @@ fn get_state_of_site_in_postcondition_gen(
     x: &AgentSitesState,
     y: &AgentSitesState,
     precondition: &Precondition,
-) -> (Errors, Vec<CState>) {
+) -> (Errors, communication::StateList) {
     let (agent_type_x, site_type_x, site_type_x2, _) = *x;
     let (agent_type_y, site_type_y, site_type_y2, _) = *y;
     let (site_out, agent_type_in, site_in, site) = match pos_sel {
@@ -612,7 +648,7 @@ fn get_state_of_site_in_postcondition_gen(
     };
     // in the `Any` case, the states of the path's site (UB-120: upstream
     // listed the states of the bond site `site_in`)
-    state_list_of_path(error, static_, dynamic, &path, precondition, agent_type_in, site, 1192)
+    state_list_of_path(error, static_, dynamic, &path, precondition, agent_type_in, site, 1298)
 }
 
 /// `get_state_of_site_in_precondition_2`
@@ -626,7 +662,7 @@ fn get_state_of_site_in_precondition_2(
     agent_type: CAgentName,
     site: CSiteName,
     precondition: &Precondition,
-) -> (Errors, Vec<CState>) {
+) -> (Errors, communication::StateList) {
     let path = PathInPattern {
         defined_in: PathDefinedIn::Lhs(rule.0, rule.1),
         path: Path {
@@ -635,7 +671,7 @@ fn get_state_of_site_in_precondition_2(
             site,
         },
     };
-    state_list_of_path(error, static_, dynamic, &path, precondition, agent_type, site, 1230)
+    state_list_of_path(error, static_, dynamic, &path, precondition, agent_type, site, 1344)
 }
 
 /// `apply_rule_modified_explicity_gen`
@@ -664,7 +700,6 @@ fn apply_rule_modified_explicity_gen(
         PosSel::Snd => &modif.store_partition_modified_map_2,
     };
     let (error, guard_bdu) = get_state_of_guard_parameters(parameters, dynamic, error, &precondition);
-    let restriction_bdu = ah::get_restriction_mvbdu(static_);
     modified_set.fold(
         |mod_tuple, (error, bool, precondition, modified_sites)| {
             let (agent_id_mod, agent_type_mod, site_type_mod, state_mod) = *mod_tuple;
@@ -719,7 +754,7 @@ fn apply_rule_modified_explicity_gen(
                         parameters,
                         error,
                         error2,
-                        pos(1349),
+                        pos(1471),
                         // the modified site of the side (UB-124 (c): upstream named site_type'_x for Snd too)
                         &context(
                             rule_id,
@@ -738,7 +773,7 @@ fn apply_rule_modified_explicity_gen(
                             agent_id_mod,
                             &rule.e_rule_c_rule.rule_lhs.views,
                         )) {
-                            (error, None) => warn(parameters, error, pos(1360), "", Exn::Exit, Agent::Ghost),
+                            (error, None) => warn(parameters, error, pos(1482), "", Exn::Exit, Agent::Ghost),
                             (error, Some(a)) => (error, a),
                         };
                         match agent {
@@ -759,30 +794,35 @@ fn apply_rule_modified_explicity_gen(
                         parameters,
                         error,
                         error2,
-                        pos(1375),
+                        pos(1497),
                         &context(rule_id, agent_id_mod, site_type_mod),
                         Exn::Exit,
                     );
                     let not_modified = state_list_other_post.len() != 1;
                     let mut acc = (error, bool, modified_sites);
-                    for state_other in &state_list_other_post {
+                    for (state_other, bdu) in &state_list_other_post {
                         let pair_list = match pos_sel {
                             PosSel::Fst => [(FST_SITE, state_mod), (SND_SITE, *state_other)],
                             PosSel::Snd => [(FST_SITE, *state_other), (SND_SITE, state_mod)],
                         };
+                        // the guard of the state refines the guard of the
+                        // precondition (9eab3046a) (17d2, uncommitted)
+                        let (error, h, guard_bdu) = views_bdu::mvbdu_and(parameters, handler_of(dynamic), acc.0, bdu, &guard_bdu);
+                        ah::set_mvbdu_handler(h, dynamic);
+                        acc.0 = error;
                         let pair = (
                             (agent_type_x, site_type_x, site_type_x2, state_x),
                             (agent_type_y, site_type_y, site_type_y2, state_y),
                         );
-                        let mut check: Vec<(ck::CMvbduVar, CState)> = match (state_list_other.as_slice(), pos_sel) {
-                            ([a], PosSel::Fst) => vec![(FST_SITE, *a)],
-                            ([a], PosSel::Snd) => vec![(SND_SITE, *a)],
+                        let mut check: Vec<(ck::CMvbduVar, (CState, Mvbdu))> = match (state_list_other.as_slice(), pos_sel) {
+                            ([a], PosSel::Fst) => vec![(FST_SITE, a.clone())],
+                            ([a], PosSel::Snd) => vec![(SND_SITE, a.clone())],
                             _ => Vec::new(),
                         };
                         if not_modified {
                             match pos_sel {
-                                PosSel::Fst => check.insert(0, (SND_SITE, *state_other)),
-                                PosSel::Snd => check.insert(0, (FST_SITE, *state_other)),
+                                PosSel::Fst => check.insert(0, (SND_SITE, (*state_other, guard_bdu.clone()))),
+                                PosSel::Snd => check.insert(0, (FST_SITE, (*state_other, guard_bdu.clone()))),
                             }
                         }
                         let (error, bool, modified_sites) = acc;
@@ -802,7 +842,6 @@ fn apply_rule_modified_explicity_gen(
                                 dynamic,
                                 store_value,
                                 &guard_bdu,
-                                restriction_bdu,
                             )
                         } else {
                             (error, bool, modified_sites)
@@ -905,7 +944,6 @@ fn free_site_gen(
             (error, Some(s)) => (error, s),
         };
     let (error, bdu_false) = mvbdu_false(static_, dynamic, error);
-    let restriction_bdu = ah::get_restriction_mvbdu(static_);
     potential_tuple_pair_set.fold(
         |xy, (error, bool, modified_sites)| {
             let handler = handler_of(dynamic);
@@ -935,7 +973,6 @@ fn free_site_gen(
                         &mvbdu2,
                         modified_sites,
                         result,
-                        restriction_bdu,
                     );
                     ah::set_mvbdu_handler(handler, dynamic);
                     *store_value = result;
@@ -983,11 +1020,13 @@ impl SiteAcrossBondsDomain {
     ) -> (Errors, State) {
         let parameters = ah::get_parameter(static_);
         let kappa_handler = ah::get_kappa_handler(static_);
-        let handler = handler_of(dynamic);
+        // the values without the working-set variables (9eab3046a)
+        // (17d2, uncommitted)
+        let (error, store_value) = get_value_without_working_set_vars(parameters, error, static_, dynamic, &self.store_value);
         let domain_name = "Connected agents";
-        let restriction_bdu = ah::get_restriction_mvbdu(static_);
         let nsites = handler::get_nsites(kappa_handler);
-        let (error, (handler, current_list)) = self.store_value.fold(
+        let handler = handler_of(dynamic);
+        let (error, (handler, current_list)) = store_value.fold(
             (error, (handler, Vec::new())),
             &mut |tuple: &PairAgentSitesState, mvbdu: &Mvbdu, (error, (handler, mut current_list)): (Errors, (BduHandler, Vec<Lemma<sg::T>>))| {
                 let ((agent_type1, site_type1, site_type1b, _), (agent_type2, site_type2, site_type2b, _)) = *tuple;
@@ -1025,7 +1064,6 @@ impl SiteAcrossBondsDomain {
                             agent_id2,
                             site_type2b,
                             &pair_list,
-                            restriction_bdu,
                         );
                         current_list.insert(0, Lemma { hyp: pattern, refinement: refine });
                         (error, (handler, current_list))
@@ -1035,15 +1073,15 @@ impl SiteAcrossBondsDomain {
             },
         );
         ah::set_mvbdu_handler(handler, dynamic);
-        let (error, internal_constraints_list) = match rs::get_internal_constraints_list(&kasa_state) {
-            None => warn(parameters, error, pos(1779), "", Exn::Exit, Vec::new()),
+        let (error, internal_constraints_list) = match rs::get_internal_constraint_list(&kasa_state) {
+            None => warn(parameters, error, pos(1914), "", Exn::Exit, Vec::new()),
             Some(l) => (error, l.clone()),
         };
         let mut current_list = current_list;
         current_list.reverse();
         let mut pair_list = internal_constraints_list;
         pair_list.insert(0, (domain_name.to_string(), current_list));
-        let kasa_state = rs::set_internal_constraints_list(pair_list, kasa_state);
+        let kasa_state = rs::set_internal_constraint_list(pair_list, kasa_state);
         (error, kasa_state)
     }
 }
@@ -1098,6 +1136,9 @@ impl Domain for SiteAcrossBondsDomain {
     ) -> (Errors, Vec<Event>) {
         let parameters = ah::get_parameter(static_);
         let kappa_handler = ah::get_kappa_handler(static_);
+        // (non-incremental path of 9eab3046a: `new_init` and no patch, so
+        // every initial state is scanned and `has_a_modified_agent` holds)
+        // (17d2, uncommitted)
         let views = &species.e_init_c_mixture.views;
         let (error, store_views_init) =
             common_static::collect_views_pattern_aux(true, parameters, kappa_handler, error, views, map::empty());
@@ -1112,9 +1153,8 @@ impl Domain for SiteAcrossBondsDomain {
         let nsites = handler::get_nsites(kappa_handler);
         let (error, bdu_false) = mvbdu_false(static_, dynamic, error);
         let handler = handler_of(dynamic);
-        let restriction_bdu = ah::get_restriction_mvbdu(static_);
         let (error, handler, mvbdu_guard) =
-            ck::guard_to_bdu_opt(parameters, error, handler, species.e_init_guard.as_ref(), restriction_bdu, nsites);
+            ck::guard_to_bdu_opt(parameters, error, handler, species.e_init_guard.as_ref(), nsites);
         let (error, tuple_init) =
             st::build_potential_tuple_pair_set(parameters, error, kappa_handler, &store_bonds_init, &store_views_init);
         let (error, handler, store_result) = st::collect_potential_tuple_pair_init(
@@ -1125,7 +1165,6 @@ impl Domain for SiteAcrossBondsDomain {
             kappa_handler,
             &tuple_init,
             store_result,
-            restriction_bdu,
             &mvbdu_guard,
         );
         ah::set_mvbdu_handler(handler, dynamic);
@@ -1158,10 +1197,12 @@ impl Domain for SiteAcrossBondsDomain {
             error,
             &bdu_false,
             &tuple_set,
+            static_,
             dynamic,
             &self.store_value,
             precondition,
             guard_bdu,
+            false,
         )
     }
 
@@ -1197,10 +1238,12 @@ impl Domain for SiteAcrossBondsDomain {
             error,
             &bdu_false,
             &tuple_set,
+            static_,
             dynamic,
             &self.store_value,
             precondition,
             bdu_true,
+            true,
         )
     }
 
@@ -1217,7 +1260,7 @@ impl Domain for SiteAcrossBondsDomain {
         let (error, rule) = get_rule(parameters, error, static_, rule_id);
         let rule = match rule {
             None => {
-                let (error, ()) = warn(parameters, error, pos(1552), "", Exn::Exit, ());
+                let (error, ()) = warn(parameters, error, pos(1685), "", Exn::Exit, ());
                 return (error, (precondition, event_list));
             }
             Some(rule) => rule,
@@ -1271,7 +1314,7 @@ impl Domain for SiteAcrossBondsDomain {
         precondition: Precondition,
     ) -> (Errors, (Precondition, Vec<Event>)) {
         let parameters = ah::get_parameter(static_);
-        let (_, (agent_name, site, state)) = side_effect;
+        let (_, (agent_name, site, (state, _))) = side_effect;
         let mut dump_title = || dump_title_gen(parameters);
         let (error, modified_sites) = communication::init_sites_working_list(parameters, error);
         let local = &self.store_basic_static_information;
@@ -1340,8 +1383,6 @@ impl Domain for SiteAcrossBondsDomain {
     ) -> Errors {
         let parameters = ah::get_parameter(static_);
         let kappa_handler = ah::get_kappa_handler(static_);
-        let restriction_bdu = ah::get_restriction_mvbdu(static_);
-        let handler = handler_of(dynamic);
         let (error, handler) = if rp::get_dump_reachability_analysis_result(parameters) {
             lfprintf!(log, "------------------------------------------------------------");
             loggers::print_newline(log);
@@ -1349,7 +1390,12 @@ impl Domain for SiteAcrossBondsDomain {
             loggers::print_newline(log);
             lfprintf!(log, "------------------------------------------------------------");
             loggers::print_newline(log);
-            self.store_value.fold((error, handler), &mut |xy, mvbdu, (error, handler)| {
+            // the values without the working-set variables (9eab3046a)
+            // (17d2, uncommitted)
+            let (error, store_value) =
+                get_value_without_working_set_vars(parameters, error, static_, dynamic, &self.store_value);
+            let handler = handler_of(dynamic);
+            store_value.fold((error, handler), &mut |xy, mvbdu, (error, handler)| {
                 ty::print_site_across_bonds_domain(
                     true,
                     true,
@@ -1359,11 +1405,10 @@ impl Domain for SiteAcrossBondsDomain {
                     handler,
                     xy,
                     mvbdu,
-                    restriction_bdu,
                 )
             })
         } else {
-            (error, handler)
+            (error, handler_of(dynamic))
         };
         ah::set_mvbdu_handler(handler, dynamic);
         error

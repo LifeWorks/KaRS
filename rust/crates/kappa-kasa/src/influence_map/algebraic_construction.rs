@@ -32,7 +32,7 @@
 //!   `Exit` there; a safe-mode warning raises `Uncaught_exception`, which
 //!   escapes, as in OCaml).
 
-use crate::frontend::cckappa_sig::{Agent, Compil, EnrichedRule, EnrichedVariable, IntervalAgent, KappaHandler, Mixture, Port, SiteAddress};
+use crate::frontend::cckappa_sig::{self, Agent, Compil, EnrichedRule, EnrichedVariable, IntervalAgent, KappaHandler, Mixture, Port, SiteAddress};
 use crate::frontend::ckappa_sig::{CAgentId, CAgentName, CRuleId, Direction, Interval, SiteMap};
 use crate::frontend::handler;
 use crate::frontend::influence_labels as labels;
@@ -562,11 +562,21 @@ pub fn filter_influence_high(
     let mut out = InfluenceMap::empty();
     let mut error = error;
     for ((a, b), couple) in map.bindings() {
+        // the influences from or to a rule that is disabled in the current
+        // working set are dropped (9eab3046a); `b` may be the id of a
+        // variable (`nrules + i`), which is no rule: it is enabled, with
+        // the warning "rule_id b does not exist" (17d2, uncommitted)
+        let (e, enabled_a) = cckappa_sig::rule_is_enabled_in_current_working_set(parameters, error, a, compilation);
+        let (e, enabled_b) = cckappa_sig::rule_is_enabled_in_current_working_set(parameters, e, b, compilation);
+        error = e;
+        if !enabled_a || !enabled_b {
+            continue;
+        }
         let mut body = |error: Errors| -> Result<(Errors, Option<labels::LabelSetCouple>), Pass> {
             let (error, rule1) = ok(NearlyInfImperatif::get(parameters, error, a, &compilation.rules));
             let r1 = match rule1 {
                 None => {
-                    let (e, ()) = warn(parameters, error, (FILE, 457), "Missing rule", Exn::Exit, ());
+                    let (e, ()) = warn(parameters, error, (FILE, 468), "Missing rule", Exn::Exit, ());
                     return Err(Pass(e));
                 }
                 Some(r) => r,
@@ -575,7 +585,7 @@ pub fn filter_influence_high(
                 let (error, rule2) = ok(NearlyInfImperatif::get(parameters, error, b, &compilation.rules));
                 match rule2 {
                     None => {
-                        let (e, ()) = warn(parameters, error, (FILE, 473), &format!("Missing rule{b}"), Exn::Exit, ());
+                        let (e, ()) = warn(parameters, error, (FILE, 486), &format!("Missing rule{b}"), Exn::Exit, ());
                         return Err(Pass(e));
                     }
                     Some(r) => (error, Target::Rule(Rc::new(r))),
@@ -584,7 +594,7 @@ pub fn filter_influence_high(
                 let (error, var) = ok(NearlyInfImperatif::get(parameters, error, b - nrules, &compilation.variables));
                 match var {
                     None => {
-                        let (e, ()) = warn(parameters, error, (FILE, 489), &format!("Missing var{b}"), Exn::Exit, ());
+                        let (e, ()) = warn(parameters, error, (FILE, 502), &format!("Missing var{b}"), Exn::Exit, ());
                         return Err(Pass(e));
                     }
                     // `get_var` reads the current error log (UB-106)

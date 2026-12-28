@@ -98,7 +98,7 @@ fn queries(p: &Parameters, error: Errors, handler: &KappaHandler) -> Errors {
         });
         q(&mut error, format!("{pa} info_of_agent"), &mut |e| {
             let (e, (n, l, k)) = h::info_of_agent(p, e, handler, &(), a);
-            let l: Vec<String> = l.iter().map(|x| x.to_ocaml_string()).collect();
+            let l: Vec<String> = l.iter().map(|x| x.0.to_ocaml_string()).collect();
             (e, format!("{n} {k} [{}]", l.join("; ")))
         });
         let e0 = error.clone();

@@ -103,7 +103,10 @@ pub type RuleDeadnessConditions = Vec<(Rule, kappa_ds::logical_formulae::Formula
 pub struct AgentKind {
     pub agent_id: i64,
     pub agent_ast: String,
-    pub agent_position: Vec<Loc>,
+    /// each occurrence with the rule or initial state it comes from
+    /// (`(Loc.t * (c_rule_id, int) ast_origin option) list`, 9eab3046a)
+    /// (17d2, uncommitted)
+    pub agent_position: Vec<(Loc, Option<crate::frontend::cckappa_sig::AstOrigin<i64, i64>>)>,
 }
 /// `dead_agents`
 pub type DeadAgents = Vec<AgentKind>;

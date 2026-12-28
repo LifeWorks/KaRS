@@ -414,7 +414,7 @@ fn add_bond(
         },
         &old,
     );
-    let error = cp(p, error, error2, 153);
+    let error = cp(p, error, error2, 154);
     ok(QS::set(p, error, id_agent, updated, bond_list))
 }
 
@@ -432,11 +432,11 @@ pub fn translate_agent_sig(
     let (error, (b, output)) =
         allocate_bool(p, error, agent.agent_name.clone(), &handler.agents_dic);
     let (error, agent_name) = match (b, output) {
-        (_, None) | (true, _) => w(p, error, 168, "", ck::DUMMY_AGENT_NAME),
+        (_, None) | (true, _) => w(p, error, 169, "", ck::DUMMY_AGENT_NAME),
         (_, Some(i)) => (error, i),
     };
     let (error, site_dic) = match ok(NI::get(p, error, agent_name, &handler.sites)) {
-        (error, None) => w(p, error, 177, "", Dictionary::init()),
+        (error, None) => w(p, error, 178, "", Dictionary::init()),
         (error, Some(i)) => (error, i),
     };
     let mut c_interface: SiteMap<Port<Vec<CState>>> = Map::empty();
@@ -457,7 +457,7 @@ pub fn translate_agent_sig(
                     (_, None) | (true, _) => w(
                         p,
                         e,
-                        196,
+                        197,
                         &format!("{} {}", agent.agent_name, counter.counter_sig_name),
                         ck::DUMMY_SITE_NAME,
                     ),
@@ -477,7 +477,7 @@ pub fn translate_agent_sig(
                     &c_interface,
                 );
                 c_interface = ci;
-                let e = cp(p, e, e2, 221);
+                let e = cp(p, e, e2, 222);
                 let v = if test.len() == 1 { Some(test[0]) } else { None };
                 let (e, m) = map::add(p, e, (agent_name, counter_name), v, &map0);
                 map0 = m;
@@ -497,7 +497,7 @@ pub fn translate_agent_sig(
                         (_, None) | (true, _) => w(
                             p,
                             e,
-                            249,
+                            250,
                             &format!("{} {}", agent.agent_name, port.port_name),
                             ck::DUMMY_SITE_NAME,
                         ),
@@ -505,14 +505,14 @@ pub fn translate_agent_sig(
                     };
                     let (e, state_dic) = misc_sa::unsome(
                         ok(AS2::get(p, e, (agent_name, site_name), &handler.states_dic)),
-                        |e| w(p, e, 262, "", Dictionary::init()),
+                        |e| w(p, e, 263, "", Dictionary::init()),
                     );
                     let mut e = e;
                     let mut internal_list: Vec<CState> = Vec::new();
                     for state in &port.port_int {
                         match state {
                             None => {
-                                let (e2, l) = w(p, e, 270, "", internal_list);
+                                let (e2, l) = w(p, e, 271, "", internal_list);
                                 e = e2;
                                 internal_list = l;
                             }
@@ -521,7 +521,7 @@ pub fn translate_agent_sig(
                                     allocate_bool(p, e, SiteType::Internal(a.clone()), &state_dic);
                                 let (e2, internal) = match (b, output) {
                                     (_, None) | (true, _) => {
-                                        w(p, e2, 280, "", ck::DUMMY_STATE_INDEX)
+                                        w(p, e2, 281, "", ck::DUMMY_STATE_INDEX)
                                     }
                                     (_, Some(i)) => (e2, i),
                                 };
@@ -543,12 +543,12 @@ pub fn translate_agent_sig(
                         &c_interface,
                     );
                     c_interface = ci;
-                    error = cp(p, e, e2, 299);
+                    error = cp(p, e, e2, 300);
                 }
                 // binding state
                 match &port.port_link {
                     Link::LnkAny(_) | Link::LnkMissing => {
-                        error = w(p, error, 307, "", ()).0;
+                        error = w(p, error, 308, "", ()).0;
                     }
                     Link::Free => {
                         let (e, (b, output)) = allocate_bool(
@@ -573,13 +573,13 @@ pub fn translate_agent_sig(
                                     &c_interface,
                                 );
                                 c_interface = ci;
-                                error = cp(p, e, e2, 330);
+                                error = cp(p, e, e2, 331);
                             }
                         }
                     }
-                    Link::LnkSome(_) => error = w(p, error, 334, "", ()).0,
-                    Link::LnkValue(..) => error = w(p, error, 336, "", ()).0,
-                    Link::LnkType(..) => error = w(p, error, 338, "", ()).0,
+                    Link::LnkSome(_) => error = w(p, error, 335, "", ()).0,
+                    Link::LnkValue(..) => error = w(p, error, 337, "", ()).0,
+                    Link::LnkType(..) => error = w(p, error, 339, "", ()).0,
                 }
                 interface = rest;
             }
@@ -643,7 +643,7 @@ pub fn translate_view(
             let (error, ag) = w(
                 p,
                 error,
-                367,
+                368,
                 "",
                 cc::Agent::UnknownAgent(agent.agent_name.clone(), kasim_id),
             );
@@ -661,7 +661,7 @@ pub fn translate_view(
         (_, Some(a)) => a,
     };
     let (error, site_dic) = match ok(NI::get(p, error, agent_name, &handler.sites)) {
-        (error, None) => w(p, error, 384, "", Dictionary::init()),
+        (error, None) => w(p, error, 385, "", Dictionary::init()),
         (error, Some(i)) => (error, i),
     };
     let mut c_interface: SiteMap<Port<Interval<CState>>> = Map::empty();
@@ -689,7 +689,7 @@ pub fn translate_view(
                         error = w(
                             p,
                             e,
-                            411,
+                            412,
                             &format!("{} {}", agent_str, counter.counter_name),
                             (),
                         )
@@ -758,7 +758,7 @@ pub fn translate_view(
                             &site_dic,
                         );
                         match (b, output) {
-                            (_, None) => error = w(p, e, 482, &msg(), ()).0,
+                            (_, None) => error = w(p, e, 483, &msg(), ()).0,
                             (true, _) => {
                                 let (e, ds) = set::add(
                                     p,
@@ -785,7 +785,7 @@ pub fn translate_view(
                                     p,
                                     e,
                                     e2,
-                                    526,
+                                    527,
                                     "a site should occur only once in an interface",
                                     None,
                                     Exn::Exit,
@@ -802,7 +802,7 @@ pub fn translate_view(
                             &site_dic,
                         );
                         match (b, output) {
-                            (_, None) => error = w(p, e, 545, &msg(), ()).0,
+                            (_, None) => error = w(p, e, 546, &msg(), ()).0,
                             (true, _) => {
                                 let (e, ds) = set::add(
                                     p,
@@ -821,7 +821,7 @@ pub fn translate_view(
                                         (agent_name, site_name),
                                         &handler.states_dic,
                                     )),
-                                    |e| w(p, e, 564, &msg(), Dictionary::init()),
+                                    |e| w(p, e, 565, &msg(), Dictionary::init()),
                                 );
                                 let (e, (b, output)) = allocate_bool(
                                     p,
@@ -844,7 +844,7 @@ pub fn translate_view(
                                             p,
                                             e,
                                             e2,
-                                            583,
+                                            584,
                                             "a site even dead should occur only once in an interface",
                                             None,
                                             Exn::Exit,
@@ -863,7 +863,7 @@ pub fn translate_view(
                                             p,
                                             e,
                                             e2,
-                                            605,
+                                            606,
                                             "a site should occur only once in an interface",
                                             None,
                                             Exn::Exit,
@@ -873,7 +873,7 @@ pub fn translate_view(
                             }
                         }
                     }
-                    _ => error = w(p, error, 612, "", ()).0,
+                    _ => error = w(p, error, 613, "", ()).0,
                 }
                 // the binding state
                 match &port.port_link {
@@ -900,7 +900,7 @@ pub fn translate_view(
                                     &c_interface,
                                 );
                                 c_interface = ci;
-                                error = cp(p, e, e2, 654);
+                                error = cp(p, e, e2, 655);
                             }
                         }
                     }
@@ -913,7 +913,7 @@ pub fn translate_view(
                         );
                         match (b, output) {
                             (true, _) => error = e,
-                            (_, None) => error = w(p, e, 679, "", ()).0,
+                            (_, None) => error = w(p, e, 680, "", ()).0,
                             (_, Some(site_name)) => {
                                 let (e, state_dic) = misc_sa::unsome(
                                     ok(AS2::get(
@@ -922,7 +922,7 @@ pub fn translate_view(
                                         (agent_name, site_name),
                                         &handler.states_dic,
                                     )),
-                                    |e| w(p, e, 693, "", Dictionary::init()),
+                                    |e| w(p, e, 694, "", Dictionary::init()),
                                 );
                                 let (e, max) = Dictionary::last_entry(p, e, &state_dic);
                                 let state_min = if max < ck::DUMMY_STATE_INDEX {
@@ -938,7 +938,7 @@ pub fn translate_view(
                                     &c_interface,
                                 );
                                 c_interface = ci;
-                                error = cp(p, e, e2, 726);
+                                error = cp(p, e, e2, 727);
                                 question_marks.insert(0, (k, site_name));
                             }
                         }
@@ -966,7 +966,7 @@ pub fn translate_view(
                                     &c_interface,
                                 );
                                 c_interface = ci;
-                                error = cp(p, e, e2, 766);
+                                error = cp(p, e, e2, 767);
                             }
                         }
                     }
@@ -982,7 +982,7 @@ pub fn translate_view(
                                 error = w_pos(
                                     p,
                                     e,
-                                    783,
+                                    784,
                                     &format!(
                                         "this site cannot be bound, {} {}",
                                         agent_str, port.port_name
@@ -1022,7 +1022,7 @@ pub fn translate_view(
                                             p,
                                             e,
                                             e2,
-                                            817,
+                                            818,
                                             "a site even dead should occur only once in an interface",
                                             Some(pos),
                                             Exn::Exit,
@@ -1043,7 +1043,7 @@ pub fn translate_view(
                                                 p,
                                                 e,
                                                 e2,
-                                                841,
+                                                842,
                                                 "a site even dead should occur only once in an interface",
                                                 Some(pos),
                                                 Exn::Exit,
@@ -1071,7 +1071,7 @@ pub fn translate_view(
                                                 p,
                                                 e,
                                                 e2,
-                                                879,
+                                                880,
                                                 "",
                                                 Some(pos),
                                                 Exn::Exit,
@@ -1094,7 +1094,7 @@ pub fn translate_view(
                                 error = w_pos(
                                     p,
                                     e,
-                                    897,
+                                    898,
                                     &format!(
                                         "this site cannot be bound, {} {}",
                                         agent_str, port.port_name
@@ -1133,7 +1133,7 @@ pub fn translate_view(
                                         p,
                                         e,
                                         e2,
-                                        931,
+                                        932,
                                         "a site even dead should occur only once in an interface",
                                         Some(pos),
                                         Exn::Exit,
@@ -1144,14 +1144,14 @@ pub fn translate_view(
                                         allocate_bool(p, e, agent2.clone(), &handler.agents_dic);
                                     let (e, agent_name2) = match (b, output) {
                                         (_, None) | (true, _) => {
-                                            w_pos(p, e, 949, "", pos, ck::DUMMY_AGENT_NAME)
+                                            w_pos(p, e, 950, "", pos, ck::DUMMY_AGENT_NAME)
                                         }
                                         (_, Some(i)) => (e, i),
                                     };
                                     let (e, site_dic2) =
                                         match ok(NI::get(p, e, agent_name2, &handler.sites)) {
                                             (e, None) => {
-                                                w_pos(p, e, 959, "", pos, Dictionary::init())
+                                                w_pos(p, e, 960, "", pos, Dictionary::init())
                                             }
                                             (e, Some(i)) => (e, i),
                                         };
@@ -1163,7 +1163,7 @@ pub fn translate_view(
                                     );
                                     let (e, site_name2) = match (b, output) {
                                         (_, None) | (true, _) => {
-                                            w_pos(p, e, 971, "", pos, ck::DUMMY_SITE_NAME)
+                                            w_pos(p, e, 972, "", pos, ck::DUMMY_SITE_NAME)
                                         }
                                         (_, Some(i)) => (e, i),
                                     };
@@ -1187,7 +1187,7 @@ pub fn translate_view(
                                             error = w_pos(
                                                 p,
                                                 e,
-                                                988,
+                                                989,
                                                 "this link can never be formed",
                                                 pos,
                                                 (),
@@ -1207,7 +1207,7 @@ pub fn translate_view(
                                                 p,
                                                 e,
                                                 e2,
-                                                1009,
+                                                1010,
                                                 "",
                                                 Some(pos),
                                                 Exn::Exit,
@@ -1226,23 +1226,23 @@ pub fn translate_view(
                             &site_dic,
                         );
                         let (e, site_name) = match (b, output) {
-                            (_, None) | (true, _) => w(p, e, 1029, "", ck::DUMMY_SITE_NAME),
+                            (_, None) | (true, _) => w(p, e, 1030, "", ck::DUMMY_SITE_NAME),
                             (_, Some(i)) => (e, i),
                         };
                         let (e, (b, output)) =
                             allocate_bool(p, e, agent2.0.clone(), &handler.agents_dic);
                         let (e, agent_name2) = match (b, output) {
-                            (_, None) | (true, _) => w(p, e, 1041, "", ck::DUMMY_AGENT_NAME),
+                            (_, None) | (true, _) => w(p, e, 1042, "", ck::DUMMY_AGENT_NAME),
                             (_, Some(i)) => (e, i),
                         };
                         let (e, site_dic2) = match ok(NI::get(p, e, agent_name2, &handler.sites)) {
-                            (e, None) => w(p, e, 1051, "", Dictionary::init()),
+                            (e, None) => w(p, e, 1052, "", Dictionary::init()),
                             (e, Some(i)) => (e, i),
                         };
                         let (e, (b, output)) =
                             allocate_bool(p, e, SiteType::Binding(site2.0.clone()), &site_dic2);
                         let (e, site_name2) = match (b, output) {
-                            (_, None) | (true, _) => w(p, e, 1064, "", ck::DUMMY_SITE_NAME),
+                            (_, None) | (true, _) => w(p, e, 1065, "", ck::DUMMY_SITE_NAME),
                             (_, Some(i)) => (e, i),
                         };
                         let state = ck::CBindingState::CLnkType(agent_name2, site_name2);
@@ -1252,7 +1252,7 @@ pub fn translate_view(
                                 w(
                                     p,
                                     e,
-                                    1076,
+                                    1077,
                                     &format!("{agent_name2}{site_name2}"),
                                     Dictionary::init(),
                                 )
@@ -1261,7 +1261,7 @@ pub fn translate_view(
                         let (e, (b, output)) =
                             allocate_bool(p, e, SiteType::Binding(state), &state_dic);
                         match (b, output) {
-                            (_, None) | (true, _) => error = w(p, e, 1091, "", ()).0,
+                            (_, None) | (true, _) => error = w(p, e, 1092, "", ()).0,
                             (_, Some(i)) => {
                                 let (e2, ci) = map::add(
                                     p,
@@ -1271,7 +1271,7 @@ pub fn translate_view(
                                     &c_interface,
                                 );
                                 c_interface = ci;
-                                error = cp(p, e, e2, 1106);
+                                error = cp(p, e, e2, 1107);
                             }
                         }
                     }
@@ -1287,13 +1287,11 @@ pub fn translate_view(
         agent_position: Loc::dummy(),
         is_created: creation,
     };
-    // the physical equalities with the empty sets/maps: an `add` always
-    // makes a new tree (UB-100: the dead states count too)
-    let ag = if dead_link_sites.is_empty() && dead_sites.is_empty() && dead_state_sites.is_empty() {
-        cc::Agent::Agent(proper)
-    } else {
-        cc::Agent::DeadAgent(proper, dead_sites, dead_state_sites, dead_link_sites)
-    };
+    // dead agents are no longer used since 9eab3046a (`if true || ...`,
+    // disabled for the incremental analysis): every agent is an `Agent`
+    // (17d2, uncommitted)
+    let _ = (dead_link_sites, dead_sites, dead_state_sites);
+    let ag = cc::Agent::Agent(proper);
     (error, bond_list, question_marks, delta, ag)
 }
 
@@ -1314,15 +1312,13 @@ pub fn translate_guard(
             Formula::True => (error, Formula::True),
             Formula::False => (error, Formula::False),
             Formula::P((name, loc)) => {
-                let (error, (b, output)) =
-                    allocate_bool(p, error, name.clone(), &handler.guard_parameters_dic);
-                match (b, output) {
-                    (_, None) | (true, _) => {
-                        let (error, x) =
-                            w(p, error, 1174, "", (ck::DUMMY_GUARD_PARAMETER, loc.clone()));
-                        (error, Formula::P(x))
-                    }
-                    (_, Some(i)) => (error, Formula::P((i, loc.clone()))),
+                // through `Handler.guard_of_string` (17d2, uncommitted)
+                let (error, (i, b)) = super::handler::guard_of_string(p, handler, name, error);
+                if b {
+                    (error, Formula::P((i, loc.clone())))
+                } else {
+                    let (error, x) = w(p, error, 1181, "", (i, loc.clone()));
+                    (error, Formula::P(x))
                 }
             }
             Formula::Not(g1) => {
@@ -1509,7 +1505,7 @@ fn set_bound_sites(
                     },
                     &s,
                 );
-                (cp(p, error, e2, 1319), s)
+                (cp(p, error, e2, 1324), s)
             }
         },
         &ag.agent_interface,
@@ -1545,10 +1541,10 @@ fn set_released_sites(
         error,
         // UB-101: keeps the accumulator (upstream returned the set from
         // before this agent, losing its sites released earlier in the fold)
-        &mut |p, error, _site, _state, s| w(p, error, 1329, "", s),
+        &mut |p, error, _site, _state, s| w(p, error, 1334, "", s),
         &mut |p, error, site, state: &Port<Interval<CState>>, s| {
             if state.site_free == Some(true) {
-                add(p, error, *site, s, 1342)
+                add(p, error, *site, s, 1347)
             } else {
                 (error, s)
             }
@@ -1562,7 +1558,7 @@ fn set_released_sites(
             if state.site_free == state2.site_free || state.site_free == Some(true) {
                 (error, s)
             } else {
-                add(p, error, *site, s, 1365)
+                add(p, error, *site, s, 1370)
             }
         },
         &ag.agent_interface,
@@ -1592,7 +1588,7 @@ pub fn clean_question_marks(
                 SyntaxVersion::V3 => w(
                     p,
                     e,
-                    1392,
+                    1397,
                     "question marks should not appear on the rhs or in introduction",
                     cc::Agent::Ghost,
                 ),
@@ -1601,13 +1597,13 @@ pub fn clean_question_marks(
             Some(cc::Agent::UnknownAgent(..)) | None => w(
                 p,
                 e,
-                1399,
+                1404,
                 "question marks should not appear on the rhs or in introduction",
                 cc::Agent::Ghost,
             ),
             Some(cc::Agent::DeadAgent(ag, set_, l, l2)) => {
                 let (e2, interface) = map::remove(p, e.clone(), s, &ag.agent_interface);
-                let e = cp(p, e, e2, 1410);
+                let e = cp(p, e, e2, 1415);
                 (
                     e,
                     cc::Agent::DeadAgent(upgrade_interface(&ag, interface), set_, l, l2),
@@ -1615,7 +1611,7 @@ pub fn clean_question_marks(
             }
             Some(cc::Agent::Agent(ag)) => {
                 let (e2, interface) = map::remove(p, e.clone(), s, &ag.agent_interface);
-                let e = cp(p, e, e2, 1423);
+                let e = cp(p, e, e2, 1428);
                 (e, cc::Agent::Agent(upgrade_interface(&ag, interface)))
             }
         };
@@ -1648,10 +1644,10 @@ fn filter(
     for (k, s) in l {
         let (e, agent) = ok(QS::get(p, error, *k, views));
         let (e, keep) = match agent {
-            None => w(p, e, 1452, "", false),
+            None => w(p, e, 1457, "", false),
             Some(cc::Agent::Ghost) => (e, true),
             Some(cc::Agent::UnknownAgent(..)) | Some(cc::Agent::DeadAgent(..)) => {
-                w(p, e, 1456, "there should be no dead agent in rhs", false)
+                w(p, e, 1461, "there should be no dead agent in rhs", false)
             }
             Some(cc::Agent::Agent(_)) => (e, false),
         };
@@ -1675,13 +1671,13 @@ fn check_freeness(
     let (error, lhsk) = ok(QS::get(p, error, k, &lhs.views));
     match lhsk {
         None | Some(cc::Agent::UnknownAgent(..)) | Some(cc::Agent::DeadAgent(..)) => {
-            w(p, error, 1478, "", hrs)
+            w(p, error, 1483, "", hrs)
         }
         Some(cc::Agent::Ghost) => (error, hrs),
         Some(cc::Agent::Agent(lagk)) => {
             let (error, port_opt) = map::find_option(p, error, &site, &lagk.agent_interface);
             match port_opt {
-                None => w(p, error, 1486, "", hrs),
+                None => w(p, error, 1491, "", hrs),
                 Some(port) => match port.site_free {
                     Some(true) => (error, hrs),
                     _ => set::add_when_not_in(p, error, *source, &hrs),
@@ -1705,8 +1701,7 @@ pub fn translate_rule(
     handler: &KappaHandler,
     rule: &CRuleDef,
 ) -> (Errors, EnrichedRule) {
-    // the working-set index is carried by KaSa from 17d on
-    let (_ws_id, label, guard_string, (rule, position)) = rule;
+    let (ws_id, label, guard_string, (rule, position)) = rule;
     let direction = rule.interprete_delta;
     let (error, c_rule_lhs, question_marks_l, delta_l) =
         translate_mixture(p, error, handler, false, None, &rule.lhs);
@@ -1782,7 +1777,7 @@ pub fn translate_rule(
                                         );
                                         (error, ln)
                                     }
-                                    _ => w(p, error, 1571, "", ln),
+                                    _ => w(p, error, 1576, "", ln),
                                 }
                             } else {
                                 (error, ln)
@@ -1874,7 +1869,7 @@ pub fn translate_rule(
                 (error, CM { views, ..c_mixture })
             }
             None | Some(cc::Agent::UnknownAgent(..)) | Some(cc::Agent::DeadAgent(..)) => {
-                w(p, error, 1682, "", c_mixture)
+                w(p, error, 1687, "", c_mixture)
             }
         }
     };
@@ -1973,7 +1968,7 @@ pub fn translate_rule(
                     &lagk.agent_interface,
                     &ragk.agent_interface,
                 );
-                let e = cp(p, e, e2, 1862);
+                let e = cp(p, e, e2, 1867);
                 let (e, lbondk) = ok(QS::unsafe_get(p, e, k, &c_rule_lhs.bonds));
                 let (e, rbondk) = ok(QS::unsafe_get(p, e, k, &c_rule_rhs.bonds));
                 let lbondk = lbondk.unwrap_or_else(Map::empty);
@@ -1988,13 +1983,13 @@ pub fn translate_rule(
                 (e, Some(agent_type), lbondk, rbondk)
             }
             _ => {
-                let (e, ()) = w_pos(p, e, 1920, "", position, ());
+                let (e, ()) = w_pos(p, e, 1925, "", position, ());
                 dead = true;
                 (e, None, empty_bonds.clone(), empty_bonds.clone())
             }
         };
         let (e2, bond_l, bond_r) = map::diff(p, e.clone(), &lbondk, &rbondk);
-        let mut e = cp(p, e, e2, 1934);
+        let mut e = cp(p, e, e2, 1939);
         if let Some(agent_type) = agent_type {
             let (e3, (frs, release)) = map::fold(
                 &mut |site: &CSiteName,
@@ -2005,7 +2000,7 @@ pub fn translate_rule(
                 )| {
                     let source = build_address(k, agent_type, *site);
                     let (e2, frs) = set::add(p, error.clone(), source, &frs);
-                    let error = cp(p, error, e2, 1951);
+                    let error = cp(p, error, e2, 1956);
                     if source < *target {
                         release.insert(0, (source, *target));
                     }
@@ -2047,7 +2042,7 @@ pub fn translate_rule(
     }
     let _ = dead;
     let (e2, half_release_set) = set::minus(p, error.clone(), &half_release_set, &full_release_set);
-    let error = cp(p, error, e2, 2008);
+    let error = cp(p, error, e2, 2013);
     let list = set::elements(&half_release_set);
     let mut error = error;
     let mut hb: Vec<(SiteAddress, Option<Interval<CState>>)> = Vec::new();
@@ -2056,7 +2051,7 @@ pub fn translate_rule(
         error = match ag {
             None | Some(cc::Agent::Ghost) => {
                 hb.insert(0, (*add, None));
-                w(p, e, 2021, "", ()).0
+                w(p, e, 2026, "", ()).0
             }
             Some(cc::Agent::UnknownAgent(..)) => e,
             Some(cc::Agent::DeadAgent(ag, _, _, l2)) => {
@@ -2064,7 +2059,7 @@ pub fn translate_rule(
                     (e, None) => match map::find_option_without_logs(p, e, &add.site, &l2) {
                         (e, None) => {
                             hb.insert(0, (*add, None));
-                            warn(p, e, (FILE, 2035), "dead site", Exn::NotFound, ()).0
+                            warn(p, e, (FILE, 2040), "dead site", Exn::NotFound, ()).0
                         }
                         (e, Some(_)) => {
                             hb.insert(0, (*add, None));
@@ -2073,20 +2068,20 @@ pub fn translate_rule(
                     },
                     (e2, Some(state)) => {
                         hb.insert(0, (*add, Some(state.site_state)));
-                        cp(p, e.clone(), e2, 2040)
+                        cp(p, e.clone(), e2, 2045)
                     }
                 }
             }
             Some(cc::Agent::Agent(ag)) => {
                 match map::find_option(p, e.clone(), &add.site, &ag.agent_interface) {
                     (e2, None) => {
-                        let e3 = cp(p, e, e2, 2051);
+                        let e3 = cp(p, e, e2, 2056);
                         hb.insert(0, (*add, None));
-                        warn(p, e3, (FILE, 2052), "", Exn::NotFound, ()).0
+                        warn(p, e3, (FILE, 2057), "", Exn::NotFound, ()).0
                     }
                     (e2, Some(state)) => {
                         hb.insert(0, (*add, Some(state.site_state)));
-                        cp(p, e, e2, 2055)
+                        cp(p, e, e2, 2060)
                     }
                 }
             }
@@ -2107,6 +2102,7 @@ pub fn translate_rule(
             e_rule_label_dot: label_dot,
             e_rule_initial_direction: direction,
             e_rule_guard_string: guard_string.clone(),
+            e_rule_working_set_id: *ws_id,
             e_rule_rule: rule.clone(),
             e_rule_c_rule: cc::Rule {
                 prefix: rule.prefix,
@@ -2176,7 +2172,7 @@ fn translate_init(
     p: &Parameters,
     error: Errors,
     handler: &KappaHandler,
-    (_ws_id, (guard_string, (alg, _pos_alg), init_t)): &kappa_grammar::ast::InitDef<
+    (ws_id, (guard_string, (alg, _pos_alg), init_t)): &kappa_grammar::ast::InitDef<
         ck::Mixture,
         ck::Mixture,
         String,
@@ -2189,17 +2185,21 @@ fn translate_init(
     );
     let (error, guard) = translate_guard(p, error, handler, guard_string);
     match init_t {
-        InitT::InitMix((mixture, _pos)) => {
+        InitT::InitMix((mixture, pos)) => {
             let (error, c_mixture, _, _) =
                 translate_mixture(p, error, handler, true, None, mixture);
+            // translate_pert_init (with the working-set id and the
+            // position, 9eab3046a) (17d2, uncommitted)
             (
                 error,
                 EnrichedInit {
                     e_init_guard: guard,
+                    e_init_working_set_id: *ws_id,
                     e_init_factor: alg.clone(),
                     e_init_c_factor: c_alg,
                     e_init_mixture: mixture.clone(),
                     e_init_c_mixture: c_mixture,
+                    e_init_position: pos.clone(),
                 },
             )
         }
@@ -2207,7 +2207,7 @@ fn translate_init(
             let (error, mut dft) = dummy_init(p, error);
             dft.e_init_guard = guard;
             match get_called_from(p) {
-                CalledFrom::KaSa => w(p, error, 2167, "token are not supported yet", dft),
+                CalledFrom::KaSa => w(p, error, 2183, "token are not supported yet", dft),
                 CalledFrom::KaSim | CalledFrom::Internalised | CalledFrom::Server => (error, dft),
             }
         }
@@ -2358,6 +2358,7 @@ pub fn translate_c_compil(
         refined.push(r);
     }
     let n_vars = c_variables.len() as i64;
+    let n_inits = c_inits.len() as i64;
     let (error, c_variables) = array_of_list(p, error, c_variables);
     let (error, c_signatures) = array_of_list(p, error, c_signatures);
     let n_rules = refined.len() as i64;
@@ -2365,9 +2366,37 @@ pub fn translate_c_compil(
     let (error, c_observables) = array_of_list(p, error, c_observables);
     let (error, c_inits) = array_of_list(p, error, c_inits);
     let (error, c_perturbations) = array_of_list(p, error, c_perturbations);
+    // the working-set valuations and the rule labels (9eab3046a)
+    // (17d2, uncommitted)
+    let mut error = error;
+    let mut c_working_set_valuations: Map<i64, (ck::CGuardParameter, Option<bool>)> = Map::empty();
+    for (id, bool) in &compil.working_set_values {
+        let guard_name = kappa_grammar::ast::working_set_index_to_string(*id);
+        let (e, (guard_p_id, b)) = super::handler::guard_of_string(p, handler, &guard_name, error);
+        error = e;
+        if b {
+            let (e, m) = map::add(p, error, *id, (guard_p_id, *bool), &c_working_set_valuations);
+            error = e;
+            c_working_set_valuations = m;
+        }
+    }
+    let (error, rule_label_to_rule_id_map) = ok(NI::fold(
+        p,
+        error,
+        &mut |p, error, rule_id, enriched_rule: EnrichedRule, rule_label_map: Map<String, ck::CRuleId>| match &enriched_rule
+            .e_rule_label
+        {
+            None => Ok((error, rule_label_map)),
+            Some((label, _)) => Ok(map::add_or_overwrite(p, error, label.clone(), rule_id, &rule_label_map)),
+        },
+        &c_rules,
+        handler.rules_label_map.clone(),
+    ));
     let mut handler = handler.clone();
     handler.nrules = n_rules;
+    handler.ninits = n_inits;
     handler.nvars = n_vars;
+    handler.rules_label_map = rule_label_to_rule_id_map;
     (
         error,
         handler,
@@ -2376,6 +2405,7 @@ pub fn translate_c_compil(
             signatures: c_signatures,
             counter_default,
             rules: c_rules,
+            working_set_valuations: c_working_set_valuations,
             observables: c_observables,
             init: c_inits,
             perturbations: c_perturbations,
@@ -2658,7 +2688,7 @@ pub fn gexf_of_contact_map<A: Ord + Clone>(
                 handler,
                 *i,
                 "unknown agent type",
-                Some((FILE, 2520)),
+                Some((FILE, 2574)),
             );
             print_list_of_lines(
                 pg,
@@ -2706,7 +2736,7 @@ pub fn gexf_of_contact_map<A: Ord + Clone>(
                 handler,
                 *i,
                 "unknown agent type",
-                Some((FILE, 2573)),
+                Some((FILE, 2627)),
             );
             map::fold(
                 &mut |j: &CSiteName, _, (error, counter): (Errors, i64)| {
@@ -2740,7 +2770,7 @@ pub fn gexf_of_contact_map<A: Ord + Clone>(
                 handler,
                 *i,
                 "unknown agent type",
-                Some((FILE, 2607)),
+                Some((FILE, 2661)),
             );
             map::fold(
                 &mut |j: &CSiteName,
@@ -2760,13 +2790,13 @@ pub fn gexf_of_contact_map<A: Ord + Clone>(
                                         handler,
                                         *i2,
                                         "unknown agent type",
-                                        Some((FILE, 2627)),
+                                        Some((FILE, 2681)),
                                     );
                                     let (error, site) =
                                         translate_site(pg, error, handler, *i2, *j2);
                                     match site {
                                         SiteType::Internal(_) | SiteType::Counter(_) => {
-                                            w(pg, error, 2636, "", counter)
+                                            w(pg, error, 2690, "", counter)
                                         }
                                         SiteType::Binding(site_name2) => {
                                             print_list_of_lines(
@@ -2834,7 +2864,7 @@ pub fn dot_of_contact_map<A: Ord + Clone>(
                 handler,
                 *i,
                 "unknown agent type",
-                Some((FILE, 2715)),
+                Some((FILE, 2769)),
             );
             let si = i.to_string();
             loggers::fprintf(log, "subgraph cluster%s {", &mut [Arg::s(si.as_str())]);

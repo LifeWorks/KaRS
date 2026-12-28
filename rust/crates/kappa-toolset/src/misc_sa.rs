@@ -111,3 +111,38 @@ pub fn fetch_array<T: Clone>(i: i64, array: &[Option<T>], def: T) -> T {
         _ => def,
     }
 }
+
+/// `inter_list_with_and fun_and compare parameters handler error l1 l2`
+/// (sorted association lists; the data of the common keys are combined
+/// with `fun_and`; 9eab3046a). The intersection comes in the same order,
+/// as for `inter_list` (UB-161: like UB-51, upstream returned it in
+/// reverse order) (17d2, uncommitted)
+#[allow(clippy::type_complexity)]
+pub fn inter_list_with_and<K: Clone, D, H, E>(
+    fun_and: &mut dyn FnMut(&Parameters, H, E, &D, &D) -> (E, H, D),
+    compare: &mut dyn FnMut(&K, &K) -> Ordering,
+    parameters: &Parameters,
+    handler: H,
+    error: E,
+    l1: &[(K, D)],
+    l2: &[(K, D)],
+) -> (E, H, Vec<(K, D)>) {
+    let mut rep = Vec::new();
+    let (mut handler, mut error) = (handler, error);
+    let (mut i, mut j) = (0, 0);
+    while i < l1.len() && j < l2.len() {
+        match compare(&l1[i].0, &l2[j].0) {
+            Ordering::Equal => {
+                let (e, h, answer) = fun_and(parameters, handler, error, &l1[i].1, &l2[j].1);
+                error = e;
+                handler = h;
+                rep.push((l1[i].0.clone(), answer));
+                i += 1;
+                j += 1;
+            }
+            Ordering::Less => i += 1,
+            Ordering::Greater => j += 1,
+        }
+    }
+    (error, handler, rep)
+}

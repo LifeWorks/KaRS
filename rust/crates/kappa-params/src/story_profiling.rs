@@ -76,6 +76,18 @@ pub enum StepKind {
     InfluenceMap(String),
     InternalInfluenceMap(String),
     LKappaSignature,
+    // 9eab3046a (17d2, uncommitted)
+    DomainsInitializationUpdate,
+    DomainInitializationUpdate(String),
+    InitialStates,
+    InitialStateUpdates,
+    KaSaIncrementalDiff,
+    ReachabilityAnalysis,
+    IncrementalReachabilityAnalysis,
+    PrintReachabilityResult,
+    EnableOrDisableRule,
+    GlobalInitializationUpdate,
+    WakeUpComputation,
 }
 
 /// `string_of_step_kind`
@@ -122,6 +134,17 @@ pub fn string_of_step_kind(x: &StepKind) -> String {
         InfluenceMap(s) => format!("Influence map ({s})"),
         InternalInfluenceMap(s) => format!("Influence map (internal {s})"),
         LKappaSignature => "LKappa signature".into(),
+        DomainsInitializationUpdate => "Domain updates".into(),
+        DomainInitializationUpdate(s) => format!("Domain update ({s})"),
+        InitialStates => "Initial states computation".into(),
+        InitialStateUpdates => "Add new initial states computation".into(),
+        KaSaIncrementalDiff => "IncrementalKaSa calculate diff".into(),
+        ReachabilityAnalysis => "Compute fixpoint of reachability analysis".into(),
+        IncrementalReachabilityAnalysis => "Restart fixpoint computation for the reachability analysis".into(),
+        PrintReachabilityResult => "Print result of reachability analysis".into(),
+        EnableOrDisableRule => "Enable or disable a rule".into(),
+        GlobalInitializationUpdate => "Update global initialization".into(),
+        WakeUpComputation => "Compute dynamic table".into(),
     }
 }
 

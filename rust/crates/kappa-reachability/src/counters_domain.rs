@@ -44,6 +44,9 @@ use ocaml_compat::format::Arg;
 use std::marker::PhantomData;
 
 const FILE: &str = "core/KaSa_rep/reachability_analysis/counters_domain.ml";
+
+/// `domain_name` (new in 9eab3046a; upstream only re-exports it through `Product`, the `Domain` trait has no slot for it; the export keeps its own local "Counters") (17d2, uncommitted)
+pub const DOMAIN_NAME: &str = "counter";
 const LOCAL_TRACE: bool = false;
 
 /// `Counters_domain.Functor (MI)`: its static information and `store_value`
@@ -97,7 +100,7 @@ fn abstract_away<M: MatInter>(parameters: &Parameters, error: Errors, x: &M::Pro
 fn set_<M: MatInter>(parameters: &Parameters, error: Errors, x: M::Prod, list: &[(Trans, i64)]) -> (Errors, M::Prod) {
     let (error, prod) = prod_of_assignement::<M>(parameters, error, list);
     match M::merge(parameters, error, &x, &prod) {
-        (error, None) => warn(parameters, error, (FILE, 605), "", Exn::Exit, x),
+        (error, None) => warn(parameters, error, (FILE, 626), "", Exn::Exit, x),
         (error, Some(a)) => (error, a),
     }
 }
@@ -109,7 +112,7 @@ fn translate<M: MatInter>(parameters: &Parameters, error: Errors, x: M::Prod, li
         let (error, x) = acc;
         acc = match catch(|| M::push(parameters, error.clone(), &x, *v, Fraction { num: *delta, den: 1 })) {
             Ok(r) => r,
-            Err(Exn::NotFound) => warn(parameters, error, (FILE, 614), "", Exn::Exit, x),
+            Err(Exn::NotFound) => warn(parameters, error, (FILE, 635), "", Exn::Exit, x),
             Err(e) => raise(e),
         };
     }
@@ -127,9 +130,9 @@ impl<M: MatInter + 'static> CountersDomain<M> {
         event_list: Vec<Event>,
     ) -> (Errors, Vec<Event>) {
         match ok(NearlyInfImperatif::get(parameters, error, agent_type, &self.local_static.packs)) {
-            (error, None) => warn(parameters, error, (FILE, 255), "", Exn::Exit, event_list),
+            (error, None) => warn(parameters, error, (FILE, 268), "", Exn::Exit, event_list),
             (error, Some(a)) => match ok(NearlyInfImperatif::get(parameters, error, counter, &a)) {
-                (error, None) => warn(parameters, error, (FILE, 261), "", Exn::Exit, event_list),
+                (error, None) => warn(parameters, error, (FILE, 274), "", Exn::Exit, event_list),
                 (error, Some(a)) => {
                     let mut event_list = event_list;
                     for site in set::elements(&a) {
@@ -192,7 +195,7 @@ impl<M: MatInter + 'static> CountersDomain<M> {
                 (error, None) => {
                     let (error, completed_event_list) =
                         self.update_event_list(parameters, error, agent_type, counter, event_list);
-                    let error = self.dump_agent_counter(static_, error, title, agent_type, counter, &prod, 304);
+                    let error = self.dump_agent_counter(static_, error, title, agent_type, counter, &prod, 317);
                     (
                         ok(AgentSiteQuick::set(parameters, error, (agent_type, counter), prod, store_value)),
                         completed_event_list,
@@ -208,7 +211,7 @@ impl<M: MatInter + 'static> CountersDomain<M> {
                     if !var_list {
                         ((error, store_value), event_list)
                     } else {
-                        let error = self.dump_agent_counter(static_, error, title, agent_type, counter, &new_prod, 352);
+                        let error = self.dump_agent_counter(static_, error, title, agent_type, counter, &new_prod, 365);
                         let (error, completed_event_list) =
                             self.update_event_list(parameters, error, agent_type, counter, event_list);
                         (
@@ -233,7 +236,7 @@ impl<M: MatInter + 'static> CountersDomain<M> {
         let (error, back_site_opt) =
             ok(AgentSiteNI::get(parameters, error, (agent_type, site), &self.local_static.backward_pointers));
         let (error, back_site) = match back_site_opt {
-            None => warn(parameters, error, (FILE, 887), "", Exn::Exit, set::empty()),
+            None => warn(parameters, error, (FILE, 908), "", Exn::Exit, set::empty()),
             Some(s) => (error, s),
         };
         let mut acc = (error, None);
@@ -249,14 +252,14 @@ impl<M: MatInter + 'static> CountersDomain<M> {
                         (Some((a, b)), Some((c, d))) => (error, Some((fraction::ffmax(a, c), fraction::ffmin(b, d)))),
                     }
                 }
-                None => warn(parameters, error, (FILE, 908), "", Exn::Exit, intervalle_opt),
+                None => warn(parameters, error, (FILE, 929), "", Exn::Exit, intervalle_opt),
             };
         }
         acc
     }
 }
 
-/// `initialize`
+/// `initialize` (9eab3046a: `?patch` and `~modified_agents` are not ported, the non-incremental path builds the store and then the static information; the order only affects error logs, so it is kept as is) (17d2, uncommitted)
 pub fn initialize<M: MatInter + 'static>(
     static_: &GlobalStatic,
     _dynamic: &mut GlobalDynamic,
@@ -327,6 +330,7 @@ fn print_interval_line(parameters: &Parameters, agent_string: &str, site_string:
 }
 
 impl<M: MatInter + 'static> Domain for CountersDomain<M> {
+    /// 9eab3046a: `?patch` (fold from `next_rule`) is not ported; the fold starts at rule 0 (17d2, uncommitted)
     fn complete_wake_up_relation(&self, static_: &GlobalStatic, error: Errors, wake_up: SiteToRulesTmp) -> (Errors, SiteToRulesTmp) {
         let parameters = ah::get_parameter(static_);
         let packs = &self.local_static.packs;
@@ -337,7 +341,7 @@ impl<M: MatInter + 'static> Domain for CountersDomain<M> {
                 let (error, rule) = get_rule(parameters, error, static_, rule_id);
                 match rule {
                     None => {
-                        let (error, ()) = warn(parameters, error, (FILE, 199), "", Exn::Exit, ());
+                        let (error, ()) = warn(parameters, error, (FILE, 212), "", Exn::Exit, ());
                         Ok((error, wake_up))
                     }
                     Some(rule) => {
@@ -347,7 +351,7 @@ impl<M: MatInter + 'static> Domain for CountersDomain<M> {
                             error,
                             &mut |parameters, error, agent_id, counter_map: crate::counters_domain_static::AgentRestriction, wake_up| {
                                 let (error, agent) = QuickNearlyInfImperatif::get(parameters, error, agent_id, lhs)?;
-                                let (error, agent_type) = agent_type_of(parameters, error, agent, 221);
+                                let (error, agent_type) = agent_type_of(parameters, error, agent, 234);
                                 match NearlyInfImperatif::unsafe_get(parameters, error, agent_type, packs)? {
                                     (error, None) => Ok((error, wake_up)),
                                     (error, Some(pack_map)) => QuickNearlyInfImperatif::fold(
@@ -383,6 +387,7 @@ impl<M: MatInter + 'static> Domain for CountersDomain<M> {
         ))
     }
 
+    /// 9eab3046a: `~new_init:false` returns at once; the non-incremental analyzer always passes `~new_init:true`, so the body always runs (17d2, uncommitted)
     fn add_initial_state(
         &mut self,
         static_: &GlobalStatic,
@@ -411,7 +416,7 @@ impl<M: MatInter + 'static> Domain for CountersDomain<M> {
             let (error, event_list) = acc;
             acc = match ag {
                 Agent::Ghost | Agent::UnknownAgent(..) | Agent::DeadAgent(..) => {
-                    warn(parameters, error, (FILE, 437), "", Exn::Exit, event_list)
+                    warn(parameters, error, (FILE, 456), "", Exn::Exit, event_list)
                 }
                 Agent::Agent(ag) => {
                     let agent_type = ag.agent_name;
@@ -449,7 +454,7 @@ impl<M: MatInter + 'static> Domain for CountersDomain<M> {
         let (error, rule) = get_rule(parameters, error, static_, rule_id);
         let rule = match rule {
             None => {
-                let (error, ()) = warn(parameters, error, (FILE, 477), "", Exn::Exit, ());
+                let (error, ()) = warn(parameters, error, (FILE, 498), "", Exn::Exit, ());
                 return (error, None);
             }
             Some(rule) => rule,
@@ -467,13 +472,13 @@ impl<M: MatInter + 'static> Domain for CountersDomain<M> {
             error,
             &mut |parameters, error, agent_id, pack_map: crate::counters_domain_static::AgentRestriction| {
                 let (error, agent) = QuickNearlyInfImperatif::get(parameters, error, agent_id, lhs)?;
-                let (error, agent_type) = agent_type_of(parameters, error, agent, 526);
+                let (error, agent_type) = agent_type_of(parameters, error, agent, 547);
                 QuickNearlyInfImperatif::for_all(
                     parameters,
                     error,
                     &mut |parameters, error, counter, restriction: kappa_numerical::counters_domain_type::Restriction| {
                         match AgentSiteQuick::get(parameters, error, (agent_type, counter), store_value)? {
-                            (error, None) => Ok(warn(parameters, error, (FILE, 538), "", Exn::Exit, true)),
+                            (error, None) => Ok(warn(parameters, error, (FILE, 559), "", Exn::Exit, true)),
                             (error, Some(x)) => {
                                 let (error, x2) = M::copy(parameters, error, &x);
                                 let (error, x_opt) = M::guard(parameters, error, &x2, &restriction.tests);
@@ -526,7 +531,7 @@ impl<M: MatInter + 'static> Domain for CountersDomain<M> {
         );
         let rule = match rule {
             None => {
-                let (error, ()) = warn(parameters, error, (FILE, 630), "", Exn::Exit, ());
+                let (error, ()) = warn(parameters, error, (FILE, 651), "", Exn::Exit, ());
                 return (error, (precondition, event_list));
             }
             Some(rule) => rule,
@@ -555,7 +560,7 @@ impl<M: MatInter + 'static> Domain for CountersDomain<M> {
                     for (agent_id, pack_map) in agents {
                         let (error, event_list) = acc;
                         let (error, agent) = ok(QuickNearlyInfImperatif::get(parameters, error, agent_id, lhs));
-                        let (error, agent_type) = agent_type_of(parameters, error, agent, 680);
+                        let (error, agent_type) = agent_type_of(parameters, error, agent, 701);
                         let (error, restrictions) = ok(QuickNearlyInfImperatif::fold(
                             parameters,
                             error,
@@ -573,14 +578,14 @@ impl<M: MatInter + 'static> Domain for CountersDomain<M> {
                                 match ok(AgentSiteQuick::get(parameters, error, (agent_type, counter), &self.store_value)) {
                                     (error, None) => {
                                         let d = M::create(parameters, 0);
-                                        warn(parameters, error, (FILE, 696), "", Exn::Exit, d)
+                                        warn(parameters, error, (FILE, 717), "", Exn::Exit, d)
                                     }
                                     (error, Some(x)) => (error, x),
                                 };
                             let (error, x2) = M::copy(parameters, error, &x);
                             let (error, x_opt) = M::guard(parameters, error, &x2, &restriction.tests);
                             let (error, x) = match x_opt {
-                                None => warn(parameters, error, (FILE, 708), "", Exn::Exit, x2),
+                                None => warn(parameters, error, (FILE, 729), "", Exn::Exit, x2),
                                 Some(x) => (error, x),
                             };
                             let (error, x) =
@@ -644,7 +649,8 @@ impl<M: MatInter + 'static> Domain for CountersDomain<M> {
         side_effect: (SideEffectSource, SideEffectTarget),
         precondition: Precondition,
     ) -> (Errors, (Precondition, Vec<Event>)) {
-        let (_, (agent, site, state)) = side_effect;
+        // 9eab3046a: the target carries (state, mvbdu); counters ignore the mvbdu (17d2, uncommitted)
+        let (_, (agent, site, (state, _))) = side_effect;
         let parameters = ah::get_parameter(static_);
         let title = || dump_title(parameters);
         let event_list = Vec::new();
@@ -660,14 +666,14 @@ impl<M: MatInter + 'static> Domain for CountersDomain<M> {
                         let (error, x) = match ok(AgentSiteQuick::get(parameters, error, (agent, counter), &self.store_value)) {
                             (error, None) => {
                                 let d = M::create(parameters, 0);
-                                warn(parameters, error, (FILE, 825), "", Exn::Exit, d)
+                                warn(parameters, error, (FILE, 846), "", Exn::Exit, d)
                             }
                             (error, Some(x)) => (error, x),
                         };
                         let (error, x2) = M::copy(parameters, error, &x);
                         let (error, x_opt) = M::guard(parameters, error, &x2, &guard);
                         let (error, x) = match x_opt {
-                            None => warn(parameters, error, (FILE, 833), "", Exn::Exit, x2),
+                            None => warn(parameters, error, (FILE, 854), "", Exn::Exit, x2),
                             Some(x) => (error, x),
                         };
                         let (error, x) = translate::<M>(parameters, error, x, &update);
@@ -713,8 +719,8 @@ impl<M: MatInter + 'static> Domain for CountersDomain<M> {
         let parameters = ah::get_parameter(static_);
         let kappa_handler = ah::get_kappa_handler(static_);
         let domain_name = "Counters";
-        let (error, internal_constraints_list) = match rs::get_internal_constraints_list(&kasa_state) {
-            None => warn(parameters, error, (FILE, 1058), "", Exn::Exit, Vec::new()),
+        let (error, internal_constraints_list) = match rs::get_internal_constraint_list(&kasa_state) {
+            None => warn(parameters, error, (FILE, 1079), "", Exn::Exit, Vec::new()),
             Some(l) => (error, l.clone()),
         };
         let mut acc = (error, Vec::new());
@@ -726,25 +732,25 @@ impl<M: MatInter + 'static> Domain for CountersDomain<M> {
                 | Some((FFraction::Infinity, _))
                 | Some((_, FFraction::Minfinity))
                 | Some((FFraction::Unknown, _))
-                | Some((_, FFraction::Unknown)) => warn(parameters, error, (FILE, 1074), "", Exn::Exit, current_list),
+                | Some((_, FFraction::Unknown)) => warn(parameters, error, (FILE, 1095), "", Exn::Exit, current_list),
                 Some((FFraction::Minfinity, FFraction::Infinity)) => (error, current_list),
                 Some((inf, sup)) => {
                     let t = sg::empty();
                     let (error2, agent_id, t) = sg::add_agent(parameters, error.clone(), kappa_handler, agent_type, &t);
-                    let error = check_point(parameters, error, error2, (FILE, 1087), "", Exn::Exit);
+                    let error = check_point(parameters, error, error2, (FILE, 1108), "", Exn::Exit);
                     let (error, inf) = match inf {
                         FFraction::Minfinity => (error, None),
-                        FFraction::Infinity | FFraction::Unknown => warn(parameters, error, (FILE, 1093), "", Exn::Exit, None),
+                        FFraction::Infinity | FFraction::Unknown => warn(parameters, error, (FILE, 1114), "", Exn::Exit, None),
                         FFraction::Frac(_) => (error, Some(fraction::floor_int(inf))),
                     };
                     let (error, sup) = match sup {
                         FFraction::Infinity => (error, None),
-                        FFraction::Minfinity | FFraction::Unknown => warn(parameters, error, (FILE, 1100), "", Exn::Exit, None),
+                        FFraction::Minfinity | FFraction::Unknown => warn(parameters, error, (FILE, 1121), "", Exn::Exit, None),
                         FFraction::Frac(_) => (error, Some(fraction::cell_int(sup))),
                     };
                     let (error2, t2) =
                         sg::add_counter_range(parameters, error.clone(), kappa_handler, agent_id, site, inf, sup, &t);
-                    let error = check_point(parameters, error, error2, (FILE, 1109), "", Exn::Exit);
+                    let error = check_point(parameters, error, error2, (FILE, 1130), "", Exn::Exit);
                     current_list.insert(0, Lemma { hyp: t, refinement: vec![(t2, None)] });
                     (error, current_list)
                 }
@@ -754,7 +760,7 @@ impl<M: MatInter + 'static> Domain for CountersDomain<M> {
         current_list.reverse();
         let mut pair_list = internal_constraints_list;
         pair_list.insert(0, (domain_name.to_string(), current_list));
-        (error, rs::set_internal_constraints_list(pair_list, kasa_state))
+        (error, rs::set_internal_constraint_list(pair_list, kasa_state))
     }
 
     fn print(
@@ -781,7 +787,7 @@ impl<M: MatInter + 'static> Domain for CountersDomain<M> {
             let (e, site_string) = handler::translate_site(parameters, e, kappa_handler, agent_type, site);
             let (e, site_string) = match site_string {
                 SiteType::Counter(x) => (e, x),
-                SiteType::Internal(_) | SiteType::Binding(_) => warn(parameters, e, (FILE, 947), "", Exn::Exit, String::new()),
+                SiteType::Internal(_) | SiteType::Binding(_) => warn(parameters, e, (FILE, 968), "", Exn::Exit, String::new()),
             };
             error = match intervalle_opt {
                 None | Some((FFraction::Minfinity, FFraction::Infinity)) => e,
@@ -821,7 +827,7 @@ impl<M: MatInter + 'static> Domain for CountersDomain<M> {
                     );
                     e
                 }
-                Some(_) => warn(parameters, e, (FILE, 1032), "", Exn::Exit, ()).0,
+                Some(_) => warn(parameters, e, (FILE, 1053), "", Exn::Exit, ()).0,
             };
         }
         error

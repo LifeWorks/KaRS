@@ -73,6 +73,7 @@ pub fn exn_to_json(e: &Exn) -> Json {
         | Exn::EndOfFile
         | Exn::DivisionByZero
         | Exn::TypeError(..)
+        | Exn::MalformedDecl(_)
         | Exn::Other(_) => null1("Unknown"),
     }
 }
@@ -280,6 +281,8 @@ pub fn stringlist_of_exception(x: &Exn, out: &mut Vec<String>) {
             stringlist_of_uncaught(u, out);
             out.push(")".into());
         }
+        // since 9eab3046a (17d2, uncommitted)
+        Exn::MalformedDecl(x) => p(&[x.as_str()]),
         _ => p(&["Unknown"]),
     }
 }

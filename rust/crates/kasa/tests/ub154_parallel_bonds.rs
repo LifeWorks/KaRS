@@ -54,15 +54,21 @@ fn ub154_parallel_bonds_complex_init_yes() {
 #[test]
 fn ub154_closure_keeps_the_dimer_precision() {
     // scc4: the y-z bonds are only made between the two R of an x dimer;
-    // the closure through the x bond (R(x[x.R],z[y.R]) always parallel)
-    // proves that the other site's partner is the rule's agent, so the new
-    // non-parallel case is impossible: no potential polymer (README: "No
-    // cycle, asymmetric dimerisation only")
+    // up to the base version, the closure through the x bond
+    // (R(x[x.R],z[y.R]) always parallel) proved that the other site's
+    // partner is the rule's agent, so the new non-parallel case was
+    // impossible: no potential polymer (README: "No cycle, asymmetric
+    // dimerisation only"). Since upstream 9eab3046a the closure conjoins the
+    // entries instead of stopping at the first one that proves the pair
+    // parallel, and the y-z pair gets no value: no line for it and a
+    // potential polymer (UB-164, reproduced; same as the patched OCaml)
+    // (17d2, uncommitted)
     let m = repo().join("tests/integration/scc/scc4/scc4.ka");
     let (lines, out) = pairs_of_bonds("scc4", &m, &["--compute-potential-cycles"]);
-    assert!(lines.contains(&"R(y[z.R],z[y.R]) => [ R(y[1],z[2]),R(y[2],z[1]) v R(y[1],z[1]) ]".to_string()), "{out}");
+    assert!(!lines.iter().any(|l| l.starts_with("R(y[z.R],z[y.R])")), "{out}");
+    assert!(lines.contains(&"R(x[x.R],z[y.R]) => R(x[1],z[2]),R(x[1],y[2])".to_string()), "{out}");
     let poly: Vec<&str> = out.lines().skip_while(|l| !l.starts_with("Potential polymerization:")).skip(1).take_while(|l| !l.starts_with("Generating")).filter(|l| !l.trim().is_empty()).collect();
-    assert!(poly.is_empty(), "{out}");
+    assert_eq!(poly, ["   (R,z)--(R,y); ", "   (R,y)--(R,z); "], "{out}");
 }
 
 #[test]

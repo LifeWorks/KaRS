@@ -14,7 +14,9 @@ use kappa_kasa::frontend::ckappa_sig::{
     self as ck, AgentRuleMap, AgentTypeMvbduVarNearlyInfIntIntStorageImperatifImperatif as AMv,
     CAgentId, CAgentName, CMvbduVar, CRuleId, CSiteName, CSiteOrGuardP, CState, DUMMY_MVBDU_VAR,
     DUMMY_MVBDU_VAR_1, DUMMY_STATE_INDEX, Interval, MvbduVarMap, QuickNearlyInf, RuleMap, SiteMap,
-    SiteOrGuardMap, SiteOrGuardSet, mvbdu_and_for_guards, mvbdu_or_for_guards, views_bdu,
+    SiteOrGuardMap, SiteOrGuardSet, views_bdu,
+};
+use kappa_kasa::frontend::ckappa_sig::views_bdu::{mvbdu_and, mvbdu_or
 };
 use kappa_kasa::frontend::handler;
 use kappa_kasa::ok;
@@ -161,13 +163,12 @@ fn add_dependency_triple_bdu(
     bdu: &Mvbdu,
     store_result: AgentRuleCvMap<Mvbdu>,
     guard_bdu: &Mvbdu,
-    restriction_bdu: &Mvbdu,
 ) -> (Errors, Handler, AgentRuleCvMap<Mvbdu>) {
-    let (error, handler, bdu) = mvbdu_and_for_guards(parameters, handler, error, bdu, guard_bdu);
+    let (error, handler, bdu) = mvbdu_and(parameters, handler, error, bdu, guard_bdu);
     let (error, handler, bdu_false) = views_bdu::mvbdu_false(parameters, handler, error);
     let (error, old_bdu) = get_bdu_map_and_set(error, &bdu_false, &key, &store_result);
     let (error, handler, bdu_new) =
-        mvbdu_or_for_guards(parameters, handler, error, &old_bdu, &bdu, restriction_bdu);
+        mvbdu_or(parameters, handler, error, &old_bdu, &bdu);
     (error, handler, store_result.add(key, bdu_new))
 }
 
@@ -302,7 +303,6 @@ pub fn collect_bdu_creation_restriction_map(
     store_remanent_triple: &QuickNearlyInf<Vec<Triple>>,
     store_result: AgentRuleCvMap<Mvbdu>,
     guard_mvbdus: &RuleMap<Mvbdu>,
-    restriction_bdu: &Mvbdu,
 ) -> (Errors, (Handler, AgentRuleCvMap<Mvbdu>)) {
     ok(Q::fold(
         parameters,
@@ -358,7 +358,6 @@ pub fn collect_bdu_creation_restriction_map(
                                     &bdu_creation,
                                     store_result,
                                     &guard_bdu,
-                                    restriction_bdu,
                                 );
                             }
                             let (error, handler, store_result) = acc2;
@@ -387,7 +386,6 @@ pub fn collect_proj_bdu_creation_restriction_map(
     store_remanent_triple: &QuickNearlyInf<Vec<Triple>>,
     store_result: RuleMap<AgentCvMap<Mvbdu>>,
     guard_mvbdus: &RuleMap<Mvbdu>,
-    restriction_bdu: &Mvbdu,
 ) -> ((Errors, Handler), RuleMap<AgentCvMap<Mvbdu>>) {
     let (error, (handler_bdu, store_bdu_creation_restriction_map)) =
         collect_bdu_creation_restriction_map(
@@ -399,7 +397,6 @@ pub fn collect_proj_bdu_creation_restriction_map(
             store_remanent_triple,
             AgentRuleCvMap::empty(),
             guard_mvbdus,
-            restriction_bdu,
         );
     let (error, handler_bdu, bdu_true) = views_bdu::mvbdu_true(parameters, handler_bdu, error);
     let ((error, handler_bdu), store_result2) = proj2_monadic(
@@ -410,7 +407,7 @@ pub fn collect_proj_bdu_creation_restriction_map(
         &bdu_true,
         &mut |parameters, (error, handler_bdu), bdu, bdu2| {
             let (error, handler_bdu, bdu_union) =
-                mvbdu_and_for_guards(parameters, handler_bdu, error, bdu, bdu2);
+                mvbdu_and(parameters, handler_bdu, error, bdu, bdu2);
             ((error, handler_bdu), bdu_union)
         },
         &store_bdu_creation_restriction_map,
@@ -579,7 +576,6 @@ fn store_bdu_potential_restriction_map_aux(
     store_potential_side_effects: &PotentialSideEffects,
     store_result: AgentSiteRuleCvMap<(Mvbdu, HconsedAssociationList)>,
     guard_mvbdus: &RuleMap<Mvbdu>,
-    restriction_bdu: &Mvbdu,
 ) -> (
     Errors,
     (Handler, AgentSiteRuleCvMap<(Mvbdu, HconsedAssociationList)>),
@@ -631,21 +627,16 @@ fn store_bdu_potential_restriction_map_aux(
                                 );
                             let (error, handler, guard_bdu) =
                                 get_bdu_guard(guard_mvbdus, *rule_id, parameters, handler, error);
-                            let (error, handler, with_guards) = mvbdu_and_for_guards(
-                                parameters,
+                            let (error, handler, with_guards) = mvbdu_and(parameters,
                                 handler,
                                 error,
                                 &guard_bdu,
-                                &bdu_potential_effect,
-                            );
-                            acc2 = mvbdu_or_for_guards(
-                                parameters,
+                                &bdu_potential_effect);
+                            acc2 = mvbdu_or(parameters,
                                 handler,
                                 error,
                                 &bdu,
-                                &with_guards,
-                                restriction_bdu,
-                            );
+                                &with_guards);
                         }
                         let (error, handler, bdu) = acc2;
                         acc = add_link(
@@ -676,7 +667,6 @@ fn store_bdu_potential_effect_restriction_map(
     store_potential_side_effects: &PotentialSideEffects,
     store_result: AgentSiteRuleCvMap<(Mvbdu, HconsedAssociationList)>,
     guard_mvbdus: &RuleMap<Mvbdu>,
-    restriction_bdu: &Mvbdu,
 ) -> (
     Errors,
     (Handler, AgentSiteRuleCvMap<(Mvbdu, HconsedAssociationList)>),
@@ -689,7 +679,6 @@ fn store_bdu_potential_effect_restriction_map(
         store_potential_side_effects,
         store_result,
         guard_mvbdus,
-        restriction_bdu,
     );
     let error = check_point(parameters, error, error2, (FILE, 626), "", Exn::Exit);
     (error, (handler, store_result))
@@ -752,9 +741,7 @@ pub fn collect_proj_bdu_potential_restriction_map(
     error: Errors,
     store_remanent_triple: &QuickNearlyInf<Vec<Triple>>,
     store_potential_side_effects: &PotentialSideEffects,
-    store_result: RuleMap<AgentSiteCvMap<(Mvbdu, HconsedAssociationList)>>,
     guard_mvbdus: &RuleMap<Mvbdu>,
-    restriction_bdu: &Mvbdu,
 ) -> (
     (Errors, Handler),
     RuleMap<AgentSiteCvMap<(Mvbdu, HconsedAssociationList)>>,
@@ -768,7 +755,6 @@ pub fn collect_proj_bdu_potential_restriction_map(
             store_potential_side_effects,
             AgentSiteRuleCvMap::empty(),
             guard_mvbdus,
-            restriction_bdu,
         );
     let (error, handler, bdu_true) = views_bdu::mvbdu_true(parameters, handler, error);
     let (error, handler, empty) =
@@ -786,7 +772,7 @@ pub fn collect_proj_bdu_potential_restriction_map(
         },
         &store_bdu_potential_restriction_map,
     );
-    ((error, handler), add_all(&store_result2, store_result))
+    ((error, handler), store_result2)
 }
 
 // ---------------------------------------------------------------- tests
@@ -904,7 +890,7 @@ pub fn collect_bdu_test_restriction_map(
                         let (error, handler, guard_bdu) =
                             get_bdu_guard(guard_mvbdus, rule_id, parameters, handler, error);
                         let (error, handler, bdu_test_with_guards) =
-                            mvbdu_and_for_guards(parameters, handler, error, &guard_bdu, &bdu_test);
+                            mvbdu_and(parameters, handler, error, &guard_bdu, &bdu_test);
                         acc = (
                             error,
                             handler,
@@ -957,7 +943,7 @@ pub fn collect_proj_bdu_test_restriction(
         &bdu_true,
         &mut |parameters, (error, handler), bdu, bdu2| {
             let (error, handler, bdu_union) =
-                mvbdu_and_for_guards(parameters, handler, error, bdu, bdu2);
+                mvbdu_and(parameters, handler, error, bdu, bdu2);
             ((error, handler), bdu_union)
         },
         &store_bdu_test_restriction_map,
@@ -1029,7 +1015,6 @@ pub fn scan_rule_static(
     store_potential_side_effects: &PotentialSideEffects,
     store_result: BduAnalysisStatic,
     guard_mvbdus: &RuleMap<Mvbdu>,
-    restriction_bdu: &Mvbdu,
 ) -> (Errors, LogInfo, Handler, BduAnalysisStatic) {
     let (error, log_info) = story_profiling::add_event(
         parameters,
@@ -1048,7 +1033,6 @@ pub fn scan_rule_static(
             store_remanent_triple,
             store_result.store_proj_bdu_creation_restriction_map,
             guard_mvbdus,
-            restriction_bdu,
         );
     let (error, (handler_bdu, store_modif_list_restriction_map)) =
         collect_modif_list_restriction_map(
@@ -1060,17 +1044,10 @@ pub fn scan_rule_static(
             store_remanent_triple,
             store_result.store_modif_list_restriction_map,
         );
-    let ((error, handler_bdu), store_proj_bdu_potential_restriction_map) =
-        collect_proj_bdu_potential_restriction_map(
-            parameters,
-            handler_bdu,
-            error,
-            store_remanent_triple,
-            store_potential_side_effects,
-            store_result.store_proj_bdu_potential_restriction_map,
-            guard_mvbdus,
-            restriction_bdu,
-        );
+    // the potential side effects are no longer collected per rule: once,
+    // in `scan_rule_set`, before the rules (9eab3046a) (17d2, uncommitted)
+    let _ = store_potential_side_effects;
+    let store_proj_bdu_potential_restriction_map = store_result.store_proj_bdu_potential_restriction_map;
     let ((error, handler_bdu), store_proj_bdu_test_restriction) = collect_proj_bdu_test_restriction(
         parameters,
         handler_bdu,
@@ -1114,10 +1091,21 @@ pub fn scan_rule_set(
     store_potential_side_effects: &PotentialSideEffects,
     store_remanent_triple: &QuickNearlyInf<Vec<Triple>>,
     guard_mvbdus: &RuleMap<Mvbdu>,
-    restriction_bdu: &Mvbdu,
 ) -> (Errors, (Handler, LogInfo, BduAnalysisStatic)) {
     let (error, init) = init_bdu_analysis_static(parameters, error);
     let nsites = handler::get_nsites(handler_kappa);
+    // the potential side effects of every rule, before the rules, on the
+    // triples of the new covering classes (all of them without a patch)
+    // (9eab3046a) (17d2, uncommitted)
+    let ((error, handler_bdu), store_proj_bdu_potential_restriction_map) = collect_proj_bdu_potential_restriction_map(
+        parameters,
+        handler_bdu,
+        error,
+        store_remanent_triple,
+        store_potential_side_effects,
+        guard_mvbdus,
+    );
+    let init = BduAnalysisStatic { store_proj_bdu_potential_restriction_map, ..init };
     let (error, (handler_bdu, log_info, store_results)) =
         ok(
             N::fold(
@@ -1143,7 +1131,6 @@ pub fn scan_rule_set(
                         store_potential_side_effects,
                         store_result,
                         guard_mvbdus,
-                        restriction_bdu,
                     );
                     Ok((error, (handler_bdu, log_info, store_result)))
                 },

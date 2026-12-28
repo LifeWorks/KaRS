@@ -4,11 +4,11 @@
 //! real API by fork V; `get_bdu_guard` is fork M's `bdu_static_views` one).
 #![allow(dead_code, clippy::needless_pass_by_value)]
 
-pub use kappa_kasa::frontend::ckappa_sig::views_bdu::{mvbdu_false, mvbdu_of_range_list, mvbdu_true};
-pub use kappa_kasa::frontend::ckappa_sig::{
-    guard_to_bdu, guard_to_bdu_opt, mvbdu_and_for_guards, mvbdu_is_false_for_guards, mvbdu_is_true_for_guards,
-    mvbdu_or_for_guards,
+pub use kappa_kasa::frontend::ckappa_sig::views_bdu::{
+    build_variables_list, equal, mvbdu_and, mvbdu_false, mvbdu_not, mvbdu_of_association_list, mvbdu_of_range_list,
+    mvbdu_or, mvbdu_project_abstract_away, mvbdu_true,
 };
+pub use kappa_kasa::frontend::ckappa_sig::{guard_to_bdu, guard_to_bdu_opt};
 pub use kappa_kasa::frontend::handler::mvbdu_to_string_formula;
 /// `Views_bdu.handler`
 pub type MvbduHandler = kappa_mvbdu::boolean_mvbdu::Handler;

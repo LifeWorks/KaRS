@@ -204,7 +204,7 @@ fn kasa_agent_warnings(name: &str, text: &str) -> R<Vec<(String, Option<i64>)>> 
     }
     for a in &agents {
         let s = if a.agent_ast.is_empty() { a.agent_id.to_string() } else { a.agent_ast.clone() };
-        for p in &a.agent_position {
+        for (p, _) in &a.agent_position {
             out.push((format!("Dead agent {s}"), range_of_loc(p).map(|r| r.from_line)));
         }
     }

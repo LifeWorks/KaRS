@@ -368,7 +368,7 @@ fn lemma_text(l: &kappa_kasa::public_data::Lemma<Vec<kappa_kasa::remanent_state:
 /// the subtab's order: the last domain first; the last lemma first), then
 /// the conditions of deadness of rules and agents, when there are some
 pub fn constraints(state: State) -> Result<(State, Vec<TextPanel>), Fatal> {
-    let (state, list) = kasa::export_api::get_constraints_list(state)?;
+    let (state, list) = kasa::export_api::get_constraint_list(state)?;
     let (state, rules) = kasa::export_api::get_conditionally_dead_rules(state)?;
     let (state, agents) = kasa::export_api::get_conditionally_dead_agents(state)?;
     let mut panels: Vec<TextPanel> = list

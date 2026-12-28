@@ -134,7 +134,7 @@ pub fn dead_warnings(
         out.push(warning(format!("Dead rule {}", string_of_rule(r)), range_of_loc(&r.rule_position)));
     }
     for a in agents {
-        for p in &a.agent_position {
+        for (p, _) in &a.agent_position {
             out.push(warning(format!("Dead agent {}", string_of_agent(a)), range_of_loc(p)));
         }
     }

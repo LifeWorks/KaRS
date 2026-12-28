@@ -117,6 +117,22 @@ fn mvbdu_of_reverse_order_association_list(asso: &[(i64, i64)]) -> Mvbdu {
     IB::mvbdu_redefine(&IB::mvbdu_true(), &hconsed_list)
 }
 
+/// `project_bdu_abstract_away_guard_parameters bdu nr_guard_parameters
+/// nsites`: the results about the boolean parameters are ignored by the
+/// local traces (9eab3046a) (17d2, uncommitted)
+fn project_bdu_abstract_away_guard_parameters(
+    bdu: &Mvbdu,
+    nr_guard_parameters: kappa_kasa::frontend::ckappa_sig::CGuardParameter,
+    nsites: CSiteName,
+) -> Mvbdu {
+    let guard_parameter_list: Vec<i64> = kappa_kasa::frontend::ckappa_sig::get_list_of_guard_parameters(nr_guard_parameters)
+        .into_iter()
+        .map(|x| kappa_kasa::frontend::ckappa_sig::mvbdu_var_of_guard(x, nsites))
+        .collect();
+    let renamed_list = IB::build_variables_list(&guard_parameter_list);
+    IB::mvbdu_project_abstract_away(bdu, &renamed_list)
+}
+
 fn empty_transition_system(title: String, agent_string: String, agent_name: CAgentName) -> TransitionSystem {
     TransitionSystem {
         title,
@@ -139,7 +155,7 @@ fn build_asso_of_mvbdu(parameters: &Parameters, error: Errors, mvbdu: &Mvbdu) ->
     let list = IB::extensional_of_mvbdu(mvbdu);
     match list.as_slice() {
         [list] => (error, list.clone()),
-        _ => warn(parameters, error, pos(107), "", Exn::Exit, Vec::new()),
+        _ => warn(parameters, error, pos(125), "", Exn::Exit, Vec::new()),
     }
 }
 
@@ -196,7 +212,7 @@ fn string_label_of_asso(
         }
         let (error2, site_string) =
             handler::string_of_site(parameters, error.clone(), handler_kappa, Some(*state), false, ts.agent_type, *site_type);
-        error = cp(parameters, error, error2, 179);
+        error = cp(parameters, error, error2, 197);
         string.push_str(&site_string);
     }
     string.push(')');
@@ -227,11 +243,11 @@ fn bdu_of_view(parameters: &Parameters, error: Errors, test: &[(CSiteName, Inter
     test.iter().fold((error, mvbdu_true), |(error, mvbdu), (site, state)| {
         let (error, lub) = match state.site_state.min {
             Some(a) => (error, a),
-            None => warn(parameters, error, pos(211), "", Exn::Exit, 0),
+            None => warn(parameters, error, pos(225), "", Exn::Exit, 0),
         };
         let (error, glb) = match state.site_state.max {
             Some(a) => (error, a),
-            None => warn(parameters, error, pos(216), "", Exn::Exit, 0),
+            None => warn(parameters, error, pos(230), "", Exn::Exit, 0),
         };
         let mut m = mvbdu_false.clone();
         let mut k = lub;
@@ -253,16 +269,16 @@ fn asso_of_view_in_list(
     let (error, list) = view.iter().fold((error, Vec::new()), |(error, list), (site, state)| {
         let (error, lub) = match state.site_state.min {
             Some(a) => (error, a),
-            None => warn(parameters, error, pos(240), "", Exn::Exit, 0),
+            None => warn(parameters, error, pos(254), "", Exn::Exit, 0),
         };
         let (error, glb) = match state.site_state.max {
             Some(a) => (error, a),
-            None => warn(parameters, error, pos(247), "", Exn::Exit, 0),
+            None => warn(parameters, error, pos(261), "", Exn::Exit, 0),
         };
         if lub == glb {
             (error, cons((*site, lub), list))
         } else {
-            warn(parameters, error, pos(253), "", Exn::Exit, list)
+            warn(parameters, error, pos(267), "", Exn::Exit, list)
         }
     });
     (error, IB::build_association_list(&list))
@@ -307,7 +323,7 @@ fn compute_full_support(
     let test = &rule.e_rule_c_rule.rule_lhs;
     let diff = &rule.e_rule_c_rule.diff_direct;
     let (error2, agent) = ok(QuickNearlyInfImperatif::get(parameters, error.clone(), ag_id, &test.views));
-    let error = cp(parameters, error, error2, 292);
+    let error = cp(parameters, error, error2, 306);
     let view = match agent {
         None | Some(Agent::Ghost) | Some(Agent::DeadAgent(..)) | Some(Agent::UnknownAgent(..)) => None,
         Some(Agent::Agent(ag)) => Some((ag.agent_name, ag.agent_interface)),
@@ -321,7 +337,7 @@ fn compute_full_support(
                         let (error, b_counter) = handler::is_counter(parameters, error, handler, agent_name, *site);
                         if !b_counter {
                             let (error2, list) = set::add(parameters, error.clone(), *site, &list);
-                            let error = cp(parameters, error, error2, 317);
+                            let error = cp(parameters, error, error2, 331);
                             (error, list, cons((*site, state.clone()), list2))
                         } else {
                             (error, list, list2)
@@ -334,17 +350,17 @@ fn compute_full_support(
         }
     };
     let (error2, agent) = ok(QuickNearlyInfImperatif::unsafe_get(parameters, error.clone(), ag_id, diff));
-    let error = check_point(parameters, error, error2, pos(334), &ag_id.to_string(), Exn::Exit);
+    let error = check_point(parameters, error, error2, pos(348), &ag_id.to_string(), Exn::Exit);
     let (error, name1, test_opt) = parse(error, view);
     let (error, name2, diff) = parse(error, agent.map(|a| (a.agent_name, a.agent_interface)));
     let (error, name) = match (name1, name2) {
         (Some(a), Some(a2)) if a == a2 => (error, a),
         (Some(a), None) | (None, Some(a)) => (error, a),
-        _ => warn(parameters, error, pos(343), "", Exn::Exit, DUMMY_AGENT_NAME),
+        _ => warn(parameters, error, pos(357), "", Exn::Exit, DUMMY_AGENT_NAME),
     };
     match diff {
         None => match test_opt {
-            None => warn(parameters, error, pos(348), "", Exn::Exit, FullSupport::Nil),
+            None => warn(parameters, error, pos(362), "", Exn::Exit, FullSupport::Nil),
             Some((list, list2)) => {
                 let (error, list2) = bdu_of_view(parameters, error, &list2);
                 (error, FullSupport::Degradation(name, list, list2))
@@ -418,7 +434,7 @@ fn build_support(
                         (error, FullSupport::Creation(agent_name, _, asso)) => {
                             let (error2, old_list) =
                                 map::find_default_without_logs(parameters, error.clone(), Vec::new(), &agent_name, &creation);
-                            let error = cp(parameters, error, error2, 402);
+                            let error = cp(parameters, error, error2, 418);
                             let (error, creation) = map::add_or_overwrite(
                                 parameters,
                                 error,
@@ -431,19 +447,19 @@ fn build_support(
                         (error, FullSupport::Degradation(agent_name, _, mvbdu)) => {
                             let (error2, old_map) =
                                 map::find_default_without_logs(parameters, error.clone(), Map::empty(), &agent_name, &degradation);
-                            let error = cp(parameters, error, error2, 418);
+                            let error = cp(parameters, error, error2, 434);
                             let (error2, new_map) = map::add(parameters, error.clone(), label, mvbdu, &old_map);
-                            let error = cp(parameters, error, error2, 426);
+                            let error = cp(parameters, error, error2, 442);
                             let (error, degradation) = map::add_or_overwrite(parameters, error, agent_name, new_map, &degradation);
                             (error, (m, creation, degradation))
                         }
                         (error, FullSupport::Mod(agent_name, set_test, asso_test, set_mod, asso_mod)) => {
                             let (error2, old_map) =
                                 map::find_default_without_logs(parameters, error.clone(), Map::empty(), &agent_name, &m);
-                            let error = cp(parameters, error, error2, 440);
+                            let error = cp(parameters, error, error2, 456);
                             let (error2, new_map) =
                                 map::add(parameters, error.clone(), label, (set_test, asso_test, set_mod, asso_mod), &old_map);
-                            let error = cp(parameters, error, error2, 449);
+                            let error = cp(parameters, error, error2, 465);
                             let (error, m) = map::add_or_overwrite(parameters, error, agent_name, new_map, &m);
                             (error, (m, creation, degradation))
                         }
@@ -519,7 +535,7 @@ fn build_side_effect(
         |r_id, (error, m)| {
             let (error2, list) =
                 map::find_default_without_logs(parameters, error.clone(), Vec::new(), &(agent_name, *r_id), potential);
-            let error = cp(parameters, error, error2, 530);
+            let error = cp(parameters, error, error2, 549);
             let list: Vec<_> = list.into_iter().filter(|(_, (a, _))| site_set.mem(a)).collect();
             let (error, list) = pw(parameters, error, &list);
             ok(NearlyInfImperatif::set(parameters, error, *r_id, list, m))
@@ -573,7 +589,7 @@ fn concurrent_sites_aux(parameters: &Parameters, error: Errors, mvbdu: &Mvbdu, s
         let ext_list = set::elements(&sites_in_conflict);
         let hconsed = IB::build_variables_list(&ext_list);
         let (error2, map2) = map::add(parameters, error.clone(), *label, (sites_in_conflict, hconsed), &map2);
-        let error = cp(parameters, error, error2, 588);
+        let error = cp(parameters, error, error2, 607);
         (error, map2)
     })
 }
@@ -744,7 +760,7 @@ fn merge_neighbour(parameters: &Parameters, error: Errors, concurrent_sites: &Co
                             (error, s, cons(*label2, list))
                         }
                         _ => {
-                            let (error, s) = warn(parameters, error, pos(854), "", Exn::Exit, s);
+                            let (error, s) = warn(parameters, error, pos(873), "", Exn::Exit, s);
                             (error, s, list)
                         }
                     }
@@ -755,7 +771,7 @@ fn merge_neighbour(parameters: &Parameters, error: Errors, concurrent_sites: &Co
         );
         if set::cardinal(&s) == 1 {
             match s.min_elt() {
-                None => warn(parameters, error, pos(864), "", Exn::Exit, m),
+                None => warn(parameters, error, pos(883), "", Exn::Exit, m),
                 Some((a1, _a2)) => {
                     let (error, sites_in_conflict) = set::remove(parameters, error, a1, sites_in_conflict);
                     let ext_list = set::elements(&sites_in_conflict);
@@ -953,7 +969,7 @@ pub fn agent_trace(
                         Agent::Agent(agent) => {
                             let (error2, old_list) =
                                 map::find_default_without_logs(parameters, error.clone(), Vec::new(), &agent.agent_name, &init_map);
-                            let error = cp(parameters, error, error2, 1120);
+                            let error = cp(parameters, error, error2, 1138);
                             let (error, asso) = asso_of_view_in_map(parameters, error, &agent.agent_interface);
                             map::add_or_overwrite(
                                 parameters,
@@ -963,7 +979,7 @@ pub fn agent_trace(
                                 &init_map,
                             )
                         }
-                        _ => warn(parameters, error, pos(1135), "", Exn::Exit, init_map),
+                        _ => warn(parameters, error, pos(1153), "", Exn::Exit, init_map),
                     })
                 },
                 &mixture.views,
@@ -983,8 +999,11 @@ pub fn agent_trace(
             // `try ... with _`: a missing agent raises nothing in the Rust
             // handler (it warns at handler.ml's position instead)
             let (error2, agent_string) = handler::string_of_agent(parameters, error.clone(), handler_kappa, agent_type);
-            let error = cp(parameters, error, error2, 1160);
+            let error = cp(parameters, error, error2, 1178);
             let error = m.fold(error, &mut |_, mvbdu, error| {
+                let nr_guard_parameters = handler::get_nr_guard_parameters(handler_kappa);
+                let nsites = handler::get_nsites(handler_kappa);
+                let mvbdu = &project_bdu_abstract_away_guard_parameters(mvbdu, nr_guard_parameters, nsites);
                 let sites = IB::variables_list_of_mvbdu(mvbdu);
                 let ext_list = IB::extensional_of_variables_list(&sites);
                 let def_list: Vec<(i64, i64)> = ext_list.iter().rev().map(|i| (*i, 0)).collect();
@@ -992,7 +1011,7 @@ pub fn agent_trace(
                 let (error2, site_set) = ext_list
                     .iter()
                     .fold((error.clone(), SiteSet::empty()), |(error, s), site| set::add(parameters, error, *site, &s));
-                let error = cp(parameters, error, error2, 1196);
+                let error = cp(parameters, error, error2, 1222);
                 let (error, potential_side_effect) =
                     build_side_effect(parameters, error, static_, agent_type, &site_set, &side_effects);
                 let (error, support) = support.fold(
@@ -1006,7 +1025,7 @@ pub fn agent_trace(
                         }
                         let asso_modif = restrict_asso(asso_modif, &site_set);
                         let (error2, m2) = map::add(parameters, error.clone(), *label, (test, asso_test, modif, asso_modif), &m2);
-                        let error = cp(parameters, error, error2, 1238);
+                        let error = cp(parameters, error, error2, 1264);
                         (error, m2)
                     },
                 );
@@ -1020,7 +1039,7 @@ pub fn agent_trace(
                             let (error2, test) = list
                                 .iter()
                                 .fold((error.clone(), SiteSet::empty()), |(error, s), (a, _)| set::add(parameters, error, *a, &s));
-                            let error = cp(parameters, error, error2, 1259);
+                            let error = cp(parameters, error, error2, 1285);
                             let modif = test.clone();
                             let asso_test = IB::build_association_list(list);
                             let asso_test = IB::mvbdu_redefine(&IB::mvbdu_true(), &asso_test);
@@ -1029,7 +1048,7 @@ pub fn agent_trace(
                             let label = (FstLabel::Rule(r_id), -1, id as i64);
                             let (error2, support) =
                                 map::add(parameters, error.clone(), label, (test, asso_test, modif, asso_modif), &support);
-                            let error = cp(parameters, error, error2, 1289);
+                            let error = cp(parameters, error, error2, 1315);
                             acc = (error, support);
                         }
                         Ok(acc)
@@ -1065,7 +1084,7 @@ pub fn agent_trace(
                     None
                 };
                 let (error2, init_list) = map::find_default_without_logs(parameters, error.clone(), Vec::new(), &agent_type, &init);
-                let error = cp(parameters, error, error2, 1340);
+                let error = cp(parameters, error, error2, 1366);
                 // initial/creation states
                 let (error, ts) = init_list.iter().fold((error, ts), |(error, ts), ((i_id, ag_id), asso)| {
                     let update = restrict_asso(asso, &site_set);
@@ -1079,7 +1098,7 @@ pub fn agent_trace(
                     }
                     let (error2, concurrent_site) =
                         map::find_default(parameters, error.clone(), (SiteSet::empty(), empty.clone()), label, &concurrent);
-                    let error = cp(parameters, error, error2, 1372);
+                    let error = cp(parameters, error, error2, 1398);
                     let mvbdu = IB::mvbdu_project_abstract_away(mvbdu, &concurrent_site.1);
                     let mvbdu = IB::mvbdu_and(&mvbdu, asso);
                     let pre = IB::extensional_of_mvbdu(&mvbdu);
@@ -1203,7 +1222,7 @@ pub fn agent_trace(
     match IB::export_handler(error) {
         (error, Some(h)) => (error, log_info, h, bridges, transition_system_length),
         (error, None) => {
-            let (error, h) = warn(parameters, error, pos(1580), "", Exn::Exit, handler);
+            let (error, h) = warn(parameters, error, pos(1606), "", Exn::Exit, handler);
             (error, log_info, h, bridges, transition_system_length)
         }
     }

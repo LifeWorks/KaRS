@@ -129,6 +129,10 @@ pub fn collect_tuples(
 }
 
 /// `store_set parameters error fst_list snd_list store_result`
+///
+/// (the `?patch` filter of 9eab3046a, on the sites added by an incremental
+/// patch, is for the incremental analysis, 17e: without a patch every pair
+/// is kept) (17d2, uncommitted)
 pub fn store_set(
     parameters: &Parameters,
     error: Errors,
@@ -247,7 +251,7 @@ fn collect_partition_created_bonds_map_aux(
         (error, Some(s)) => (error, s),
     };
     let (error2, new_set) = set::union(parameters, error.clone(), &old_set, tuple_set);
-    let error = check_point(parameters, error, error2, pos(318), "", Exn::Exit);
+    let error = check_point(parameters, error, error2, pos(349), "", Exn::Exit);
     map::add_or_overwrite(parameters, error, x, new_set, store_result)
 }
 
@@ -291,9 +295,9 @@ fn collect_rule_partition_aux(
             &store_result,
         );
         // UB-124 (b): upstream checked `error error` (a no-op) and went on with error1
-        let error = check_point(parameters, error, error1, pos(354), "", Exn::Exit);
+        let error = check_point(parameters, error, error1, pos(385), "", Exn::Exit);
         let (error2, new_set) = set::union(parameters, error.clone(), &old_set, tuple_set);
-        let error = check_point(parameters, error, error2, pos(362), "", Exn::Exit);
+        let error = check_point(parameters, error, error2, pos(393), "", Exn::Exit);
         map::add_or_overwrite(parameters, error, rule_id, new_set, &store_result)
     })
 }
@@ -398,7 +402,6 @@ pub fn collect_potential_tuple_pair_init(
     kappa_handler: &KappaHandler,
     tuple_init: &PairAgentSitesPStatesSet,
     store_result: ty::PairAgentSitesStateMap<kappa_mvbdu::mvbdu_sig::Mvbdu>,
-    restriction_bdu: &kappa_mvbdu::mvbdu_sig::Mvbdu,
     guard_bdu: &kappa_mvbdu::mvbdu_sig::Mvbdu,
 ) -> (Errors, kappa_mvbdu::boolean_mvbdu::Handler, ty::PairAgentSitesStateMap<kappa_mvbdu::mvbdu_sig::Mvbdu>) {
     tuple_init.fold(
@@ -411,7 +414,7 @@ pub fn collect_potential_tuple_pair_init(
             ];
             let (error, handler, mvbdu) = views_bdu::mvbdu_of_range_list(parameters, handler, error, &pair_list);
             let (error, handler, mvbdu_with_guard) =
-                kappa_kasa::frontend::ckappa_sig::mvbdu_and_for_guards(parameters, handler, error, &mvbdu, guard_bdu);
+                kappa_kasa::frontend::ckappa_sig::views_bdu::mvbdu_and(parameters, handler, error, &mvbdu, guard_bdu);
             ty::add_link(
                 parameters,
                 error,
@@ -424,7 +427,6 @@ pub fn collect_potential_tuple_pair_init(
                 ),
                 &mvbdu_with_guard,
                 store_result,
-                restriction_bdu,
             )
         },
         (error, handler, store_result),

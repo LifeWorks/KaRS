@@ -255,19 +255,19 @@ pub fn get_data(
     )
 }
 
-pub fn get_internal_constraints_list(state: &State) -> Option<&InternalConstraintsList> {
+pub fn get_internal_constraint_list(state: &State) -> Option<&InternalConstraintsList> {
     state.internal_constraints_list.as_ref()
 }
-pub fn set_internal_constraints_list(l: InternalConstraintsList, state: State) -> State {
+pub fn set_internal_constraint_list(l: InternalConstraintsList, state: State) -> State {
     State {
         internal_constraints_list: Some(l),
         ..state
     }
 }
-pub fn get_constraints_list(state: &State) -> Option<&ConstraintsList> {
+pub fn get_constraint_list(state: &State) -> Option<&ConstraintsList> {
     state.constraints_list.as_ref()
 }
-pub fn set_constraints_list(l: ConstraintsList, state: State) -> State {
+pub fn set_constraint_list(l: ConstraintsList, state: State) -> State {
     State {
         constraints_list: Some(l),
         ..state
@@ -335,7 +335,11 @@ pub fn info_to_rule(info: crate::frontend::handler::Info) -> crate::public_data:
 
 /// `info_to_agent (agent_name, pos, agent_id)`
 pub fn info_to_agent(
-    info: (String, Vec<kappa_ds::loc::Loc>, crate::frontend::ckappa_sig::CAgentName),
+    info: (
+        String,
+        Vec<(kappa_ds::loc::Loc, Option<crate::frontend::cckappa_sig::AgentOrigin>)>,
+        crate::frontend::ckappa_sig::CAgentName,
+    ),
 ) -> crate::public_data::AgentKind {
     let (agent_name, pos, agent_id) = info;
     crate::public_data::AgentKind {

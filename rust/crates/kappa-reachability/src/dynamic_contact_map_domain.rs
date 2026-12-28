@@ -168,7 +168,7 @@ impl DynamicContactMapDomain {
                                     |rule_id, error| {
                                         let compiled = analyzer_headers::get_cc_code(static_);
                                         let (error, rule_id_string) = communication::string_of_rule_or_id_in(
-                                            FILE, parameter, error, compiled, *rule_id, 285,
+                                            FILE, parameter, error, compiled, *rule_id, 303,
                                         );
                                         let tab = "\t\t\t\t";
                                         lfprintf!(
@@ -262,7 +262,7 @@ impl Domain for DynamicContactMapDomain {
                     (error, None) => warn(
                         &p2,
                         error,
-                        (FILE, 390),
+                        (FILE, 414),
                         "state map bottop is empty",
                         Exn::Exit,
                         FlatLattice::Val((agent_type, site_type, state)),
@@ -311,10 +311,10 @@ impl Domain for DynamicContactMapDomain {
         };
         let (error, bond_rhs_set) = Self::proj_bonds_aux(parameters, error, &bond_rhs_set);
         let (error2, union) = wset::union(parameters, error.clone(), &contact_map, &bond_rhs_set);
-        let error = check_point(parameters, error, error2, (FILE, 457), "", Exn::Exit);
+        let error = check_point(parameters, error, error2, (FILE, 481), "", Exn::Exit);
         self.contact_map_dynamic = union;
         let (error2, map_diff) = wset::minus(parameters, error.clone(), &self.contact_map_dynamic, &contact_map); // UB-47: minus, the new bonds
-        let error = check_point(parameters, error, error2, (FILE, 467), "", Exn::Exit);
+        let error = check_point(parameters, error, error2, (FILE, 491), "", Exn::Exit);
         let error = map_diff.fold(|bond, error| self.add_bond_in_map_of_bonds(parameters, error, *bond), error);
         let (error, event_list) = self.collect_events(static_, error, &map_diff, Vec::new());
         (error, (precondition, event_list))

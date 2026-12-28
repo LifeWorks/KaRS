@@ -23,7 +23,10 @@ use kappa_logging::loggers;
 use kappa_params::exception::{catch, warn};
 use kappa_params::exception_without_parameter::Errors;
 use kappa_params::exn::Exn;
-use kappa_params::remanent_parameters::{get_dump_reachability_analysis_wl, get_logger, get_prefix, get_view_analysis};
+use kappa_params::remanent_parameters::{
+    get_dump_reachability_analysis_diff, get_dump_reachability_analysis_wl, get_logger, get_prefix, get_trace,
+    get_view_analysis,
+};
 use kappa_params::remanent_parameters_sig::Parameters;
 use kappa_toolset::int_storage::{QuickNearlyInfImperatif as Q, Storage};
 use std::rc::Rc;
@@ -87,9 +90,15 @@ pub fn get_relative_address<'b>(p: &'b PathInPattern<'_>) -> &'b [Step] {
 /// `PathMap` (`PathSetMap.Map`; `empty _` ignores its argument)
 pub type PathMap<V> = kappa_ds::map::Map<Path, V>;
 
-/// `state_of_sites_in_precondition`
+/// the states of a site, each with the values of the guard parameters for
+/// which it is reachable (`(Ckappa_sig.c_state * Ckappa_sig.Views_bdu.mvbdu)
+/// list`, 9eab3046a) (17d2, uncommitted)
+pub type StateList = Vec<(CState, Mvbdu)>;
+
+/// `state_of_sites_in_precondition` (`parameters error static dynamic
+/// path`, 9eab3046a) (17d2, uncommitted)
 pub type StateOfSitesFn =
-    Rc<dyn Fn(&Parameters, Errors, &mut GlobalDynamic, &Path) -> (Errors, FlatLattice<Vec<CState>>)>;
+    Rc<dyn Fn(&Parameters, Errors, &GlobalStatic, &mut GlobalDynamic, &Path) -> (Errors, FlatLattice<StateList>)>;
 
 /// `partner_map`
 pub type PartnerMapFn =
@@ -113,7 +122,7 @@ pub struct Prefold {
 pub struct Precondition {
     pub the_rule_is_applied_for_the_first_time: MaybeBool,
     pub state_of_sites_in_precondition: StateOfSitesFn,
-    pub cache_state_of_sites: PathMap<FlatLattice<Vec<CState>>>,
+    pub cache_state_of_sites: PathMap<FlatLattice<StateList>>,
     pub state_of_guard_parameters: Option<Mvbdu>,
     pub partner_map: PartnerMapFn,
     pub partner_fold: PartnerFoldFn,
@@ -142,7 +151,7 @@ pub fn the_rule_is_or_not_applied_for_the_first_time(
         MaybeBool::SureValue(_) => warn(
             parameter,
             error,
-            (FILE, 153),
+            (FILE, 186),
             "inconsistent computation in three-value logic",
             Exn::Exit,
             precondition,
@@ -197,7 +206,7 @@ pub fn update_state_of_guard_parameters(
     let (error, bdu_handler, old_state) =
         get_state_of_guard_parameters(parameters, bdu_handler, error, &precondition);
     let (error, bdu_handler, new_state) =
-        views_bdu::mvbdu_and_for_guards(parameters, bdu_handler, error, &old_state, state_guard_parameters);
+        views_bdu::mvbdu_and(parameters, bdu_handler, error, &old_state, state_guard_parameters);
     (error, bdu_handler, set_state_of_guard_parameters(precondition, new_state))
 }
 
@@ -205,7 +214,7 @@ pub fn update_state_of_guard_parameters(
 pub fn dummy_precondition() -> Precondition {
     Precondition {
         the_rule_is_applied_for_the_first_time: MaybeBool::Maybe,
-        state_of_sites_in_precondition: Rc::new(|_, error, _, _| (error, FlatLattice::Any)),
+        state_of_sites_in_precondition: Rc::new(|_, error, _, _, _| (error, FlatLattice::Any)),
         cache_state_of_sites: PathMap::empty(),
         state_of_guard_parameters: None,
         partner_map: Rc::new(|error, _, _, _| (error, FlatLattice::Any)),
@@ -239,7 +248,7 @@ pub fn fold_over_potential_partners<A>(
     match (precondition.partner_fold)(parameters, error, agent_type, site) {
         (error, FlatLattice::Any) => (error, precondition, TopOrNot::Top),
         (error, FlatLattice::Undefined) => {
-            let (error, ()) = warn(parameters, error, (FILE, 205), "bottom propagation", Exn::Exit, ());
+            let (error, ()) = warn(parameters, error, (FILE, 238), "bottom propagation", Exn::Exit, ());
             (error, precondition, TopOrNot::NotTop(init))
         }
         (error, FlatLattice::Val(v)) => {
@@ -285,9 +294,9 @@ pub fn last_agent_type(parameters: &Parameters, error: Errors, rule: &Rule, path
         None => {
             let (error, agent) = ok(Q::unsafe_get(parameters, error, path.agent_id, &rule.rule_rhs.views));
             match agent {
-                None => warn(parameters, error, (FILE, 241), "", Exn::Exit, DUMMY_AGENT_NAME),
+                None => warn(parameters, error, (FILE, 274), "", Exn::Exit, DUMMY_AGENT_NAME),
                 Some(Agent::Ghost) | Some(Agent::DeadAgent(..)) | Some(Agent::UnknownAgent(..)) => {
-                    warn(parameters, error, (FILE, 246), "", Exn::Exit, DUMMY_AGENT_NAME)
+                    warn(parameters, error, (FILE, 279), "", Exn::Exit, DUMMY_AGENT_NAME)
                 }
                 Some(Agent::Agent(proper_agent)) => (error, proper_agent.agent_name),
             }
@@ -314,7 +323,7 @@ pub fn may_be_modified(parameters: &Parameters, error: Errors, rule: &Rule, path
                         let range = &interval.site_state;
                         if range.min == range.max {
                             match range.min {
-                                None => Ok(warn(parameters, error, (FILE, 268), "", Exn::Exit, list)),
+                                None => Ok(warn(parameters, error, (FILE, 301), "", Exn::Exit, list)),
                                 Some(a) => {
                                     let mut list = list;
                                     list.insert(0, a);
@@ -322,7 +331,7 @@ pub fn may_be_modified(parameters: &Parameters, error: Errors, rule: &Rule, path
                                 }
                             }
                         } else {
-                            Ok(warn(parameters, error, (FILE, 271), "", Exn::Exit, list))
+                            Ok(warn(parameters, error, (FILE, 304), "", Exn::Exit, list))
                         }
                     }
                 }
@@ -384,19 +393,19 @@ pub fn check_state_compatibility(
     match ok(Q::unsafe_get(parameters, error, agent_id_source, &cc.views)) {
         (error, Some(Agent::Ghost)) => (error, true),
         (error, None) | (error, Some(Agent::DeadAgent(..))) | (error, Some(Agent::UnknownAgent(..))) => {
-            warn(parameters, error, (FILE, 306), "null pointer", Exn::Exit, false)
+            warn(parameters, error, (FILE, 339), "null pointer", Exn::Exit, false)
         }
         (error, Some(Agent::Agent(ag))) => {
             let agent_source = ag.agent_name;
             match ag.agent_interface.find_option(&site_source) {
                 None => (error, true),
                 Some(i) if i.site_state.min.is_none() || i.site_state.max.is_none() => {
-                    warn(parameters, error, (FILE, 318), "", Exn::Exit, true)
+                    warn(parameters, error, (FILE, 351), "", Exn::Exit, true)
                 }
                 Some(i) => {
                     let interv = &i.site_state;
                     match (interv.min, interv.max) {
-                        (None, _) | (_, None) => warn(parameters, error, (FILE, 322), "", Exn::Exit, true),
+                        (None, _) | (_, None) => warn(parameters, error, (FILE, 355), "", Exn::Exit, true),
                         (Some(_), Some(max)) => {
                             let mut error = error;
                             let mut k = min_not_free(interv);
@@ -415,7 +424,7 @@ pub fn check_state_compatibility(
                                     }
                                     Some(_) => k += 1,
                                     None => {
-                                        let (error2, ()) = warn(parameters, error, (FILE, 338), "", Exn::Exit, ());
+                                        let (error2, ()) = warn(parameters, error, (FILE, 371), "", Exn::Exit, ());
                                         error = error2;
                                         k += 1;
                                     }
@@ -477,6 +486,65 @@ pub fn follow_path_inside_cc(
     }
 }
 
+/// `smash_list parameters error kappa_handler bdu_handler l`: the guards of
+/// consecutive equal states are intersected (with its trace dump)
+/// (17d2, uncommitted)
+pub fn smash_list(
+    parameters: &Parameters,
+    error: Errors,
+    kappa_handler: &kappa_kasa::frontend::cckappa_sig::KappaHandler,
+    bdu_handler: MvbduHandler,
+    l: StateList,
+) -> (Errors, MvbduHandler, StateList) {
+    let mut error = error;
+    let mut bdu_handler = bdu_handler;
+    let mut acc: StateList = Vec::new();
+    let mut current: Option<(CState, Mvbdu)> = None;
+    for (a, b) in l.iter().cloned() {
+        current = match current {
+            Some((c, d)) if a == c => {
+                let (e, h, bdu) = views_bdu::mvbdu_and(parameters, bdu_handler, error, &b, &d);
+                error = e;
+                bdu_handler = h;
+                Some((c, bdu))
+            }
+            Some(h) => {
+                acc.push(h);
+                Some((a, b))
+            }
+            None => Some((a, b)),
+        };
+    }
+    if let Some(h) = current {
+        acc.push(h);
+    }
+    let output = acc;
+    if LOCAL_TRACE || get_trace(parameters) || get_dump_reachability_analysis_diff(parameters) {
+        let log = get_logger(parameters);
+        lfprintf!(log, "SMASH LIST ARG:");
+        loggers::print_newline(log);
+        for (s, c) in &l {
+            lfprintf!(log, "%i -> ", *s);
+            let (e, h) = handler::print_guard_mvbdu(parameters, error, kappa_handler, bdu_handler, c);
+            error = e;
+            bdu_handler = h;
+            loggers::print_newline(log);
+        }
+        lfprintf!(log, "SMASH LIST RESULT:");
+        for (s, c) in &output {
+            lfprintf!(log, "%i -> ", *s);
+            let (e, h) = handler::print_guard_mvbdu(parameters, error, kappa_handler, bdu_handler, c);
+            error = e;
+            bdu_handler = h;
+            loggers::print_newline(log);
+        }
+    }
+    (error, bdu_handler, output)
+}
+
+/// `local_trace` (communication.ml) (17d2, uncommitted)
+const LOCAL_TRACE: bool = false;
+
 /// `post_condition`
 #[allow(clippy::too_many_arguments)]
 pub fn post_condition(
@@ -487,9 +555,21 @@ pub fn post_condition(
     static_: &GlobalStatic,
     dynamic: &mut GlobalDynamic,
     path: &Path,
-) -> (Errors, FlatLattice<Vec<CState>>) {
+) -> (Errors, FlatLattice<StateList>) {
     let parameters = analyzer_headers::get_parameter(static_);
     let kappa_handler = analyzer_headers::get_kappa_handler(static_);
+    // 9eab3046a: each state is tagged with the guard of the rule
+    // (17d2, uncommitted)
+    let guards_mvbdus = analyzer_headers::get_guard_mvbdus(static_);
+    let (error, bdu) = match guards_mvbdus.find_option(&rule_id) {
+        None => {
+            let (error, h, bdu) =
+                views_bdu::mvbdu_true(parameters, analyzer_headers::get_mvbdu_handler(dynamic).clone(), error);
+            analyzer_headers::set_mvbdu_handler(h, dynamic);
+            (error, bdu)
+        }
+        Some(bdu) => (error, bdu.clone()),
+    };
     let rule = &r.e_rule_c_rule;
     let cc = &rule.rule_rhs;
     let (error, (potential_values, continuation_opt)) =
@@ -498,13 +578,13 @@ pub fn post_condition(
             (error, Output::MayExist(continuation)) => (error, (FlatLattice::Any, Some(continuation))),
             (error, Output::Located(agent_id)) => {
                 match ok(Q::unsafe_get(parameters, error, agent_id, &cc.views)) {
-                    (error, None) => warn(parameters, error, (FILE, 412), "", Exn::Exit, (FlatLattice::Undefined, None)),
+                    (error, None) => warn(parameters, error, (FILE, 536), "", Exn::Exit, (FlatLattice::Undefined, None)),
                     (error, Some(Agent::Ghost))
                     | (error, Some(Agent::DeadAgent(..)))
                     | (error, Some(Agent::UnknownAgent(..))) => warn(
                         parameters,
                         error,
-                        (FILE, 418),
+                        (FILE, 542),
                         &agent_id.to_string(),
                         Exn::Exit,
                         (FlatLattice::Undefined, None),
@@ -513,7 +593,7 @@ pub fn post_condition(
                     {
                         None => {
                             if rule.actions.creation.iter().any(|(a, _)| *a == agent_id) {
-                                (error, (FlatLattice::Val(vec![DUMMY_STATE_INDEX]), None))
+                                (error, (FlatLattice::Val(vec![(DUMMY_STATE_INDEX, bdu.clone())]), None))
                             } else {
                                 (
                                     error,
@@ -532,13 +612,14 @@ pub fn post_condition(
                             let interval = &interval.site_state;
                             let (error, min) = match interval.min {
                                 Some(a) => (error, a),
-                                None => warn(parameters, error, (FILE, 446), "", Exn::Exit, DUMMY_STATE_INDEX),
+                                None => warn(parameters, error, (FILE, 572), "", Exn::Exit, DUMMY_STATE_INDEX),
                             };
                             let (error, max) = match interval.max {
                                 Some(a) => (error, a),
-                                None => warn(parameters, error, (FILE, 453), "", Exn::Exit, DUMMY_STATE_INDEX),
+                                None => warn(parameters, error, (FILE, 579), "", Exn::Exit, DUMMY_STATE_INDEX),
                             };
-                            let list: Vec<CState> = if max < min { Vec::new() } else { (min..=max).collect() };
+                            let list: StateList =
+                                if max < min { Vec::new() } else { (min..=max).map(|k| (k, bdu.clone())).collect() };
                             (error, (FlatLattice::Val(list), None))
                         }
                     },
@@ -549,7 +630,7 @@ pub fn post_condition(
         FlatLattice::Undefined | FlatLattice::Val(_) => (error, potential_values),
         FlatLattice::Any => {
             let (error, path) = match continuation_opt {
-                None => warn(parameters, error, (FILE, 473), "", Exn::Exit, path.clone()),
+                None => warn(parameters, error, (FILE, 599), "", Exn::Exit, path.clone()),
                 Some(path) => (error, path),
             };
             if rule.actions.creation.iter().any(|(a, _)| *a == path.agent_id) {
@@ -568,14 +649,22 @@ pub fn post_condition(
                         if bool || !list.is_empty() {
                             let mut l_side = l;
                             if bool {
-                                l_side.insert(0, 0);
+                                l_side.insert(0, (0, bdu.clone()));
                             }
-                            // List.rev_append list l_side, sorted, without
-                            // consecutive doubles
-                            let mut l_all: Vec<CState> = list.iter().rev().copied().collect();
+                            // List.rev_append list l_side, stably sorted on
+                            // the states, then smash_list (the guards of
+                            // equal states are intersected)
+                            let mut l_all: StateList = list.iter().rev().map(|a| (*a, bdu.clone())).collect();
                             l_all.extend(l_side);
-                            l_all.sort();
-                            l_all.dedup();
+                            l_all.sort_by_key(|a| a.0);
+                            let (error, h, l_all) = smash_list(
+                                parameters,
+                                error,
+                                kappa_handler,
+                                analyzer_headers::get_mvbdu_handler(dynamic).clone(),
+                                l_all,
+                            );
+                            analyzer_headers::set_mvbdu_handler(h, dynamic);
                             (error, FlatLattice::Val(l_all))
                         } else {
                             (error, FlatLattice::Val(l))
@@ -595,11 +684,11 @@ pub fn get_state_of_site(
     static_: &GlobalStatic,
     dynamic: &mut GlobalDynamic,
     path: &PathInPattern<'_>,
-) -> (Errors, FlatLattice<Vec<CState>>) {
+) -> (Errors, FlatLattice<StateList>) {
     let parameters = analyzer_headers::get_parameter(static_);
     match path.defined_in {
         PathDefinedIn::Lhs(..) | PathDefinedIn::Pattern => {
-            (precondition.state_of_sites_in_precondition)(parameters, error, dynamic, &path.path)
+            (precondition.state_of_sites_in_precondition)(parameters, error, static_, dynamic, &path.path)
         }
         PathDefinedIn::Rhs(rule_id, rule) => {
             post_condition(error, rule_id, rule, precondition, static_, dynamic, &path.path)
@@ -608,23 +697,24 @@ pub fn get_state_of_site(
 }
 
 /// `refine_information_about_state_of_sites_in_precondition precondition f`
-/// (`f parameter error dynamic path old_output`)
+/// (`f parameter error static dynamic path old_output`)
 pub fn refine_information_about_state_of_sites_in_precondition(
     precondition: Precondition,
     f: Rc<
         dyn Fn(
             &Parameters,
             Errors,
+            &GlobalStatic,
             &mut GlobalDynamic,
             &Path,
-            FlatLattice<Vec<CState>>,
-        ) -> (Errors, FlatLattice<Vec<CState>>),
+            FlatLattice<StateList>,
+        ) -> (Errors, FlatLattice<StateList>),
     >,
 ) -> Precondition {
     let old = precondition.state_of_sites_in_precondition.clone();
-    let new_f: StateOfSitesFn = Rc::new(move |parameter, error, dynamic, path| {
-        let (error, old_output) = old(parameter, error, dynamic, path);
-        f(parameter, error, dynamic, path, old_output)
+    let new_f: StateOfSitesFn = Rc::new(move |parameter, error, static_, dynamic, path| {
+        let (error, old_output) = old(parameter, error, static_, dynamic, path);
+        f(parameter, error, static_, dynamic, path, old_output)
     });
     Precondition {
         cache_state_of_sites: PathMap::empty(),
@@ -643,8 +733,12 @@ pub fn get_state_of_site_in_pre_post_condition(
     site_type: CSiteName,
     defined_in: PathDefinedIn<'_>,
     precondition: &Precondition,
-) -> (Errors, Vec<CState>) {
+) -> (Errors, StateList) {
     let parameter = analyzer_headers::get_parameter(static_);
+    // 9eab3046a: the states from the signature are tagged with true
+    // (17d2, uncommitted)
+    let (error, h, bdu) = views_bdu::mvbdu_true(parameter, analyzer_headers::get_mvbdu_handler(dynamic).clone(), error);
+    analyzer_headers::set_mvbdu_handler(h, dynamic);
     let path_in_pattern = Path {
         agent_id,
         relative_address: Vec::new(),
@@ -657,10 +751,10 @@ pub fn get_state_of_site_in_pre_post_condition(
     let (error, state_list_lattice) = get_state_of_site(error, precondition, static_, dynamic, &path);
     match state_list_lattice {
         FlatLattice::Val(l) => (error, l),
-        FlatLattice::Undefined => warn(parameter, error, (FILE, 559), "", Exn::Exit, Vec::new()),
+        FlatLattice::Undefined => warn(parameter, error, (FILE, 716), "", Exn::Exit, Vec::new()),
         FlatLattice::Any => {
             let (error, ()) = if get_view_analysis(parameter) {
-                warn(parameter, error, (FILE, 563), "", Exn::Exit, ())
+                warn(parameter, error, (FILE, 720), "", Exn::Exit, ())
             } else {
                 (error, ())
             };
@@ -676,12 +770,12 @@ pub fn get_state_of_site_in_pre_post_condition(
                         site_type,
                     );
                     if l.is_empty() {
-                        warn(parameter, error, (FILE, 580), "", Exn::Exit, Vec::new())
+                        warn(parameter, error, (FILE, 737), "", Exn::Exit, Vec::new())
                     } else {
-                        (error, l)
+                        (error, l.into_iter().map(|x| (x, bdu.clone())).collect())
                     }
                 }
-                PathDefinedIn::Pattern => warn(parameter, error, (FILE, 583), "", Exn::Exit, Vec::new()),
+                PathDefinedIn::Pattern => warn(parameter, error, (FILE, 740), "", Exn::Exit, Vec::new()),
             }
         }
     }
@@ -696,7 +790,7 @@ pub fn get_state_of_site_in_precondition(
     agent_id: CAgentId,
     site_type: CSiteName,
     precondition: &Precondition,
-) -> (Errors, Vec<CState>) {
+) -> (Errors, StateList) {
     get_state_of_site_in_pre_post_condition(
         error,
         static_,
@@ -717,7 +811,7 @@ pub fn get_state_of_site_in_postcondition(
     agent_id: CAgentId,
     site_type: CSiteName,
     precondition: &Precondition,
-) -> (Errors, Vec<CState>) {
+) -> (Errors, StateList) {
     get_state_of_site_in_pre_post_condition(
         error,
         static_,
@@ -740,7 +834,7 @@ pub fn add_rule(
     mut event_list: Vec<Event>,
 ) -> (Errors, Vec<Event>) {
     let error = if local_trace || get_dump_reachability_analysis_wl(parameters) {
-        let (error, rule_id_string) = string_of_rule_or_id(parameters, error, compiled, rule_id, 618);
+        let (error, rule_id_string) = string_of_rule_or_id(parameters, error, compiled, rule_id, 775);
         let tab = "\t\t\t";
         lfprintf!(
             get_logger(parameters),

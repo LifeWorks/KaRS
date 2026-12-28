@@ -6,7 +6,7 @@
 use kappa_ds::logical_formulae::Formula;
 use kappa_kasa::frontend::cckappa_sig::KappaHandler;
 use kappa_kasa::frontend::ckappa_sig::{
-    self as ck, site_or_guard_p_of_mvbdu_var, CAgentName, CMvbduVar, CSiteName, CSiteOrGuardP, CState,
+    site_or_guard_p_of_mvbdu_var, CAgentName, CMvbduVar, CSiteName, CSiteOrGuardP, CState,
 };
 use kappa_kasa::frontend::handler;
 use kappa_kasa::public_data::Lemma;
@@ -160,24 +160,24 @@ pub fn try_partitioning(
         for &head in var_list.iter() {
             let (error2, handler2, singleton) = views_bdu::build_variables_list(parameters, handler, error.clone(), &[head]);
             handler = handler2;
-            error = cp(parameters, error, error2, 104);
+            error = cp(parameters, error, error2, 109);
             let (error2, handler2, mvbdu_ref) =
                 views_bdu::mvbdu_project_abstract_away(parameters, handler, error.clone(), mvbdu, &singleton);
             handler = handler2;
-            error = cp(parameters, error, error2, 112);
+            error = cp(parameters, error, error2, 117);
             let (error2, handler2, proj_in) =
                 views_bdu::mvbdu_project_keep_only(parameters, handler, error.clone(), mvbdu, &singleton);
             handler = handler2;
-            error = cp(parameters, error, error2, 120);
+            error = cp(parameters, error, error2, 125);
             let (error2, handler2, list_asso) = views_bdu::extensional_of_mvbdu(parameters, handler, error.clone(), &proj_in);
             handler = handler2;
-            error = cp(parameters, error, error2, 128);
+            error = cp(parameters, error, error2, 133);
             // aux2
             let (error5, range) = list_asso.iter().fold((error.clone(), Vec::new()), |(error, output), l| match l.as_slice() {
                 [(x, i)] if *x == head => (error, cons(*i, output)),
-                _ => warn(parameters, error, pos(138), "", Exn::Exit, output),
+                _ => warn(parameters, error, pos(143), "", Exn::Exit, output),
             });
-            error = cp(parameters, error, error5, 143);
+            error = cp(parameters, error, error5, 148);
             // aux3
             let mut output: Option<Vec<(CState, Vec<Token>)>> = Some(Vec::new());
             let mut error3 = error.clone();
@@ -185,17 +185,17 @@ pub fn try_partitioning(
                 let (error6, handler2, select) =
                     views_bdu::build_association_list(parameters, handler, error3.clone(), &[(head, h)]);
                 handler = handler2;
-                error3 = cp(parameters, error3, error6, 157);
+                error3 = cp(parameters, error3, error6, 162);
                 let (error7, handler2, mvbdu_case) =
                     views_bdu::mvbdu_redefine(parameters, handler, error3.clone(), &mvbdu_true, &select);
                 handler = handler2;
-                error3 = cp(parameters, error3, error7, 165);
+                error3 = cp(parameters, error3, error7, 170);
                 let (error8, handler2, case) = views_bdu::mvbdu_and(parameters, handler, error3.clone(), &mvbdu_case, mvbdu);
                 handler = handler2;
-                error3 = cp(parameters, error3, error8, 173);
+                error3 = cp(parameters, error3, error8, 178);
                 let (error9, handler2, bool) = non_relational(parameters, handler, error3.clone(), &case);
                 handler = handler2;
-                error3 = cp(parameters, error3, error9, 180);
+                error3 = cp(parameters, error3, error9, 185);
                 if !bool {
                     output = None;
                     break;
@@ -203,14 +203,14 @@ pub fn try_partitioning(
                 let (error10, handler2, away) =
                     views_bdu::mvbdu_project_abstract_away(parameters, handler, error3.clone(), &case, &singleton);
                 handler = handler2;
-                error3 = cp(parameters, error3, error10, 189);
+                error3 = cp(parameters, error3, error10, 194);
                 if views_bdu::equal(&away, &mvbdu_ref) {
                     continue;
                 }
                 let (error11, handler2, list) =
                     views_bdu::mvbdu_cartesian_abstraction(parameters, handler, error3.clone(), &away);
                 handler = handler2;
-                error3 = cp(parameters, error3, error11, 200);
+                error3 = cp(parameters, error3, error11, 206);
                 let (error12, handler2, list) = ranges_of_cartesian(
                     parameters,
                     handler,
@@ -218,20 +218,20 @@ pub fn try_partitioning(
                     rename_site_inverse,
                     &mvbdu_ref,
                     &list,
-                    218,
-                    237,
+                    227,
                     246,
+                    255,
                 );
                 handler = handler2;
                 error3 = error12;
                 output = output.map(|o| cons((h, list), o));
             }
-            error = cp(parameters, error, error3, 259);
+            error = cp(parameters, error, error3, 270);
             match output {
                 None => continue,
                 Some(l) => {
                     let (error14, head) = rename_site_inverse(parameters, error.clone(), head);
-                    let error = cp(parameters, error, error14, 268);
+                    let error = cp(parameters, error, error14, 279);
                     return (error, handler, Some((head, l)));
                 }
             }
@@ -249,11 +249,11 @@ pub fn try_partitioning(
         for &head in var_list.iter() {
             let (error2, handler2, singleton) = views_bdu::build_variables_list(parameters, handler, error.clone(), &[head]);
             handler = handler2;
-            error = cp(parameters, error, error2, 296);
+            error = cp(parameters, error, error2, 309);
             let (error2, handler2, mvbdu_ref) =
                 views_bdu::mvbdu_project_abstract_away(parameters, handler, error.clone(), mvbdu, &singleton);
             handler = handler2;
-            error = cp(parameters, error, error2, 304);
+            error = cp(parameters, error, error2, 317);
             let (error2, handler2, proj_in) = views_bdu::mvbdu_project_keep_only_with_threshold(
                 parameters,
                 handler,
@@ -263,40 +263,54 @@ pub fn try_partitioning(
                 &singleton,
             );
             handler = handler2;
-            error = cp(parameters, error, error2, 312);
+            error = cp(parameters, error, error2, 325);
             let (error2, handler2, list_asso) =
                 views_bdu::parametric_conditions_of_mvbdu(parameters, handler, error.clone(), threshold, &proj_in);
             handler = handler2;
-            error = cp(parameters, error, error2, 320);
+            error = cp(parameters, error, error2, 333);
             let (error5, range) =
                 list_asso.iter().fold((error.clone(), Vec::new()), |(error, output), (l, m)| match l.as_slice() {
                     [(x, i)] if *x == head => (error, cons((*i, m.clone()), output)),
-                    _ => warn(parameters, error, pos(331), "", Exn::Exit, output),
+                    // the other cases warn with a message since 9eab3046a
+                    // (the `%o` of upstream prints the last variable in
+                    // octal) (17d2, uncommitted)
+                    [(x, _)] => warn(parameters, error, pos(348), &format!("MVar:{x}"), Exn::Exit, output),
+                    [(x2, _), (x, _)] => {
+                        warn(parameters, error, pos(358), &format!("MVar:{head} {x2} {x:o}"), Exn::Exit, output)
+                    }
+                    l => warn(
+                        parameters,
+                        error,
+                        pos(365),
+                        &format!("NOT A SINGLETON {} / {head}", l.len()),
+                        Exn::Exit,
+                        output,
+                    ),
                 });
-            error = cp(parameters, error, error5, 336);
+            error = cp(parameters, error, error5, 370);
             let mut output: Option<Vec<(CState, Vec<Token>)>> = Some(Vec::new());
             let mut error3 = error.clone();
             for (h, m) in range {
                 let (error6, handler2, select) =
                     views_bdu::build_association_list(parameters, handler, error3.clone(), &[(head, h)]);
                 handler = handler2;
-                error3 = cp(parameters, error3, error6, 350);
+                error3 = cp(parameters, error3, error6, 384);
                 let (error7, handler2, mvbdu_case) =
                     views_bdu::mvbdu_redefine(parameters, handler, error3.clone(), &mvbdu_true, &select);
                 handler = handler2;
-                error3 = cp(parameters, error3, error7, 358);
+                error3 = cp(parameters, error3, error7, 392);
                 let (error8, handler2, mvbdu_case_with_param) =
                     views_bdu::mvbdu_and(parameters, handler, error3.clone(), &mvbdu_case, &m);
                 handler = handler2;
-                error3 = cp(parameters, error3, error8, 366);
+                error3 = cp(parameters, error3, error8, 400);
                 let (error9, handler2, case_with_param) =
                     views_bdu::mvbdu_and(parameters, handler, error3.clone(), &mvbdu_case_with_param, mvbdu);
                 handler = handler2;
-                error3 = cp(parameters, error3, error9, 374);
+                error3 = cp(parameters, error3, error9, 408);
                 let (error10, handler2, bool) =
                     non_relational_with_threshold(parameters, handler, error3.clone(), threshold, &case_with_param);
                 handler = handler2;
-                error3 = cp(parameters, error3, error10, 382);
+                error3 = cp(parameters, error3, error10, 416);
                 if !bool {
                     output = None;
                     break;
@@ -304,7 +318,7 @@ pub fn try_partitioning(
                 let (error11, handler2, away) =
                     views_bdu::mvbdu_project_abstract_away(parameters, handler, error3.clone(), &case_with_param, &singleton);
                 handler = handler2;
-                error3 = cp(parameters, error3, error11, 391);
+                error3 = cp(parameters, error3, error11, 425);
                 if views_bdu::equal(&away, &mvbdu_ref) {
                     continue;
                 }
@@ -316,7 +330,7 @@ pub fn try_partitioning(
                     &away,
                 );
                 handler = handler2;
-                error3 = cp(parameters, error3, error12, 403);
+                error3 = cp(parameters, error3, error12, 438);
                 let (error13, handler2, list) = ranges_of_cartesian(
                     parameters,
                     handler,
@@ -324,20 +338,20 @@ pub fn try_partitioning(
                     rename_site_inverse,
                     &mvbdu_ref,
                     &list,
-                    421,
-                    440,
-                    449,
+                    459,
+                    478,
+                    487,
                 );
                 handler = handler2;
                 error3 = error13;
                 output = output.map(|o| cons((h, list), o));
             }
-            error = cp(parameters, error, error3, 462);
+            error = cp(parameters, error, error3, 502);
             match output {
                 None => continue,
                 Some(l) => {
                     let (error15, head) = rename_site_inverse(parameters, error.clone(), head);
-                    let error = cp(parameters, error, error15, 471);
+                    let error = cp(parameters, error, error15, 511);
                     return (error, handler, Some((head, l)));
                 }
             }
@@ -346,7 +360,9 @@ pub fn try_partitioning(
     }
 }
 
-/// `translate parameters handler error kappa_handler rename_site_inverse mvbdu nsites restriction_bdu`
+/// `translate parameters bdu_handler error kappa_handler
+/// rename_site_inverse mvbdu nsites` (no restriction mvbdu since
+/// 9eab3046a; `bdu_true` is made once, before the fold) (17d2, uncommitted)
 #[allow(clippy::too_many_arguments)]
 pub fn translate(
     parameters: &Parameters,
@@ -356,15 +372,14 @@ pub fn translate(
     rename_site_inverse: RenameSites<'_>,
     mvbdu: &Mvbdu,
     nsites: CSiteName,
-    restriction_bdu: &Mvbdu,
 ) -> (Errors, (BduHandler, Token)) {
     let threshold = nsites - 1;
     let (error, handler, list) = views_bdu::parametric_conditions_of_mvbdu(parameters, handler, error, threshold, mvbdu);
+    let (error, handler, bdu_true) = views_bdu::mvbdu_true(parameters, handler, error);
     let (error, handler, list, list_with_mvbdu, all_mvbdu_are_true) = list.iter().rev().fold(
         (error, handler, Vec::new(), Vec::new(), true),
         |(error, handler, list, list_with_mvbdu, all_true), (elt1, mvbdu)| {
-            let (error, handler, mvbdu_is_true) =
-                ck::mvbdu_is_true_for_guards(parameters, handler, error, mvbdu, restriction_bdu);
+            let mvbdu_is_true = views_bdu::equal(mvbdu, &bdu_true);
             let mvbdu_opt = if mvbdu_is_true { None } else { Some(mvbdu.clone()) };
             let (error, elt1) = elt1.iter().rev().fold((error, Vec::new()), |(error, list), (elt2, asso)| {
                 let (error, elt2) = rename_site_inverse(parameters, error, *elt2);
@@ -411,14 +426,18 @@ pub fn translate(
                 .as_slice()
             {
                 [(a, b)] if a == x => (error, cons((*b, mvbdu.clone()), list)),
-                _ => warn(parameters, error, pos(545), "", Exn::Exit, list),
+                _ => {
+                    // a newline before the warning (9eab3046a) (17d2, uncommitted)
+                    loggers::print_newline(rp::get_logger(parameters));
+                    warn(parameters, error, pos(590), "", Exn::Exit, list)
+                }
             });
             (error, (handler, Token::Range(*x, l)))
         }
         [_, _] => {
             let l: Vec<&[(CMvbduVar, CState)]> = list.iter().map(|x| x.as_slice()).collect();
             match l.as_slice() {
-                [] | [_] => warn(parameters, error, pos(552), "", Exn::Exit, (handler, nkt(&list_with_mvbdu))),
+                [] | [_] => warn(parameters, error, pos(597), "", Exn::Exit, (handler, nkt(&list_with_mvbdu))),
                 [[(site1, state1), (site2, state2)], [(site1b, state1b), (site2b, state2b)]] if all_mvbdu_are_true => {
                     if site1 == site1b && site2 == site2b {
                         if state1 > state1b {
@@ -427,7 +446,7 @@ pub fn translate(
                             (error, (handler, Token::Equiv((*site1, *state1b), (*site2, *state2b))))
                         }
                     } else {
-                        warn(parameters, error, pos(565), "", Exn::Exit, (handler, nkt(&list_with_mvbdu)))
+                        warn(parameters, error, pos(610), "", Exn::Exit, (handler, nkt(&list_with_mvbdu)))
                     }
                 }
                 [[(site1, state1), (site2, state2)], [(site1b, state1b), (site2b, state2b)], [(site1c, state1c), (site2c, state2c)]]
@@ -469,7 +488,7 @@ pub fn translate(
                             None => (error, (handler, nkt(&list_with_mvbdu))),
                         }
                     } else {
-                        warn(parameters, error, pos(618), "", Exn::Exit, (handler, nkt(&list_with_mvbdu)))
+                        warn(parameters, error, pos(663), "", Exn::Exit, (handler, nkt(&list_with_mvbdu)))
                     }
                 }
                 _ if all_mvbdu_are_true => partition(error, handler),
@@ -517,7 +536,6 @@ fn print_rec(
     parameters: &Parameters,
     handler_kappa: &KappaHandler,
     bdu_handler: BduHandler,
-    restriction_bdu: &Mvbdu,
     error: Errors,
     agent_string: &str,
     agent_type: CAgentName,
@@ -583,13 +601,13 @@ fn print_rec(
                 }
                 ReachabilityOutput::NaturalLanguage => {
                     let (error2, site_string) = site_nl(error.clone(), *site_type);
-                    let error = cp(parameters, error, error2, 768);
+                    let error = cp(parameters, error, error2, 812);
                     let prefix = get_prefix(parameters);
                     match state_list.as_slice() {
-                        [] => warn(parameters, error, pos(809), "", Exn::Exit, bdu_handler),
+                        [] => warn(parameters, error, pos(853), "", Exn::Exit, bdu_handler),
                         [(state, mvbdu)] => {
                             let (error2, ss) = state_string(error.clone(), *site_type, *state);
-                            let error = cp(parameters, error, error2, 817);
+                            let error = cp(parameters, error, error2, 861);
                             let (error, bdu_handler) = match mvbdu {
                                 None => {
                                     lfprintf!(
@@ -619,9 +637,9 @@ fn print_rec(
                         }
                         [(state1, mvbdu1), (state2, mvbdu2)] => {
                             let (error2, ss1) = state_string(error.clone(), *site_type, *state1);
-                            let error = cp(parameters, error, error2, 846);
+                            let error = cp(parameters, error, error2, 890);
                             let (error2, ss2) = state_string(error.clone(), *site_type, *state2);
-                            let error = cp(parameters, error, error2, 854);
+                            let error = cp(parameters, error, error2, 898);
                             lfprintf!(
                                 log,
                                 "%s%s %sranges over %s",
@@ -651,20 +669,20 @@ fn print_rec(
                             for (k, (state, mvbdu)) in list.iter().enumerate() {
                                 let (error2, ss) = state_string(error.clone(), *site_type, *state);
                                 if k + 1 == n {
-                                    error = cp(parameters, error, error2, 781);
+                                    error = cp(parameters, error, error2, 825);
                                     lfprintf!(log, " and %s", ss.as_str());
                                     let (e, h) = guard_option(error, bdu_handler, mvbdu);
                                     lfprintf!(log, ".%s", endofline);
                                     return (e, h);
                                 }
-                                error = cp(parameters, error, error2, 797);
+                                error = cp(parameters, error, error2, 841);
                                 lfprintf!(log, " %s", ss.as_str());
                                 let (e, h) = guard_option(error, bdu_handler, mvbdu);
                                 error = e;
                                 bdu_handler = h;
                                 lfprintf!(log, ",");
                             }
-                            warn(parameters, error, pos(773), "", Exn::Exit, bdu_handler)
+                            warn(parameters, error, pos(817), "", Exn::Exit, bdu_handler)
                         }
                     }
                 }
@@ -675,7 +693,7 @@ fn print_rec(
                 return (error, bdu_handler);
             }
             let equiv = matches!(translation, Token::Equiv(_, _));
-            let lines = if equiv { [924, 932, 940, 948] } else { [999, 1007, 1015, 1023] };
+            let lines = if equiv { [968, 976, 984, 992] } else { [1043, 1051, 1059, 1067] };
             match mode {
                 ReachabilityOutput::Kappa | ReachabilityOutput::Raw => {
                     let (error, t1) = sg::add_state_or_guard(parameters, error, handler_kappa, agent_id, *site1, *state1, t);
@@ -767,7 +785,6 @@ fn print_rec(
                         &parameters,
                         handler_kappa,
                         bdu_handler,
-                        restriction_bdu,
                         error,
                         agent_string,
                         agent_type,
@@ -812,7 +829,7 @@ fn print_rec(
                     }
                     lfprintf!(log, "%s%s", get_prefix(parameters), cap(&in_agent_comma(agent_string)).as_str());
                     let error = match head.as_slice() {
-                        [] | [_] => warn(parameters, error, pos(1163), "", Exn::Exit, ()).0,
+                        [] | [_] => warn(parameters, error, pos(1207), "", Exn::Exit, ()).0,
                         [(a, _), b @ ..] => {
                             let (error, string) = site_nl(error, *a);
                             lfprintf!(log, "%s", string.as_str());
@@ -826,7 +843,7 @@ fn print_rec(
                                         lfprintf!(log, ", and %s, ", string.as_str());
                                         break e;
                                     }
-                                    [] => break warn(parameters, error, pos(1153), "", Exn::Exit, ()).0,
+                                    [] => break warn(parameters, error, pos(1197), "", Exn::Exit, ()).0,
                                     [(a, _), tail @ ..] => {
                                         let (e, string) = site_nl(error, *a);
                                         lfprintf!(log, ", %s", string.as_str());
@@ -853,10 +870,10 @@ fn print_rec(
                                         s,
                                     ),
                                     CSiteOrGuardP::GuardP(_) => {
-                                        warn(&parameters, error.clone(), pos(1194), "", Exn::Exit, String::new())
+                                        warn(&parameters, error.clone(), pos(1238), "", Exn::Exit, String::new())
                                     }
                                 };
-                                let error = cp(&parameters, error, error2, 1199);
+                                let error = cp(&parameters, error, error2, 1243);
                                 let (error2, ss) = handler::string_of_state_fully_deciphered_with_guard(
                                     &parameters,
                                     error.clone(),
@@ -865,7 +882,7 @@ fn print_rec(
                                     *site_type,
                                     *state,
                                 );
-                                let error = cp(&parameters, error, error2, 1208);
+                                let error = cp(&parameters, error, error2, 1252);
                                 if bool {
                                     lfprintf!(log, ",");
                                 } else {
@@ -921,14 +938,14 @@ fn convert_aux(
                 |(error, bdu_handler, c_list), (state, mvbdu)| {
                     let (error2, t2) =
                         sg::add_state_or_guard(parameters, error.clone(), handler_kappa, agent_id, *site_type, *state, &t);
-                    let error = cp(parameters, error, error2, 1267);
+                    let error = cp(parameters, error, error2, 1311);
                     let (error, bdu_handler, formula) = formula_opt(error, bdu_handler, mvbdu);
                     (error, bdu_handler, cons((t2, formula), c_list))
                 },
             );
             let lemma = Lemma { hyp: t, refinement };
             let current_list = cons(lemma, current_list);
-            let error = cp(parameters, error, error3, 1280);
+            let error = cp(parameters, error, error3, 1324);
             (error, bdu_handler, current_list)
         }
         Token::Equiv((site1, state1), (site2, state2)) | Token::Imply((site1, state1), (site2, state2)) => {
@@ -936,7 +953,7 @@ fn convert_aux(
                 return (error, bdu_handler, current_list);
             }
             let equiv = matches!(translation, Token::Equiv(_, _));
-            let (l1, l2) = if equiv { (1296, 1306) } else { (1327, 1337) };
+            let (l1, l2) = if equiv { (1340, 1350) } else { (1371, 1381) };
             let (error2, t1) = sg::add_state_or_guard(parameters, error.clone(), handler_kappa, agent_id, *site1, *state1, t);
             let error = cp(parameters, error, error2, l1);
             let base = if equiv { t } else { &t1 };
@@ -951,7 +968,7 @@ fn convert_aux(
             list.iter().fold((error, bdu_handler, current_list), |(error, bdu_handler, current_list), (state, list)| {
                 let (error2, t2) =
                     sg::add_state_or_guard(parameters, error.clone(), handler_kappa, agent_id, *site_type, *state, t);
-                let error = cp(parameters, error, error2, 1359);
+                let error = cp(parameters, error, error2, 1403);
                 let (error3, bdu_handler, current_list) =
                     list.iter().fold((error.clone(), bdu_handler, current_list), |(error, bdu_handler, current_list), token| {
                         convert_aux(
@@ -968,7 +985,7 @@ fn convert_aux(
                             bdu_handler,
                         )
                     });
-                let error = cp(parameters, error, error3, 1373);
+                let error = cp(parameters, error, error3, 1417);
                 (error, bdu_handler, current_list)
             })
         }
@@ -981,12 +998,12 @@ fn convert_aux(
                     let (error, t2) = state_list.iter().fold((error, t.clone()), |(error, t2), (site, state)| {
                         let (error2, t2) =
                             sg::add_state_or_guard(parameters, error.clone(), handler_kappa, agent_id, *site, *state, &t2);
-                        (cp(parameters, error, error2, 1396), t2)
+                        (cp(parameters, error, error2, 1440), t2)
                     });
                     let (error, bdu_handler, formula) = formula_opt(error, bdu_handler, mvbdu);
                     (error, bdu_handler, cons((t2, formula), acc))
                 });
-            let error = cp(parameters, error, error3, 1411);
+            let error = cp(parameters, error, error3, 1455);
             let lemma = Lemma { hyp: t.clone(), refinement };
             (error, bdu_handler, cons(lemma, current_list))
         }
@@ -1009,7 +1026,7 @@ pub fn convert_views_internal_constraints_list(
 ) -> (Errors, BduHandler, Vec<Lemma<sg::T>>) {
     let t = sg::empty();
     let (error2, agent_id, t) = sg::add_agent(parameters, error.clone(), handler_kappa, agent_type, &t);
-    let error = cp(parameters, error, error2, 1433);
+    let error = cp(parameters, error, error2, 1477);
     match translation {
         Token::Range(site, _) => {
             let (error, t) = sg::add_site_or_guard(parameters, error, handler_kappa, agent_id, *site, &t);
@@ -1044,16 +1061,19 @@ pub fn convert_views_internal_constraints_list(
     }
 }
 
+/// `convert_views_internal_constraint_list` (the upstream name since
+/// 9eab3046a) (17d2, uncommitted)
+pub use self::convert_views_internal_constraints_list as convert_views_internal_constraint_list;
+
 /// `print ?beginning_of_sentence ?prompt_agent_type ?html_mode
-/// ~show_dep_with_dimmension_higher_than parameters handler_kappa bdu_handler
-/// restriction_bdu error agent_string agent_type translation`
+/// ~show_dep_with_dimmension_higher_than parameters kappa_handler
+/// bdu_handler error agent_string agent_type translation`
 #[allow(clippy::too_many_arguments)]
 pub fn print(
     opts: PrintOptions,
     parameters: &Parameters,
     handler_kappa: &KappaHandler,
     bdu_handler: BduHandler,
-    restriction_bdu: &Mvbdu,
     error: Errors,
     agent_string: &str,
     agent_type: CAgentName,
@@ -1066,7 +1086,6 @@ pub fn print(
         parameters,
         handler_kappa,
         bdu_handler,
-        restriction_bdu,
         error,
         agent_string,
         agent_type,

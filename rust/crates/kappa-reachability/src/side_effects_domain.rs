@@ -106,15 +106,18 @@ impl Domain for SideEffectsDomain {
         _: &mut GlobalDynamic,
         error: Errors,
         r_id: CRuleId,
-        (source_opt, target): (SideEffectSource, SideEffectTarget),
+        (source_opt, (ta, tb, (tc, _))): (SideEffectSource, SideEffectTarget),
         precondition: Precondition,
     ) -> (Errors, (Precondition, Vec<Event>)) {
         match source_opt {
             None => (error, (precondition, Vec::new())),
             Some(source) => {
+                // the guard of the target is ignored ("TO DO HANDLE THE
+                // GUARD" upstream) (17d2, uncommitted)
+                let target = (ta, tb, tc);
                 let parameter = analyzer_headers::get_parameter(static_);
                 let (error, side_effects_r_id) = match ok(NearlyInfImperatif::get(parameter, error, r_id, &self.local)) {
-                    (error, None) => warn(parameter, error, (FILE, 171), "", Exn::Exit, empty_side_effects()),
+                    (error, None) => warn(parameter, error, (FILE, 182), "", Exn::Exit, empty_side_effects()),
                     (error, Some(side_effects)) => (error, side_effects),
                 };
                 let already_seen = wset::mem(&target, &side_effects_r_id.seen);
@@ -173,7 +176,7 @@ impl Domain for SideEffectsDomain {
     fn get_side_effects(&self, _: &GlobalStatic, _: &GlobalDynamic) -> SideEffectsFn {
         let local = self.local.clone();
         Rc::new(move |parameters, error, r_id| match ok(NearlyInfImperatif::get(parameters, error, r_id, &local)) {
-            (error, None) => warn(parameters, error, (FILE, 215), "", Exn::Exit, None),
+            (error, None) => warn(parameters, error, (FILE, 231), "", Exn::Exit, None),
             (error, Some(b)) => (error, Some(b)),
         })
     }

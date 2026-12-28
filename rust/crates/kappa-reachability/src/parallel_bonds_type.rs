@@ -20,12 +20,17 @@ use kappa_logging::loggers::{fprintf, print_newline};
 use kappa_params::exception::check_point;
 use kappa_params::exception_without_parameter::Errors;
 use kappa_params::exn::Exn;
-use kappa_params::remanent_parameters::{get_backend_mode, get_dump_reachability_analysis_diff, get_logger, get_prefix};
+use kappa_params::remanent_parameters::{
+    get_backend_mode, get_dump_reachability_analysis_diff, get_logger, get_prefix, get_trace,
+};
 use kappa_params::remanent_parameters_sig::{Parameters, ReachabilityOutput};
 use kappa_toolset::map_wrapper::{map, set};
 use ocaml_compat::format::Arg;
 
 pub const FILE: &str = "core/KaSa_rep/reachability_analysis/parallel_bonds_type.ml";
+
+/// `local_trace` (9eab3046a) (17d2, uncommitted)
+const LOCAL_TRACE: bool = false;
 
 /// `agent_site`
 pub type AgentSite = (CAgentName, CSiteName, CState);
@@ -62,7 +67,7 @@ pub fn convert_tuple(
     let (error, site_s) = handler::string_of_site_contact_map(parameters, error, kappa_handler, agent, site);
     let (error, site1_s) = handler::string_of_site_contact_map(parameters, error, kappa_handler, agent, site1);
     let (error, agent_s) = handler::translate_agent_gen(
-        Some((FILE, 149)),
+        Some((FILE, 151)),
         None,
         "unknown agent type",
         parameters,
@@ -73,7 +78,7 @@ pub fn convert_tuple(
     let (error, site2_s) = handler::string_of_site_contact_map(parameters, error, kappa_handler, agent2, site2);
     let (error, site3_s) = handler::string_of_site_contact_map(parameters, error, kappa_handler, agent2, site3);
     let (error, agent2_s) = handler::translate_agent_gen(
-        Some((FILE, 161)),
+        Some((FILE, 163)),
         None,
         "unknown agent type",
         parameters,
@@ -114,19 +119,23 @@ pub fn add_first_variable_to_mvbdu(
     let pair_list = [(FIRST_VARIABLE, b as i64)];
     let (error, bdu_handler, is_parallel_bond_mvbdu) =
         vb::mvbdu_of_association_list(parameters, bdu_handler, error, &pair_list);
-    vb::mvbdu_and_for_guards(parameters, bdu_handler, error, mvbdu, &is_parallel_bond_mvbdu)
+    vb::mvbdu_and(parameters, bdu_handler, error, mvbdu, &is_parallel_bond_mvbdu)
 }
 
-/// `add_parallel_bond_lattice_variable_to_mvbdu`
+/// `add_parallel_bond_lattice_variable_to_mvbdu` (the value comes with a
+/// guard, conjoined to the mvbdu first, since 9eab3046a) (17d2, uncommitted)
 pub fn add_parallel_bond_lattice_variable_to_mvbdu(
     parameters: &Parameters,
     bdu_handler: MvbduHandler,
     error: Errors,
-    value: &FlatLattice<bool>,
+    value: &FlatLattice<(bool, Mvbdu)>,
     mvbdu: &Mvbdu,
 ) -> (Errors, MvbduHandler, Mvbdu) {
     match value {
-        FlatLattice::Val(b) => add_first_variable_to_mvbdu(parameters, bdu_handler, error, *b, mvbdu),
+        FlatLattice::Val((b, g)) => {
+            let (error, bdu_handler, mvbdu) = vb::mvbdu_and(parameters, bdu_handler, error, mvbdu, g);
+            add_first_variable_to_mvbdu(parameters, bdu_handler, error, *b, &mvbdu)
+        }
         FlatLattice::Any => (error, bdu_handler, mvbdu.clone()),
         FlatLattice::Undefined => vb::mvbdu_false(parameters, bdu_handler, error),
     }
@@ -161,21 +170,20 @@ pub fn compute_mvbdus_and_parallel_constraints(
     bdu_handler: MvbduHandler,
     error: Errors,
     mvbdu: &Mvbdu,
-    restriction_bdu: &Mvbdu,
 ) -> (Errors, MvbduHandler, ParallelConstraints) {
-    let (error, h, parallel_bond_mvbdu) = add_first_variable_to_mvbdu(parameters, bdu_handler, error, true, mvbdu);
+    // the constants first, then equality tests (9eab3046a) (17d2, uncommitted)
+    let (error, h, bdu_true) = vb::mvbdu_true(parameters, bdu_handler, error);
+    let (error, h, bdu_false) = vb::mvbdu_false(parameters, h, error);
+    let (error, h, parallel_bond_mvbdu) = add_first_variable_to_mvbdu(parameters, h, error, true, mvbdu);
     let (error, h, non_parallel_bond_mvbdu) = add_first_variable_to_mvbdu(parameters, h, error, false, mvbdu);
     let (error, h, parallel_bond_mvbdu) =
         mvbdu_project_abstract_away_first_variable(parameters, h, error, &parallel_bond_mvbdu);
     let (error, h, non_parallel_bond_mvbdu) =
         mvbdu_project_abstract_away_first_variable(parameters, h, error, &non_parallel_bond_mvbdu);
-    let (error, h, parallel_is_true) =
-        vb::mvbdu_is_true_for_guards(parameters, h, error, &parallel_bond_mvbdu, restriction_bdu);
-    let (error, h, parallel_is_false) = vb::mvbdu_is_false_for_guards(parameters, h, error, &parallel_bond_mvbdu);
-    let (error, h, non_parallel_is_true) =
-        vb::mvbdu_is_true_for_guards(parameters, h, error, &non_parallel_bond_mvbdu, restriction_bdu);
-    let (error, h, non_parallel_is_false) =
-        vb::mvbdu_is_false_for_guards(parameters, h, error, &non_parallel_bond_mvbdu);
+    let parallel_is_true = vb::equal(&bdu_true, &parallel_bond_mvbdu);
+    let parallel_is_false = vb::equal(&bdu_false, &parallel_bond_mvbdu);
+    let non_parallel_is_true = vb::equal(&bdu_true, &non_parallel_bond_mvbdu);
+    let non_parallel_is_false = vb::equal(&bdu_false, &non_parallel_bond_mvbdu);
     let depends_on_parameters =
         !((parallel_is_true || parallel_is_false) && (non_parallel_is_true || non_parallel_is_false));
     (
@@ -438,7 +446,6 @@ pub fn print_parallel_constraint(
     tuple: &PairAgentSitesStates,
     value: &Mvbdu,
     bdu_handler: MvbduHandler,
-    restriction_bdu: &Mvbdu,
 ) -> (Errors, MvbduHandler) {
     let modalite = if final_result { "are necessarily" } else { "may be" };
     let prefix = get_prefix(parameters).to_string();
@@ -457,7 +464,7 @@ pub fn print_parallel_constraint(
         return (error, bdu_handler);
     }
     let (error, bdu_handler, c) =
-        compute_mvbdus_and_parallel_constraints(parameters, bdu_handler, error, value, restriction_bdu);
+        compute_mvbdus_and_parallel_constraints(parameters, bdu_handler, error, value);
     // printing for which values of the guards all double bonds are parallel
     let (error, bdu_handler) = if c.depends_on_parameters {
         if !c.parallel_is_true {
@@ -574,7 +581,6 @@ pub fn add_value_mvbdu(
     bdu_handler: MvbduHandler,
     store_result: Map<PairAgentSitesStates, Mvbdu>,
     mvbdu: &Mvbdu,
-    restriction_mvbdu: &Mvbdu,
 ) -> (Errors, (MvbduHandler, Map<PairAgentSitesStates, Mvbdu>)) {
     let (error, bdu_handler, mvbdu_false) = vb::mvbdu_false(parameters, bdu_handler, error);
     let (error, old_mvbdu) = match map::find_option_without_logs(parameters, error, x, &store_result) {
@@ -582,7 +588,7 @@ pub fn add_value_mvbdu(
         (error, Some(m)) => (error, m),
     };
     let (error, bdu_handler, new_mvbdu) =
-        vb::mvbdu_or_for_guards(parameters, bdu_handler, error, &old_mvbdu, mvbdu, restriction_mvbdu);
+        vb::mvbdu_or(parameters, bdu_handler, error, &old_mvbdu, mvbdu);
     let (error, store_result) = map::add_or_overwrite(parameters, error, *x, new_mvbdu, &store_result);
     (error, (bdu_handler, store_result))
 }
@@ -597,28 +603,26 @@ pub fn add_value_bool(
     b: bool,
     store_result: Map<PairAgentSitesStates, Mvbdu>,
     mvbdu: &Mvbdu,
-    restriction_mvbdu: &Mvbdu,
 ) -> (Errors, (MvbduHandler, Map<PairAgentSitesStates, Mvbdu>)) {
     let (error, bdu_handler, mvbdu_refined) = add_first_variable_to_mvbdu(parameters, bdu_handler, error, b, mvbdu);
-    add_value_mvbdu(parameters, error, x, bdu_handler, store_result, &mvbdu_refined, restriction_mvbdu)
+    add_value_mvbdu(parameters, error, x, bdu_handler, store_result, &mvbdu_refined)
 }
 
-/// `add_value_and_event`
+/// `add_value_and_event` (the value is an mvbdu since 9eab3046a)
+/// (17d2, uncommitted)
 #[allow(clippy::too_many_arguments)]
 pub fn add_value_and_event(
     parameters: &Parameters,
     error: Errors,
     kappa_handler: &KappaHandler,
     x: &PairAgentSitesStates,
-    value: &FlatLattice<bool>,
+    value: &Mvbdu,
     store_set: Set<PairAgentSite>,
     store_result: Map<PairAgentSitesStates, Mvbdu>,
     guard_mvbdu: &Mvbdu,
     bdu_handler: MvbduHandler,
-    restriction_mvbdu: &Mvbdu,
 ) -> (Errors, (MvbduHandler, Set<PairAgentSite>, Map<PairAgentSitesStates, Mvbdu>)) {
-    let (error, bdu_handler, value_mvbdu) =
-        add_parallel_bond_lattice_variable_to_mvbdu(parameters, bdu_handler, error, value, guard_mvbdu);
+    let (error, bdu_handler, value_mvbdu) = vb::mvbdu_and(parameters, bdu_handler, error, value, guard_mvbdu);
     let (error, bdu_handler, mvbdu_false) = vb::mvbdu_false(parameters, bdu_handler, error);
     let (error, old_value) = match map::find_option_without_logs(parameters, error, x, &store_result) {
         (error, None) => (error, mvbdu_false),
@@ -628,11 +632,12 @@ pub fn add_value_and_event(
     let proj2 = |a: &AgentTwoSites| (a.0, a.2);
     let pair = |(x, y): &PairAgentSitesStates| (proj(x), proj2(x), proj(y), proj2(y));
     let (error, bdu_handler, new_value) =
-        vb::mvbdu_or_for_guards(parameters, bdu_handler, error, &old_value, &value_mvbdu, restriction_mvbdu);
+        vb::mvbdu_or(parameters, bdu_handler, error, &old_value, &value_mvbdu);
     if vb::equal(&new_value, &old_value) {
         (error, (bdu_handler, store_set, store_result))
     } else {
-        let (error, bdu_handler) = if get_dump_reachability_analysis_diff(parameters) {
+        let (error, bdu_handler) =
+            if LOCAL_TRACE || get_trace(parameters) || get_dump_reachability_analysis_diff(parameters) {
             print_parallel_constraint(
                 false,
                 false,
@@ -644,14 +649,13 @@ pub fn add_value_and_event(
                 x,
                 &value_mvbdu,
                 bdu_handler,
-                restriction_mvbdu,
             )
         } else {
             (error, bdu_handler)
         };
         let (error, store_result) = map::add_or_overwrite(parameters, error, *x, new_value, &store_result);
         let (error2, new_set) = set::add_when_not_in(parameters, error.clone(), pair(x), &store_set);
-        let error = check_point(parameters, error, error2, (FILE, 674), "", Exn::Exit);
+        let error = check_point(parameters, error, error2, (FILE, 684), "", Exn::Exit);
         (error, (bdu_handler, new_set, store_result))
     }
 }
@@ -685,6 +689,19 @@ pub fn add_value_from_refined_tuple(
     store_result: Map<PairAgentSitesStates, FlatLattice<bool>>,
 ) -> (Errors, Map<PairAgentSitesStates, FlatLattice<bool>>) {
     add_value_lattice(parameters, error, &project2(x), value, store_result)
+}
+
+/// `add_value_mvbdu_from_refined_tuple parameters error x bdu_handler
+/// store_result mvbdu_refined` (9eab3046a) (17d2, uncommitted)
+pub fn add_value_mvbdu_from_refined_tuple(
+    parameters: &Parameters,
+    error: Errors,
+    x: &PairAgentsSitesStates,
+    bdu_handler: MvbduHandler,
+    store_result: Map<PairAgentSitesStates, Mvbdu>,
+    mvbdu_refined: &Mvbdu,
+) -> (Errors, (MvbduHandler, Map<PairAgentSitesStates, Mvbdu>)) {
+    add_value_mvbdu(parameters, error, &project2(x), bdu_handler, store_result, mvbdu_refined)
 }
 
 /// `swap_sites_in_tuple`
