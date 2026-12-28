@@ -1160,7 +1160,7 @@ are line-neutral. With `"patched_kasa": true` (KaSa, KaSaAgent and the
   logged, `Set.diff` is symmetric (the dynamic contact map, which wants the
   new bonds, calls `Set.minus`, and so does `Common_static.remove_rule_list`,
   new in upstream 9eab3046a, which removes the rules of a model patch from
-  the wake-up sets (17e2, uncommitted)), `map2` keeps the right subtree's log,
+  the wake-up sets (17e2, 7110648d3)), `map2` keeps the right subtree's log,
   `Proj2` overwrites. KaDE `--with-symmetries` reaches the KaSa
   preprocessing, where the unfixed OCaml KaDE died on the `Failure`
   (exit 2): `UB-46.json` has a KaDE rule with the hook `UB-46.py` (as the

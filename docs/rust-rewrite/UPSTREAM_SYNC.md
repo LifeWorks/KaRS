@@ -876,7 +876,7 @@ syntax 4 (above).
 - **KaSaAgent**: `INIT` computes the compilation as upstream's
   `summarize_from_ast` does; `WORKING_SET_ELEMENTS` and
   `RULE_ENABLE_OR_DISABLE`. `PATCH` answers "not ported yet".
-- **Not ported (remaining for 17e; ported in 17e2, see "Phase 17e part 2" (17e2, uncommitted))**: model patches, i.e. `update file`
+- **Not ported (remaining for 17e; ported in 17e2, see "Phase 17e part 2" (17e2, 7110648d3))**: model patches, i.e. `update file`
   of `KaSaIncremental` and the agent's `PATCH`: `diff.ml` (summaries, diff,
   `cut`, `fuse`, `get_new_indexs`, `update_ast`), the `rename_pos` /
   `remove_pos` helpers of the AST and of the remanent state,
@@ -966,7 +966,7 @@ Settings as 17d2 with `SYNC_V=runs/17/e/gates/out1`,
 | new-corpus | 17g | 0 | 1 (intermittent) |
 | agents | 17f | 4812 | 4812 |
 
-## Phase 17e part 2: model patches in incremental KaSa (17e2, uncommitted)
+## Phase 17e part 2: model patches in incremental KaSa (17e2, 7110648d3)
 
 - **`update file`** of `KaSaIncremental` (`kasa/src/incremental.rs`
   `update_file`, `patch`; `KaSaIncremental.ml` and `export.ml` `patch`):
