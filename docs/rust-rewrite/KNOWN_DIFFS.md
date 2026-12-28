@@ -1280,7 +1280,7 @@ that the unpatched KaSim rejects. Justification: UPSTREAM_BUGS.md, UB-157.
 
 **Status: Fixed in Rust (17f, 7057a2bb6); UB-166 in part until 17g (the
 local influence map after a patch with fewer variables died, in the patched
-OCaml as in Rust), completely since (17g, COMMIT17G): `UB-166.patch` also
+OCaml as in Rust), completely since (17g, ce6c83265): `UB-166.patch` also
 makes `Diff.fuse` (`diff.ml`, on the line of `signatures`, line-neutral)
 return the variables of the patched model, as Rust's `frontend/diff.rs`
 `fuse` (UPSTREAM_BUGS.md, UB-166; patched oracle `runs/17/g/patched-17g/bin`,

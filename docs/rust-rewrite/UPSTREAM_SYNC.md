@@ -2,7 +2,7 @@
 
 The Rust port reproduces KappaTools at upstream commit `9eab3046a`
 (2026-12-23, KaSa `4.01 (incremental)`), merged and ported in Phase 17
-(17g, COMMIT17G); the base of the rewrite was `7f8fd869c` (2026-04-17, the
+(17g, ef4540b87); the base of the rewrite was `7f8fd869c` (2026-04-17, the
 parent of `9b723f752`, "Phase 0").
 This repository is a fork with the whole upstream history, so new upstream
 work can be merged and compared directly. This file says how to bring a newer
@@ -75,7 +75,7 @@ explicit request).
 
 The golden set is the only reference left if the OCaml tools cannot be built.
 It lives on the cluster (`/data/fengs/kappa-hpc/golden/`); archives of
-`b8-v1` (upstream `9eab3046a`, the current set (17g, COMMIT17G);
+`b8-v1` (upstream `9eab3046a`, the current set (17g, ef4540b87);
 `golden-b8-v1.tar`, 827 MB, PBS 377797) and of `b7-v1` (the base version;
 `golden-b7-v1.tar`, 713 MB) with their manifests and checksums
 (`SHA256SUMS`) are in `/data/fengs/kappa-hpc/archive/`. They are kept on
@@ -1208,7 +1208,7 @@ kappy wheel with the Rust agents (`build-wheel.sh --bin-dir`,
 | new-corpus | 17g | 1 (intermittent) | 1 (intermittent) |
 | agents | 17f | 4812 | 0 |
 
-## Phase 17g close: CI, UB-166 rest, new-corpus, golden set b8-v1, final gate (17g, COMMIT17G)
+## Phase 17g close: CI, UB-166 rest, new-corpus, golden set b8-v1, final gate (17g, ef4540b87)
 
 - **CI** (GitHub, branch `sync-upstream`): the macOS failure of
   `kappa-cflow`'s UB-155 test ("Too many open files") was a descriptor

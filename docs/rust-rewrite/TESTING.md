@@ -172,7 +172,7 @@ file.
 
 ### Last green run
 
-Phase 17g (17g, COMMIT17G): the sync gate (`dev/oracle/sync_expected/gates.sh`
+Phase 17g (17g, ef4540b87): the sync gate (`dev/oracle/sync_expected/gates.sh`
 parts build, testsA, testsB, rest1, rest2, rest3) on the merged tree
 (upstream `9eab3046a`) against `runs/17/g/patched-17g/bin`; `check.py`
 0 unexpected, 0 expected, every class list empty. Jobs and results:
@@ -507,7 +507,7 @@ One set of environment variables drives every harness and the Rust tests.
 | Variable | Meaning |
 |---|---|
 | none of the two below | live mode, the default: the harness runs OCaml as before |
-| `KAPPA_GOLDEN=SET` | replay mode: the OCaml outputs come from the golden set `SET` (a directory such as `/data/fengs/kappa-hpc/golden/b8-v1`, the current set, upstream `9eab3046a` (17g, COMMIT17G; before: `b7-v1` (ub155, 2117e3d42), `b6-v1`)); the OCaml binary arguments are ignored and may not exist |
+| `KAPPA_GOLDEN=SET` | replay mode: the OCaml outputs come from the golden set `SET` (a directory such as `/data/fengs/kappa-hpc/golden/b8-v1`, the current set, upstream `9eab3046a` (17g, ef4540b87; before: `b7-v1` (ub155, 2117e3d42), `b6-v1`)); the OCaml binary arguments are ignored and may not exist |
 | `KAPPA_GOLDEN_RECORD=STAGE` | record mode: the harness runs live and also writes the OCaml outputs to `STAGE/<flavour>/<harness>/` (uncompressed); `golden.py pack` compresses a stage into a set |
 | `KAPPA_GOLDEN_FLAVOUR` | `patched` (default) or `unpatched`. In record mode it must agree with `KNOWN_DIFFS_PATCHED_BIN` (set for patched, unset for unpatched) |
 | `KAPPA_GOLDEN_CACHE` | where the archives are extracted (default `$TMPDIR/kappa-golden`) |
@@ -716,7 +716,7 @@ malformed 540, astfuzz 2000 × 2, switchman compare 1499),
 `g11a-tests.sh` 375502 (KaStor CLI 5 passed, interactive 124 OK).
 Scripts: `runs/11/ub155/{greplay,g11a-rest1,g11a-rest2,g11a-tests,gcargo}.sh`.
 
-### Set b8-v1 (17g, COMMIT17G)
+### Set b8-v1 (17g, ef4540b87)
 
 `/data/fengs/kappa-hpc/golden/b8-v1` (manifest
 `dev/oracle/golden/b8-v1.json`) replaces `b7-v1` after the upstream

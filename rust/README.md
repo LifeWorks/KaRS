@@ -281,7 +281,7 @@ Status (13, a2cbf9958).
   `cargo clippy --workspace --all-targets -- -D warnings` is clean with
   the new version.
 - Neither workflow needs OCaml or the golden set. The differential gates
-  (TESTING.md) stay on the cluster: the golden set (`b8-v1`, upstream `9eab3046a`, 826 MB; (17g, COMMIT17G); before: `b7-v1`) is
+  (TESTING.md) stay on the cluster: the golden set (`b8-v1`, upstream `9eab3046a`, 826 MB; (17g, ef4540b87); before: `b7-v1`) is
   not published.
 
 ## Differences from the OCaml tools
@@ -624,7 +624,7 @@ events and every float are unchanged.
   redesign removes whole-model deep copies, streams the AST JSON output,
   and shrinks `Port`, `Site`, `Loc` and `Rule`.
 - **Final measurement** (S4), re-measured after the upstream sync
-  (17g, COMMIT17G): every tool, Rust at ce6c83265 (upstream `9eab3046a`)
+  (17g, ef4540b87): every tool, Rust at ce6c83265 (upstream `9eab3046a`)
   against the patched 9eab3046a OCaml tools (`runs/17/g/patched-17g`), on
   one idle node taken whole (n051, 64 cores), serially, sides
   interleaved, 3–5 runs per side; median wall time and median peak RSS.

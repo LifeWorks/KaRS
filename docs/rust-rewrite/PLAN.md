@@ -2117,7 +2117,7 @@ kappy wheels and the GUI are Rust. How to sync with upstream:
 happen on the user's explicit request. Merging `rust-rewrite` into `main`
 is the user's decision.
 
-### Phase 17: sync with upstream — done (17g, COMMIT17G)
+### Phase 17: sync with upstream — done (17g, ef4540b87)
 Upstream `master` (`9eab3046a`, 2026-12-23) is 449 commits ahead of the
 base `7f8fd869c`: mostly incremental / parametric KaSa, grammar changes
 (syntax V4 sanity checks, bidirectional rules), new term modules, GUI and
@@ -2238,7 +2238,7 @@ UPSTREAM_SYNC.md "Phase 17d":
   (reproduced); the 17e `enable_or_disable_rule` error flow fixed; kappy
   tests of the new methods; the GUI's incremental analysis (GUI.md §16).
   The agents class (4812) is gone (gate run 2, 0 unexpected).
-- 17g, close (17g, COMMIT17G), UPSTREAM_SYNC.md "Phase 17g close": the
+- 17g, close (17g, ef4540b87), UPSTREAM_SYNC.md "Phase 17g close": the
   macOS CI failure was a descriptor leak of the Rust channel registry
   (dropped file channels stayed open; now OCaml's finalizer semantics;
   present on `rust-rewrite`/`main` too, to be ported there); upstream's
