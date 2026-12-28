@@ -38,3 +38,14 @@
 +
 +val reset_patch_memoized_values :
 +  ('global, 'static, 'compile) state -> ('global, 'static, 'compile) state
+--- a/core/KaSa_rep/frontend/diff.ml
++++ b/core/KaSa_rep/frontend/diff.ml
+@@ -918,7 +918,7 @@
+       c_compil with
+       Cckappa_sig.rules;
+       Cckappa_sig.init;
+-      Cckappa_sig.signatures;
++      Cckappa_sig.signatures; Cckappa_sig.variables = c_compil'.Cckappa_sig.variables; (* UB-166 *)
+       Cckappa_sig.working_set_valuations =
+         c_compil'.Cckappa_sig.working_set_valuations;
+     },

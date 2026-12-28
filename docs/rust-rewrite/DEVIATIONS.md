@@ -104,7 +104,7 @@ as deviations because they reproduced OCaml bugs.
 
 **Decision.** 2026-12-18: accepted as an emulation (calibrated depth limit); extended to KaDE 2026-12-20. 2026-12-25 (user policy, relayed by the coordinator): no emulation of OCaml's non-reproducible stack limits; the emulation is removed, UB-140 is fixed in Rust and in the patched oracle, and the gates report the unpatched OCaml's overflows as KNOWN through the registry rule.
 
-## DV-5: agents' non-reproducible OCaml outcomes (KaMoHa, KappaSwitchman): not emulated
+## DV-5: agents' non-reproducible OCaml outcomes (KaMoHa, KappaSwitchman; KaStor on malformed traces): not emulated
 
 **What OCaml does.** In four cases the OCaml agents have no single output to
 reproduce: it depends on the heap layout, on timing, or on the machine's
@@ -133,6 +133,10 @@ memory.
    depending on time and memory.
 5. *`--backtrace`* adds the OCaml backtrace of a fatal exception to the
    error message (OCaml source file names and line numbers).
+6. *A malformed trace given to KaStor* (UB-170, 17g): `Blackboard.import`
+   writes a column at a negative index through the same unchecked
+   `DynArray`/`LargeArray` as item 1; the run segfaults in the GC or goes
+   on with a corrupted heap, depending on the node.
 
 **What Rust does (since 2026-12-25).** No emulation of these outcomes is
 left (user policy 2026-12-25: the Rust tools give the correct, deterministic
@@ -171,6 +175,13 @@ rules):
    deviation: OCaml's backtrace is made of OCaml source locations, so it has
    no Rust counterpart (no "correct" output to give). No gate case makes an
    agent die with `--backtrace`.
+6. KaStor's blackboard ignores a write at a negative index (and reads the
+   default there), so a malformed trace ends with `Invalid_argument("index
+   out of bounds")` at a later checked access, on every machine. Not fixed
+   in the oracle (UB-170): `kastor/tests/compare_ocaml.rs`
+   `malformed_traces_match` does not compare a mutant whose OCaml run died
+   of a signal (`OCAML CRASH (UB-170, not compared)`); the other mutants are
+   compared as before (17g).
 
 **Inherent nondeterminism.** The OCaml race of item 2 is timing, but it is
 not without a correct answer: an agent whose binary is missing is not
@@ -183,6 +194,8 @@ to pick among equally valid timing-dependent outcomes.
   UB-146, UB-147): huge positions (KNOWN(UB-151)), a missing agent binary
   when OCaml did not refuse in any of its runs (KNOWN(UB-152)), and
   `--backtrace` on a fatal error (not exercised).
+- Against both oracles, KaStor on a malformed trace where OCaml dies of a
+  signal (item 6; not compared by the test).
 - Against the unpatched OCaml, also negative positions and refused
   `FileCreate`/`FileMove` (UB-144, UB-145), and the UB-3 models of item 3.
 

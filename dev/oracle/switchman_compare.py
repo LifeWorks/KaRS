@@ -453,11 +453,14 @@ def scripted_sessions(args, files):
     S['ws-fewer-vars'] = [q('FileCreate', 0, 'w.ka', w + "%var: 'v2' 3\n%obs: 'o2' |A(y[_])|\n"), q('FileUpdateWS', 'w.ka'),
                           q('ProjectParse', 'compatible_patterns', [], False), q('INFLUENCE_MAP', None),
                           q('FileUpdate', 'w.ka', w), q('ProjectParse', 'compatible_patterns', [], False),
-                          # (no LOCAL_INFLUENCE_MAP here: after this patch the KaSa agent
-                          # dies on it, OCaml and Rust alike, and the switchman waits
-                          # forever: the remaining part of UB-166)
-                          q('INFLUENCE_MAP_ALL_NODES', None), q('INFLUENCE_MAP', 'medium'),
-                          q('INFLUENCE_MAP_NODE_AT', 'w.ka', {'line': 8, 'chr': 3}), q('DEAD_RULES')]
+                          # local maps after a patch with fewer, then more variables
+                          # (UB-166: the agent died on them before 17g)
+                          q('INFLUENCE_MAP_ALL_NODES', None), q('LOCAL_INFLUENCE_MAP', None, 1, 1, 0, {'variable': 0}),
+                          q('LOCAL_INFLUENCE_MAP', None, 1, 1, 0, {'rule': 0}), q('INFLUENCE_MAP', 'medium'),
+                          q('INFLUENCE_MAP_NODE_AT', 'w.ka', {'line': 8, 'chr': 3}), q('DEAD_RULES'),
+                          q('FileUpdate', 'w.ka', w + "%var: 'v2' 3\n%obs: 'o2' |A(y[_])|\n%var: 'v3' 4\n"),
+                          q('ProjectParse', 'compatible_patterns', [], False),
+                          q('LOCAL_INFLUENCE_MAP', None, 2, 2, 0, {'variable': 4}), q('INFLUENCE_MAP', None)]
     q = Ids()
     S['overwrite'] = [q('FileCreate', 0, 'a.ka', a), q('ProjectParse', 'compatible_patterns', [], False),
                       b'[3,["ProjectOverwrite","b.ka",{"filenames":[]}]]', b'[4,["ProjectOverwrite","b.ka",3]]',

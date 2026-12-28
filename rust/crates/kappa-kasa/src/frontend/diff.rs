@@ -526,7 +526,16 @@ pub fn fuse(
     (
         errors,
         KappaHandler { nrules, ninits, ..h2.clone() },
-        Compil { rules, init, signatures, working_set_valuations: c_compil2.working_set_valuations.clone(), ..c_compil.clone() },
+        // UB-166 (17g): the variables of the patched model (upstream keeps the
+        // former model's, while the handler counts the patched model's)
+        Compil {
+            rules,
+            init,
+            signatures,
+            working_set_valuations: c_compil2.working_set_valuations.clone(),
+            variables: c_compil2.variables.clone(),
+            ..c_compil.clone()
+        },
         NewIndexs {
             this_agent_has_new_sites: Some(this_agent_has_new_sites),
             there_are_new_sites_in_former_agent_types: Some(there_are_new_sites_in_former_agent_types),

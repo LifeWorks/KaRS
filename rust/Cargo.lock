@@ -344,6 +344,7 @@ dependencies = [
  "kappa-terms",
  "kappa-toolset",
  "kappa-trace",
+ "libc",
  "ocaml-compat",
  "oracle-client",
  "proptest",

@@ -8,7 +8,9 @@
 //! agents as in tests/remote.rs: `KAPPA_AGENTS_DIR`, else
 //! `rust/target/release` or `debug`; `KAPPA_GUI_NO_AGENTS=1` skips).
 
-use kappa_gui_api::{ApiResult, Diagnostic, EngineSpec, ProjectFile, Request, Response, WorkingSetRule};
+#[cfg(unix)]
+use kappa_gui_api::EngineSpec;
+use kappa_gui_api::{ApiResult, Diagnostic, ProjectFile, Request, Response, WorkingSetRule};
 use kappa_gui_core::{Engine, EngineHandle};
 
 type R<T> = Result<T, String>;
@@ -142,6 +144,7 @@ fn non_relational_properties() -> R<()> {
     }
 }
 
+#[cfg(unix)]
 fn agents_dir() -> Option<std::path::PathBuf> {
     let exe = |d: &std::path::Path| d.join(if cfg!(windows) { "KappaSwitchman.exe" } else { "KappaSwitchman" }).is_file();
     if let Some(d) = std::env::var_os("KAPPA_AGENTS_DIR").map(std::path::PathBuf::from) {

@@ -9,6 +9,13 @@
 //!   ([`at_exit`] = OCaml's `at_exit` handlers: `Format`'s
 //!   `flush_standard_formatters`, then `flush_all`, which also covers
 //!   channels that are no longer referenced but were never closed).
+//!   A file channel dropped without `close_out` follows OCaml's channel
+//!   finalizer (`caml_finalize_channel`): with an empty buffer it is
+//!   forgotten, and here its file is closed (OCaml leaks the descriptor,
+//!   which is not observable but exhausts the process's descriptors in a
+//!   long-lived process: the GUI, the agents, a test that builds many
+//!   story parameters); with buffered bytes it is kept until [`at_exit`]
+//!   flushes it, as OCaml does.
 //! * [`Fmt`]: a `Format.formatter`: `std_formatter`, `err_formatter`
 //!   (process-wide, shared by every logger opened on them), a formatter
 //!   made by `formatter_of_out_channel` (its own pretty-printing state,
@@ -28,7 +35,7 @@ use std::cell::RefCell;
 #[cfg(not(target_arch = "wasm32"))]
 use std::fs::File;
 use std::io::Write;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 /// A file of [`ocaml_compat::memfs`] (`wasm32`: the browser build of the
 /// GUI has no files)
@@ -63,6 +70,42 @@ struct ChanInner {
     target: Target,
     buf: Vec<u8>,
     name: String,
+    /// key in the registry of open file channels (0: stdout/stderr)
+    id: u64,
+}
+
+/// An entry of the registry of open file channels
+#[derive(Debug)]
+enum Slot {
+    /// a channel still referenced
+    Live(Weak<RefCell<ChanInner>>),
+    /// a channel dropped unclosed with buffered bytes, kept for [`flush_all`]
+    /// (OCaml's finalizer keeps unflushed out channels)
+    Orphan(Option<File>, Vec<u8>),
+}
+
+impl Drop for ChanInner {
+    fn drop(&mut self) {
+        if self.id == 0 {
+            return;
+        }
+        let Target::File(file) = &mut self.target else { return };
+        let file = file.take();
+        let buf = std::mem::take(&mut self.buf);
+        let id = self.id;
+        // the registry may be gone when the thread ends: then the file is
+        // closed with nothing more to do
+        let _ = OPEN.try_with(|l| {
+            let mut l = l.borrow_mut();
+            if let Some(k) = l.iter().position(|(i, _)| *i == id) {
+                if file.is_some() && !buf.is_empty() {
+                    l[k].1 = Slot::Orphan(file, buf);
+                } else {
+                    l.remove(k);
+                }
+            }
+        });
+    }
 }
 
 /// An OCaml `out_channel` (shared by reference, like OCaml's).
@@ -76,8 +119,28 @@ impl PartialEq for OutChannel {
 }
 
 thread_local! {
-    /// open file channels (`caml_all_opened_channels`), for `flush_all`
-    static OPEN: RefCell<Vec<OutChannel>> = const { RefCell::new(Vec::new()) };
+    /// open file channels (`caml_all_opened_channels`), for `flush_all`,
+    /// in opening order; the registry does not keep a channel alive
+    static OPEN: RefCell<Vec<(u64, Slot)>> = const { RefCell::new(Vec::new()) };
+    /// the last channel id given
+    static NEXT_ID: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// A new file channel, registered in [`OPEN`]
+fn register(target: Target, name: &str) -> OutChannel {
+    let id = NEXT_ID.with(|n| {
+        n.set(n.get() + 1);
+        n.get()
+    });
+    let c = OutChannel(Rc::new(RefCell::new(ChanInner { target, buf: Vec::new(), name: name.to_string(), id })));
+    OPEN.with(|l| l.borrow_mut().push((id, Slot::Live(Rc::downgrade(&c.0)))));
+    c
+}
+
+/// Number of file channels in the registry (open, or dropped unclosed with
+/// buffered bytes); for tests
+pub fn registered_channels() -> usize {
+    OPEN.with(|l| l.borrow().len())
 }
 
 /// Switch [`ocaml_compat::stdio`] to OCaml's buffered `stdout`/`stderr`
@@ -122,12 +185,12 @@ pub struct OpenFlags {
 impl OutChannel {
     /// `stdout`
     pub fn stdout() -> OutChannel {
-        OutChannel(Rc::new(RefCell::new(ChanInner { target: Target::Stdout, buf: Vec::new(), name: String::new() })))
+        OutChannel(Rc::new(RefCell::new(ChanInner { target: Target::Stdout, buf: Vec::new(), name: String::new(), id: 0 })))
     }
 
     /// `stderr`
     pub fn stderr() -> OutChannel {
-        OutChannel(Rc::new(RefCell::new(ChanInner { target: Target::Stderr, buf: Vec::new(), name: String::new() })))
+        OutChannel(Rc::new(RefCell::new(ChanInner { target: Target::Stderr, buf: Vec::new(), name: String::new(), id: 0 })))
     }
 
     /// `open_out_gen flags perm name`; the error is OCaml's
@@ -149,13 +212,7 @@ impl OutChannel {
                     return Err(Exn::SysError(format!("{name}: {m}")));
                 }
             };
-            let c = OutChannel(Rc::new(RefCell::new(ChanInner {
-                target: Target::File(Some(file)),
-                buf: Vec::new(),
-                name: name.to_string(),
-            })));
-            OPEN.with(|l| l.borrow_mut().push(c.clone()));
-            Ok(c)
+            Ok(register(Target::File(Some(file)), name))
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -173,15 +230,7 @@ impl OutChannel {
                 o.truncate(true);
             }
             match o.open(ocaml_compat::ostr::path(name)) {
-                Ok(f) => {
-                    let c = OutChannel(Rc::new(RefCell::new(ChanInner {
-                        target: Target::File(Some(f)),
-                        buf: Vec::new(),
-                        name: name.to_string(),
-                    })));
-                    OPEN.with(|l| l.borrow_mut().push(c.clone()));
-                    Ok(c)
-                }
+                Ok(f) => Ok(register(Target::File(Some(f)), name)),
                 Err(e) => Err(Exn::SysError(format!("{name}: {}", error_message(&e)))),
         }
         }
@@ -249,8 +298,9 @@ impl OutChannel {
         let mut inner = self.0.borrow_mut();
         if let Target::File(f) = &mut inner.target {
             *f = None;
+            let id = inner.id;
             drop(inner);
-            OPEN.with(|l| l.borrow_mut().retain(|c| c != self));
+            OPEN.with(|l| l.borrow_mut().retain(|(i, _)| *i != id));
         }
     }
 
@@ -262,9 +312,26 @@ impl OutChannel {
 
 /// `Stdlib.flush_all` on the file channels
 pub fn flush_all() {
-    let l = OPEN.with(|l| l.borrow().clone());
-    for c in l.iter().rev() {
-        c.flush();
+    // the live channels are flushed through their handle (outside the
+    // registry's borrow), the orphans in place, newest first like OCaml
+    let ids: Vec<u64> = OPEN.with(|l| l.borrow().iter().rev().map(|(i, _)| *i).collect());
+    for id in ids {
+        let live = OPEN.with(|l| {
+            let mut l = l.borrow_mut();
+            let k = l.iter().position(|(i, _)| *i == id)?;
+            match &mut l[k].1 {
+                Slot::Live(w) => w.upgrade().map(OutChannel),
+                Slot::Orphan(f, buf) => {
+                    if let Some(f) = f {
+                        let _ = f.write_all(&std::mem::take(buf));
+                    }
+                    None
+                }
+            }
+        });
+        if let Some(c) = live {
+            c.flush();
+        }
     }
 }
 

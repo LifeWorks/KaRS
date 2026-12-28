@@ -133,6 +133,8 @@ jobs:
           path: |
             Kappapp.tar.gz
       - name: Deploy Linux release
+        # release upload: upstream's release and token only (fork: skipped, 17g)
+        if: github.repository == 'Kappa-Dev/KappaTools'
         uses: WebFreak001/deploy-nightly@v3.2.0
         with:
           upload_url: https://uploads.github.com/repos/Kappa-Dev/KappaTools/releases/492455513/assets{?name,label} # find out this value by opening https://api.github.com/repos/<owner>/<repo>/releases in your browser and copy the full "upload_url" value including the {?name,label} part
@@ -168,6 +170,8 @@ jobs:
           codesign -s - Kappapp.app
           zip -y -r Kappapp.app.zip Kappapp.app 
       - name: Vérifier que les fichiers sont là
+        # upstream's checkout path (fork: skipped, 17g)
+        if: github.repository == 'Kappa-Dev/KappaTools'
         run: ls -l /Users/runner/work/KappaTools/KappaTools
       - name: Save MacOs Binaries 
         uses: actions/upload-artifact@v4 
@@ -175,6 +179,8 @@ jobs:
           name: macos-dist 
           path: Kappapp.app.zip 
       - name: Deploy Windows release
+        # release upload: upstream's release and token only (fork: skipped, 17g)
+        if: github.repository == 'Kappa-Dev/KappaTools'
         uses: WebFreak001/deploy-nightly@v3.2.0
         with:
           upload_url: https://uploads.github.com/repos/Kappa-Dev/KappaTools/releases/492455513/assets{?name,label} # find out this value by opening https://api.github.com/repos/<owner>/<repo>/releases in your browser and copy the full "upload_url" value including the {?name,label} part
@@ -213,6 +219,8 @@ jobs:
           name: windows
           path: KappappWin.zip
       - name: Deploy Windows release
+        # release upload: upstream's release and token only (fork: skipped, 17g)
+        if: github.repository == 'Kappa-Dev/KappaTools'
         uses: WebFreak001/deploy-nightly@v3.2.0
         with:
           upload_url: https://uploads.github.com/repos/Kappa-Dev/KappaTools/releases/492455513/assets{?name,label} # find out this value by opening https://api.github.com/repos/<owner>/<repo>/releases in your browser and copy the full "upload_url" value including the {?name,label} part

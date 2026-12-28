@@ -315,6 +315,9 @@ enum Outcome {
     Differ,
     TimeoutBoth,
     TimeoutOcaml,
+    /// OCaml died of a signal on a malformed trace (UB-170: heap corruption,
+    /// not reproducible); not compared
+    CrashOcaml,
 }
 
 fn note_timeout(what: &str, name: &str, args: &[String]) {
@@ -331,6 +334,21 @@ fn compare(name: &str, args: &[&str], stdin: Option<&[u8]>, failures: &mut Vec<S
 
 /// [`compare`] with extra environment variables
 fn compare_env(name: &str, args: &[&str], stdin: Option<&[u8]>, envs: &[(&str, &str)], failures: &mut Vec<String>) -> Outcome {
+    compare_gen(name, args, stdin, envs, false, failures)
+}
+
+/// [`compare_env`]; with `ocaml_crash_ok`, an OCaml run killed by a signal
+/// (a segfault: UB-170, a malformed trace makes KaStor's blackboard write
+/// before an array, so what OCaml does next depends on the heap) is not
+/// compared, provided Rust ended without a signal
+fn compare_gen(
+    name: &str,
+    args: &[&str],
+    stdin: Option<&[u8]>,
+    envs: &[(&str, &str)],
+    ocaml_crash_ok: bool,
+    failures: &mut Vec<String>,
+) -> Outcome {
     let Some(oc) = ocaml() else { return Outcome::Same };
     let base = work(&format!("runs/{name}"));
     let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
@@ -375,6 +393,11 @@ fn compare_env(name: &str, args: &[&str], stdin: Option<&[u8]>, envs: &[(&str, &
     if r.code == Some(124) {
         failures.push(format!("{name} {args:?}: Rust timed out, OCaml exit code {:?}", o.code));
         return Outcome::Differ;
+    }
+    if ocaml_crash_ok && o.code.is_none() && r.code.is_some() {
+        let _ = std::fs::remove_dir_all(&base);
+        note_timeout("OCAML CRASH (UB-170, not compared)", name, &args);
+        return Outcome::CrashOcaml;
     }
     if o.out != r.out {
         diffs.push(format!("stdout ({})", first_diff(&o.out, &r.out)));
@@ -589,6 +612,7 @@ fn malformed_traces_match() {
     let dir = work("mutants");
     let mut rng = Lcg(77);
     let mut failures = Vec::new();
+    let mut crashes = 0;
     let tokens: [&[u8]; 10] = [b"{", b"}", b"[", b"]", b",", b"\"", b"null", b"1e400", b"-1", b"\"x\""];
     for i in 0..n_mut {
         let mut d = data.clone();
@@ -612,8 +636,12 @@ fn malformed_traces_match() {
         let f = dir.join(format!("m{i}.json"));
         std::fs::write(&f, &d).unwrap();
         let f = f.to_str().unwrap();
-        compare(&format!("mut{i}"), &["--none", "--weak", "--strong", "--time-independent", "-d", "out", f], None, &mut failures);
+        let args = ["--none", "--weak", "--strong", "--time-independent", "-d", "out", f];
+        if let Outcome::CrashOcaml = compare_gen(&format!("mut{i}"), &args, None, &[], true, &mut failures) {
+            crashes += 1;
+        }
     }
+    eprintln!("malformed_traces_match: {crashes} OCaml crashes not compared (UB-170)");
     report("malformed_traces_match", n_mut, &failures);
 }
 
