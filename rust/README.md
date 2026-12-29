@@ -290,7 +290,9 @@ Status (13, a2cbf9958).
   is `true`. The release job publishes even when some platform jobs never
   ran (GitHub has not given this fork's macOS jobs a hosted runner) and
   names the missing platforms in the release notes; `workflow_dispatch`
-  runs every build job as a trial, without a release.
+  runs every build job as a trial, without a release, or, with the input
+  `add_macos=TAG`, only the macOS jobs, adding them to that release and
+  to PyPI (docs/kars/developing.md, "Releases").
 - **Toolchain pin** (14, 61f08fd19). The three workflows install Rust
   1.100.0 (`RUST_TOOLCHAIN` in each workflow's `env`), the compiler and
   clippy of the PBS gates, not `stable`: the first CI run of `rust.yml`

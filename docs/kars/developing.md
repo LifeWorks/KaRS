@@ -107,8 +107,23 @@ A release is made by pushing a tag `vX.Y.Z`. `rust-release.yml` then:
    repository variable `PYPI_PUBLISH` is `true`. A platform without a
    wheel (macOS without a runner) falls back to the pure wheel on PyPI.
 
-A manual run (`workflow_dispatch`) runs every build job as a trial, with
-the version `v0.0.0.dev0` and without a release or upload. Before a
+A manual run (`workflow_dispatch`) with the input `add_macos` empty runs
+every build job as a trial, with the version `v0.0.0.dev0` and without a
+release or upload.
+
+macOS is added to a release afterwards: a manual run with `add_macos` set
+to the tag (e.g. `v0.1.0`) builds only the macOS jobs, from the tag's
+sources, and job `release-add` adds their archives, GUI packages and
+wheels to the existing release (replacing files already there), extends
+`SHA256SUMS` and updates the notes' list of missing platforms; job `pypi`
+then uploads the macOS wheels to the existing PyPI version (files already
+there are skipped). x86_64 macOS runs on an Intel runner
+(`macos-15-intel`), a separate pool from the arm64 runners that GitHub
+often has no capacity for; aarch64 runs on the input `arm_runner`
+(`macos-15`, or `macos-15-intel` to cross-compile it without testing).
+When a macOS job gets no runner, run it again (or re-run its failed jobs).
+From the command line:
+`gh workflow run rust-release.yml -f add_macos=v0.1.0 [-f arm_runner=macos-15-intel]`. Before a
 release, add its entry to [CHANGELOG.md](CHANGELOG.md).
 
 ## Following upstream

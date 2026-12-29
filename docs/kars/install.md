@@ -31,11 +31,11 @@ directory: `KaSim` starts `KaStor`, and `KappaSwitchman` starts the other
 agents, from the directory of their own executable. Add that directory to
 `PATH`, or run the tools through `kars` ([tools.md](tools.md)).
 
-**macOS.** GitHub often gives this repository's macOS jobs no runner, and
-the release workflow publishes a release without the platforms whose jobs
-did not run; its notes then say "Not in this release (the build job did
-not run or failed): ..." with the missing targets. If there is no macOS
-archive, build from source. The macOS GUI app is not signed or notarised:
+**macOS.** GitHub often gives this repository's macOS jobs no runner, so
+the macOS archives, GUI packages and wheels are added to a release after
+it is published, by a separate run. Until then the release notes say "Not
+in this release (the build job did not run or failed): ..." with the
+missing targets. If there is no macOS archive, build from source. The macOS GUI app is not signed or notarised:
 open it the first time with right click > Open, or run
 `xattr -dr com.apple.quarantine KaRS.app`.
 

@@ -32,9 +32,22 @@ on:
   push:
     tags:
       - "v*"
-  # a trial run of every build job without a release (job release runs only
-  # for a pushed tag v*)
+  # by hand: with add_macos empty, a trial run of every build job without a
+  # release (job release runs only for a pushed tag v*); with add_macos a
+  # release tag, only the macOS jobs, from the tag's sources, adding their
+  # archives, packages and wheels to that release and to PyPI (job
+  # release-add). GitHub often gives the macOS jobs no runner: run it again
+  # until they get one.
   workflow_dispatch:
+    inputs:
+      add_macos:
+        description: "Release tag (e.g. v0.1.0) to add the macOS builds to; empty = trial run of all builds"
+        required: false
+        default: ""
+      arm_runner:
+        description: "Runner for aarch64-apple-darwin: macos-15 (arm64) or macos-15-intel (cross-compiled, not tested)"
+        required: false
+        default: "macos-15"
 
 permissions:
   contents: read
@@ -46,13 +59,20 @@ env:
   RUST_TOOLCHAIN: "1.100.0"
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  # the release tag the run builds: the pushed tag, or add_macos; a trial
+  # run builds v0.0.0.dev0 (a PEP 440 version for the wheels)
+  KAPPA_VERSION: ${{ inputs.add_macos || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || 'v0.0.0.dev0' }}
 
 jobs:
-  # the platform lists of build and gui: macOS only when the repository
-  # variable RELEASE_MACOS is "true". GitHub has not given this fork's macOS
-  # jobs a hosted runner (they wait about 50 minutes and are cancelled),
-  # and with them in the run the release job was skipped (v0.1.0, first
-  # attempt).
+  # the platform lists of build and gui. macOS: only when the repository
+  # variable RELEASE_MACOS is "true", or alone with add_macos. GitHub often
+  # gives this fork's macOS arm64 jobs no runner (capacity: they wait about
+  # 50 minutes and are cancelled), and with them in the run the release job
+  # was skipped (v0.1.0, first attempt). x86_64 macOS runs on an Intel
+  # runner (macos-15-intel, a separate pool), where it is also tested;
+  # aarch64 on arm_runner (macos-15 by default; on macos-15-intel it is
+  # cross-compiled and not run). Field run: whether the runner can run the
+  # target (smoke test, wheel test).
   plan:
     runs-on: ubuntu-latest
     outputs:
@@ -62,18 +82,22 @@ jobs:
       - id: plan
         env:
           MACOS: ${{ vars.RELEASE_MACOS }}
+          ADD_MACOS: ${{ inputs.add_macos }}
+          ARM_RUNNER: ${{ inputs.arm_runner || 'macos-15' }}
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os
-          mac = os.environ.get("MACOS") == "true"
-          P = [("x86_64-unknown-linux-gnu", "ubuntu-22.04", "x86_64", "linux"),
-               ("aarch64-unknown-linux-gnu", "ubuntu-22.04-arm", "aarch64", "linux"),
-               ("aarch64-apple-darwin", "macos-15", "aarch64", "macos"),
-               ("x86_64-apple-darwin", "macos-15", "x86_64", "macos"),
-               ("x86_64-pc-windows-msvc", "windows-latest", "x86_64", "windows")]
-          P = [p for p in P if mac or p[3] != "macos"]
-          print("build=" + json.dumps([{"target": t, "os": o} for t, o, _, _ in P]))
-          print("gui=" + json.dumps([{"target": t, "os": o, "arch": a, "pkg": k} for t, o, a, k in P]))
+          add = os.environ.get("ADD_MACOS", "") != ""
+          mac = add or os.environ.get("MACOS") == "true"
+          arm = os.environ["ARM_RUNNER"]
+          P = [("x86_64-unknown-linux-gnu", "ubuntu-22.04", "x86_64", "linux", True),
+               ("aarch64-unknown-linux-gnu", "ubuntu-22.04-arm", "aarch64", "linux", True),
+               ("aarch64-apple-darwin", arm, "aarch64", "macos", arm != "macos-15-intel"),
+               ("x86_64-apple-darwin", "macos-15-intel", "x86_64", "macos", True),
+               ("x86_64-pc-windows-msvc", "windows-latest", "x86_64", "windows", True)]
+          P = [p for p in P if (p[3] == "macos" and mac) or (p[3] != "macos" and not add)]
+          print("build=" + json.dumps([{"target": t, "os": o, "run": r} for t, o, _, _, r in P]))
+          print("gui=" + json.dumps([{"target": t, "os": o, "arch": a, "pkg": k} for t, o, a, k, _ in P]))
           PY
           cat "$GITHUB_OUTPUT"
 
@@ -91,10 +115,11 @@ jobs:
         shell: bash
     env:
       TARGET: ${{ matrix.target }}
-      KAPPA_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.0.0.dev0' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.add_macos || github.ref }}
 
       - name: Rust toolchain
         run: |
@@ -112,7 +137,7 @@ jobs:
 
       - name: Package
         run: |
-          name="kars-${GITHUB_REF_NAME}-${TARGET}"
+          name="kars-${KAPPA_VERSION}-${TARGET}"
           mkdir -p "dist/$name"
           case "$TARGET" in *windows*) ext=.exe ;; *) ext= ;; esac
           for b in $BINS; do cp "rust/target/$TARGET/dist/$b$ext" "dist/$name/"; done
@@ -125,8 +150,8 @@ jobs:
           esac
           if command -v sha256sum > /dev/null; then sha256sum "$archive" > "$archive.sha256"; else shasum -a 256 "$archive" > "$archive.sha256"; fi
           cat "$archive.sha256"
-          # smoke test, where the runner can run the target (not x86_64 macOS on an arm64 runner)
-          case "$TARGET" in x86_64-apple-darwin) ;; *) "./$name/KaSim$ext" --version; "./$name/kars$ext" KaSim --version ;; esac
+          # smoke test, where the runner can run the target (matrix field run)
+          if [ "${{ matrix.run }}" = true ]; then "./$name/KaSim$ext" --version; "./$name/kars$ext" KaSim --version; fi
 
       - name: Python
         uses: actions/setup-python@v5
@@ -150,8 +175,9 @@ jobs:
           python -m zipfile -l "$whl"
 
       - name: pykars wheel test
-        # not x86_64 macOS on an arm64 runner (its Python cannot install the wheel)
-        if: matrix.target != 'x86_64-apple-darwin'
+        # only where the runner can run the target (its Python cannot install
+        # the wheel of another architecture)
+        if: matrix.run
         run: dev/pykars/test-wheel.sh "$WHEEL" "$RUNNER_TEMP/venv"
 
       - name: Upload
@@ -166,15 +192,16 @@ jobs:
           if-no-files-found: error
 
   pure-wheel:
+    if: inputs.add_macos == ''
     runs-on: ubuntu-latest
     defaults:
       run:
         shell: bash
-    env:
-      KAPPA_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.0.0.dev0' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.add_macos || github.ref }}
 
       - name: Python
         uses: actions/setup-python@v5
@@ -210,10 +237,11 @@ jobs:
     env:
       TARGET: ${{ matrix.target }}
       ARCH: ${{ matrix.arch }}
-      KAPPA_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.0.0.dev0' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.add_macos || github.ref }}
 
       - name: Linux system libraries
         if: runner.os == 'Linux'
@@ -257,17 +285,18 @@ jobs:
           if-no-files-found: error
 
   gui-web:
+    if: inputs.add_macos == ''
     runs-on: ubuntu-latest
     timeout-minutes: 90
     defaults:
       run:
         shell: bash
         working-directory: rust/gui
-    env:
-      KAPPA_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.0.0.dev0' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.add_macos || github.ref }}
 
       - name: Rust toolchain
         run: |
@@ -302,7 +331,7 @@ jobs:
     # gives the macOS jobs a hosted runner): the release then carries the
     # archives that were built and its notes name the missing platforms
     if: >-
-      ${{ always() && startsWith(github.ref, 'refs/tags/v')
+      ${{ always() && startsWith(github.ref, 'refs/tags/v') && inputs.add_macos == ''
           && needs.pure-wheel.result == 'success'
           && needs.gui-web.result == 'success'
           && (needs.build.result == 'success' || needs.build.result == 'failure' || needs.build.result == 'cancelled')
@@ -348,6 +377,64 @@ jobs:
             --title "KaRS $GITHUB_REF_NAME" --generate-notes --notes-file NOTES \
             ./*.tar.gz ./*.zip ./*.sha256 ./*.whl ./*.AppImage SHA256SUMS
 
+  # add_macos: the macOS archives, GUI packages and wheels that were built
+  # are added to the existing release of the tag (a file already there is
+  # replaced), SHA256SUMS is extended, and the notes' list of missing
+  # platforms is updated
+  release-add:
+    needs: [build, gui]
+    if: always() && inputs.add_macos != '' && (needs.build.result != 'skipped' || needs.gui.result != 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.add_macos }}
+    steps:
+      - name: Download
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Add to the release
+        working-directory: dist
+        run: |
+          shopt -s nullglob
+          ls -l
+          files=(./*.tar.gz ./*.zip ./*.whl ./*.AppImage)
+          if [ ${#files[@]} -eq 0 ]; then echo "no macOS job finished: nothing to add"; exit 1; fi
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS --dir old
+          new=$(sha256sum -- "${files[@]#./}")
+          echo "$new"
+          # keep the old lines of the files that are not replaced
+          awk 'NR==FNR { n[$2]=1; next } !($2 in n)' <(echo "$new") old/SHA256SUMS > SHA256SUMS
+          echo "$new" >> SHA256SUMS
+          sort -k2 -o SHA256SUMS SHA256SUMS
+          cat SHA256SUMS
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            "${files[@]}" ./*.sha256 SHA256SUMS
+
+      - name: Notes
+        run: |
+          assets=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')
+          missing=""
+          for t in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin x86_64-apple-darwin x86_64-pc-windows-msvc; do
+            echo "$assets" | grep -q -- "^kars-.*-$t\." || missing="$missing $t"
+          done
+          for p in linux-x86_64 linux-aarch64 macos-aarch64 macos-x86_64 windows-x86_64; do
+            echo "$assets" | grep -q -- "^kars-gui-.*-$p\." || missing="$missing gui-$p"
+          done
+          echo "missing:$missing"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body -q .body \
+            | grep -v '^Not in this release' > body.md || true
+          if [ -n "$missing" ]; then
+            { echo "Not in this release (the build job did not run or failed):$missing"; cat body.md; } > notes.md
+          else
+            sed '/./,$!d' body.md > notes.md
+          fi
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
+
   # pyKaRS on PyPI (project pykars), by trusted publishing: no token is
   # stored; PyPI accepts the upload from this workflow in environment pypi
   # of LifeWorks/KaRS. Runs only for a tag v* and when the repository
@@ -355,9 +442,12 @@ jobs:
   # built and the pure wheel; a platform whose build did not run (macOS
   # without a runner) falls back to the pure wheel, which needs the tools on
   # PATH.
+  #
+  # With add_macos, uploads the macOS wheels to the existing PyPI version
+  # (PyPI accepts new files for a version; files already there are skipped).
   pypi:
-    needs: [release]
-    if: ${{ always() && needs.release.result == 'success' && vars.PYPI_PUBLISH == 'true' }}
+    needs: [release, release-add]
+    if: always() && vars.PYPI_PUBLISH == 'true' && (needs.release.result == 'success' || needs.release-add.result == 'success')
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -379,3 +469,5 @@ jobs:
 
       - name: Publish
         uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true

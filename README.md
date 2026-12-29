@@ -125,9 +125,10 @@ differential test suite passes against the OCaml tools of upstream
 
 - **macOS.** The code supports macOS (arm64 and x86_64) and the CI
   workflows have macOS jobs, but GitHub often gives this repository's macOS
-  jobs no runner, and the release runs so far have had none. A release then
-  has no macOS archives, wheels or GUI packages (its notes name the missing
-  platforms), and PyPI has only the pure pyKaRS wheel for macOS. On macOS, build from source
+  arm64 jobs no runner. The macOS builds are therefore added to a release
+  after it is published, by a separate run; until then the release notes
+  name the missing platforms, PyPI has only the pure pyKaRS wheel for
+  macOS, and macOS users can build from source
   ([docs/kars/install.md](docs/kars/install.md)).
 - **Windows.** Every tool but `KappaSwitchman` works; `kars.KappaStd` and
   the GUI's KappaSwitchman engine therefore need Linux or macOS
