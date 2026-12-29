@@ -48,24 +48,44 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
+  # the platform lists of build and gui: macOS only when the repository
+  # variable RELEASE_MACOS is "true". GitHub has not given this fork's macOS
+  # jobs a hosted runner (they wait about 50 minutes and are cancelled),
+  # and with them in the run the release job was skipped (v0.1.0, first
+  # attempt).
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      gui: ${{ steps.plan.outputs.gui }}
+    steps:
+      - id: plan
+        env:
+          MACOS: ${{ vars.RELEASE_MACOS }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          mac = os.environ.get("MACOS") == "true"
+          P = [("x86_64-unknown-linux-gnu", "ubuntu-22.04", "x86_64", "linux"),
+               ("aarch64-unknown-linux-gnu", "ubuntu-22.04-arm", "aarch64", "linux"),
+               ("aarch64-apple-darwin", "macos-15", "aarch64", "macos"),
+               ("x86_64-apple-darwin", "macos-15", "x86_64", "macos"),
+               ("x86_64-pc-windows-msvc", "windows-latest", "x86_64", "windows")]
+          P = [p for p in P if mac or p[3] != "macos"]
+          print("build=" + json.dumps([{"target": t, "os": o} for t, o, _, _ in P]))
+          print("gui=" + json.dumps([{"target": t, "os": o, "arch": a, "pkg": k} for t, o, a, k in P]))
+          PY
+          cat "$GITHUB_OUTPUT"
+
   build:
     name: ${{ matrix.target }}
+    needs: [plan]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - target: x86_64-unknown-linux-gnu
-            os: ubuntu-22.04
-          - target: aarch64-unknown-linux-gnu
-            os: ubuntu-22.04-arm
-          - target: aarch64-apple-darwin
-            os: macos-15
-          - target: x86_64-apple-darwin
-            os: macos-15
-          - target: x86_64-pc-windows-msvc
-            os: windows-latest
+        include: ${{ fromJSON(needs.plan.outputs.build) }}
     defaults:
       run:
         shell: bash
@@ -176,32 +196,13 @@ jobs:
 
   gui:
     name: gui ${{ matrix.target }}
+    needs: [plan]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - target: x86_64-unknown-linux-gnu
-            os: ubuntu-22.04
-            arch: x86_64
-            pkg: linux
-          - target: aarch64-unknown-linux-gnu
-            os: ubuntu-22.04-arm
-            arch: aarch64
-            pkg: linux
-          - target: aarch64-apple-darwin
-            os: macos-15
-            arch: aarch64
-            pkg: macos
-          - target: x86_64-apple-darwin
-            os: macos-15
-            arch: x86_64
-            pkg: macos
-          - target: x86_64-pc-windows-msvc
-            os: windows-latest
-            arch: x86_64
-            pkg: windows
+        include: ${{ fromJSON(needs.plan.outputs.gui) }}
     defaults:
       run:
         shell: bash

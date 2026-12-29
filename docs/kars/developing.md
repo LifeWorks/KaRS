@@ -85,9 +85,13 @@ No workflow needs OCaml or the golden set. Details:
 A release is made by pushing a tag `vX.Y.Z`. `rust-release.yml` then:
 
 1. builds the tools with the `dist` profile and `KAPPA_VERSION` set to the
-   tag, for Linux x86_64 and aarch64 (Ubuntu 22.04), macOS aarch64 and
-   x86_64, and Windows x86_64, and packs `kars-TAG-TARGET.tar.gz` (`.zip`
-   on Windows) with `rust/README.md` and `LGPL-LICENSE`;
+   tag, for Linux x86_64 and aarch64 (Ubuntu 22.04) and Windows x86_64,
+   plus macOS aarch64 and x86_64 when the repository variable
+   `RELEASE_MACOS` is `true` (job `plan`; GitHub has not given this
+   repository's macOS jobs a hosted runner: they wait about 50 minutes and
+   are cancelled, and with them in the run the release job of v0.1.0's
+   first attempt was skipped), and packs `kars-TAG-TARGET.tar.gz` (`.zip`
+   on Windows) with the top-level `README.md` and `LGPL-LICENSE`;
 2. builds a pyKaRS platform wheel per target from the same binaries (on
    Linux rebuilt against glibc 2.17 for a `manylinux2014` wheel) and tests
    it where the runner can run it, and the pure wheel once;
@@ -95,9 +99,8 @@ A release is made by pushing a tag `vX.Y.Z`. `rust-release.yml` then:
    (`rust/gui/packaging/package.sh`);
 4. job `release`: creates the GitHub release named `KaRS TAG` with every
    archive, wheel and package, their `.sha256` files and `SHA256SUMS`. It
-   publishes even when some platform jobs never ran or failed (GitHub often
-   gives this repository's macOS jobs no runner), and the notes name the
-   missing platforms;
+   publishes even when some platform jobs failed, and the notes name the
+   missing platforms (macOS, unless `RELEASE_MACOS` is `true`);
 5. job `pypi`: uploads the wheels to PyPI (project `pykars`) by trusted
    publishing (no token is stored; PyPI accepts uploads from
    `rust-release.yml` in the GitHub environment `pypi`), only when the
