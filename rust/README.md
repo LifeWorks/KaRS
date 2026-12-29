@@ -277,7 +277,14 @@ Status (13, a2cbf9958).
   binaries (on Linux rebuilt against glibc 2.17 with cargo-zigbuild, for
   a `manylinux2014` wheel), tests it where the runner can run it (not
   x86_64 macOS on the arm64 runner), builds the pure wheel, and attaches
-  the wheels to the GitHub release. Nothing is uploaded to PyPI.
+  the wheels to the GitHub release. Its job `pypi` uploads the same
+  wheels to PyPI (project `pykars`) by trusted publishing (no token is
+  stored; PyPI accepts uploads from `rust-release.yml` in the GitHub
+  environment `pypi`), only when the repository variable `PYPI_PUBLISH`
+  is `true`. The release job publishes even when some platform jobs never
+  ran (GitHub has not given this fork's macOS jobs a hosted runner) and
+  names the missing platforms in the release notes; `workflow_dispatch`
+  runs every build job as a trial, without a release.
 - **Toolchain pin** (14, 61f08fd19). The three workflows install Rust
   1.100.0 (`RUST_TOOLCHAIN` in each workflow's `env`), the compiler and
   clippy of the PBS gates, not `stable`: the first CI run of `rust.yml`

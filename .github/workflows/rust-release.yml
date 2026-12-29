@@ -15,8 +15,9 @@
 # manylinux2014 tag; the Windows wheel has no KappaSwitchman, so KappaStd needs Linux or
 # macOS) and tests it where the runner can run it (python/tests against the
 # installed wheel); the pure wheel (Python only) is built once. The wheels
-# (version = the tag without its v) are attached to the GitHub release and
-# are not uploaded to PyPI.
+# (version = the tag without its v) are attached to the GitHub release and,
+# when the repository variable PYPI_PUBLISH is "true", uploaded to PyPI by
+# job pypi (trusted publishing).
 #
 # The GUI (Phase 15, step 15f; docs/rust-rewrite/GUI.md): job gui builds
 # kappa-gui and kappa-gui-server (rust/gui, release profile) per platform
@@ -345,3 +346,35 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "KaRS $GITHUB_REF_NAME" --generate-notes --notes-file NOTES \
             ./*.tar.gz ./*.zip ./*.sha256 ./*.whl ./*.AppImage SHA256SUMS
+
+  # pyKaRS on PyPI (project pykars), by trusted publishing: no token is
+  # stored; PyPI accepts the upload from this workflow in environment pypi
+  # of LifeWorks/KaRS. Runs only for a tag v* and when the repository
+  # variable PYPI_PUBLISH is "true". Uploads the platform wheels that were
+  # built and the pure wheel; a platform whose build did not run (macOS
+  # without a runner) falls back to the pure wheel, which needs the tools on
+  # PATH.
+  pypi:
+    needs: [release]
+    if: ${{ always() && needs.release.result == 'success' && vars.PYPI_PUBLISH == 'true' }}
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/pykars
+    permissions:
+      id-token: write
+    steps:
+      - name: Download
+        uses: actions/download-artifact@v4
+        with:
+          path: all
+          merge-multiple: true
+
+      - name: Wheels
+        run: |
+          mkdir dist
+          cp all/pykars-*.whl dist/
+          ls -l dist
+
+      - name: Publish
+        uses: pypa/gh-action-pypi-publish@release/v1
