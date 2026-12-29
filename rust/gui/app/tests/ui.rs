@@ -305,6 +305,29 @@ fn wait_file(h: &mut Harness<'_, KappaApp>, p: &Path) -> R<Vec<u8>> {
 /// the old UI's exports of the same run (core/tests/refs, recorded with
 /// the old Playwright "Simulation, plot" scenario); the svg is the plot
 /// shown
+/// New data with wider tick labels: the frames the app asks for are enough
+/// to give the axes their final size (egui_plot applies it one frame late)
+#[test]
+fn plot_layout_settles() -> R<()> {
+    let mut h = harness()?;
+    wait(&mut h, "abc.ka loaded", loaded)?;
+    let plot = |y: f64| Plot { legend: vec!["[T]".into(), "a".into()], series: vec![vec![Some(0.), Some(0.)], vec![Some(1.), Some(y)]] };
+    let mut left = Vec::new();
+    for y in [1., 1e6] {
+        h.state_mut().plot = plot(y);
+        assert!(h.run_ok().is_some(), "the plot asks for frames for ever");
+        let settled = h.state().plot_rect().ok_or("no plot")?;
+        for _ in 0..3 {
+            h.step();
+        }
+        assert_eq!(h.state().plot_rect(), Some(settled), "y up to {y}");
+        left.push(settled.left());
+    }
+    // the wider labels did need more room
+    assert!(left[1] > left[0], "{left:?}");
+    Ok(())
+}
+
 #[test]
 fn plot_exports() -> R<()> {
     let mut h = harness()?;

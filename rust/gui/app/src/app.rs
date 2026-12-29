@@ -248,6 +248,8 @@ pub struct KappaApp {
     picked: Option<(bool, mpsc::Receiver<crate::web::Picked>)>,
     /// where the plot is drawn (points), for the PNG export
     plot_rect: Option<egui::Rect>,
+    /// the plot's bounds in the last frame (min x, y, max x, y; as bits)
+    plot_bounds: Option<[u64; 4]>,
     /// a PNG export waiting for its screenshot: the file, the plot's
     /// rectangle, pixels per point, the screenshot
     png: Option<(PathBuf, egui::Rect, f32, mpsc::Receiver<Arc<egui::ColorImage>>)>,
@@ -438,6 +440,7 @@ impl KappaApp {
             #[cfg(target_arch = "wasm32")]
             picked: None,
             plot_rect,
+            plot_bounds: None,
             png,
             views,
             projects: vec![workspace::FIRST_PROJECT.to_string()],
@@ -1569,7 +1572,22 @@ impl KappaApp {
                 pui.line(egui_plot::Line::new(name, egui_plot::PlotPoints::from(pts)).color(color));
             }
         });
-        self.plot_rect = Some(r.response.rect);
+        // egui_plot gives the axes the room their labels needed in the
+        // previous frame, without asking for a frame when that changes:
+        // new data would stay drawn with clipped tick labels until the
+        // next event. Draw again until the plot no longer moves.
+        let ([x0, y0], [x1, y1]) = (r.transform.bounds().min(), r.transform.bounds().max());
+        let bounds = Some([x0, y0, x1, y1].map(f64::to_bits));
+        let rect = Some(r.response.rect);
+        if (rect, bounds) != (self.plot_rect, self.plot_bounds) {
+            ui.ctx().request_repaint();
+        }
+        (self.plot_rect, self.plot_bounds) = (rect, bounds);
+    }
+
+    /// Where the plot (without its axes) was drawn in the last frame
+    pub fn plot_rect(&self) -> Option<egui::Rect> {
+        self.plot_rect
     }
 
     /// Save the plot as shown as a PNG image: a screenshot of the next
