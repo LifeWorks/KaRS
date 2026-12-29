@@ -8,7 +8,7 @@ This page is for people who change the Rust port. It covers four things:
 - how to run the gates on the PBS cluster;
 - how to fix an upstream bug.
 
-For building and using the tools, see [rust/README.md](../../rust/README.md).
+For building and using the tools, see [docs/kars/](../kars/README.md) and the developer reference [rust/README.md](../../rust/README.md).
 For the test strategy (layers 1–5), see [PLAN.md](PLAN.md) §4. The
 individual harnesses are described in [ORACLE.md](ORACLE.md),
 [LOCKSTEP.md](LOCKSTEP.md), [INTEGRATION.md](INTEGRATION.md),

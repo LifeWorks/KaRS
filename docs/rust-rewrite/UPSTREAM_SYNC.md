@@ -70,8 +70,18 @@ explicit request).
    (dev/oracle/golden.py), and archive it (see "Golden set storage").
 7. **Carry kappy changes into kars** (Phase 18): see "pyKaRS and upstream
    kappy" below.
-8. **Update this file** (last synced upstream commit), PLAN.md, TESTING.md
-   and the README tables (S4 re-measure for the tools that changed).
+8. **Update this file** (last synced upstream commit), PLAN.md, TESTING.md,
+   the upstream commit named in README.md and docs/kars, and the
+   performance tables of docs/kars/performance.md (S4 re-measure for the
+   tools that changed).
+
+**README.md is KaRS's own** (since v0.1.0): the KaRS front page, not
+upstream's README. On a sync, keep ours (resolve a README.md conflict with
+`git checkout --ours README.md`) and port upstream's README changes into
+[docs/upstream/KappaTools-README.md](../upstream/KappaTools-README.md),
+which holds upstream's README as of the last synced commit (with the
+relative image paths adjusted to its location): for example
+`git diff <last synced> upstream/master -- README.md`, applied there.
 
 ## pyKaRS and upstream kappy (Phase 18)
 

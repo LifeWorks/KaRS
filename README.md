@@ -1,238 +1,134 @@
-<img
-src="https://rawgithub.com/Kappa-Dev/KaSim/master/man/img/KaSim-Logo.svg"
-alt="KaSim logo" title="Stochastic Kappa Simulator" align="right" height="90"/>
-# KappaTools
+# KaRS: the Kappa tools in Rust
 
-[![Build Status](https://github.com/Kappa-Dev/KappaTools/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Kappa-Dev/KappaTools/actions/workflows/ci.yml?query=branch%3Amaster)
-[![Join the chat at https://gitter.im/Kappa-Dev/KaSim](https://badges.gitter.im/Kappa-Dev/KaSim.svg)](https://gitter.im/Kappa-Dev/KaSim?utm_source=badge&utm_medium=badge&utm_campaign=pr-badge&utm_content=badge)
+[![rust](https://github.com/LifeWorks/KaRS/actions/workflows/rust.yml/badge.svg)](https://github.com/LifeWorks/KaRS/actions/workflows/rust.yml)
 
-KaSim is a stochastic simulator for rule-based models written in Kappa. KaSa is
-a static analyser for Kappa models.
+KaRS is a rewrite in Rust of [KappaTools](https://github.com/Kappa-Dev/KappaTools),
+the tools for [Kappa](https://kappalanguage.org), a language for rule-based
+models of biological systems. The tools keep their names, command lines and
+outputs: for the same model, options and `-seed`, each KaRS tool writes the
+same bytes as the OCaml tool, down to the random draws of a simulation. This
+is checked by differential testing against the OCaml tools. The few
+intended differences, and the upstream bugs fixed in KaRS, are listed in
+[Compatibility](docs/kars/compatibility.md). Every tool is also faster than
+its OCaml original on every benchmark case ([Performance](docs/kars/performance.md)).
 
-Kappy is a python library to launch and analyse runs and outputs of
-Kappa models.
+| Tool | What it does |
+|---|---|
+| `KaSim` | the stochastic simulator (plots, snapshots, flux maps, traces, stories through `KaStor`) |
+| `KaSa` | the static analyser (contact map, influence map, reachability, symmetries, dead rules) |
+| `KaSaIncremental` | the incremental static analyser (enable, disable and patch rules) |
+| `KaStor` | causal stories from a KaSim trace |
+| `KaDE` | ODE generation (Octave, Matlab, Mathematica, Maple, SBML, DOTNET) |
+| `KaMoHa`, `KaSimAgent`, `KaSaAgent`, `KappaSwitchman` | the agents behind the Python client and the GUI |
+| `kars` | an entry point that lists the tools and runs them (`kars KaSim ...`) |
+| `kappa-gui`, `kappa-gui-server` | a desktop and browser GUI (egui), and its engine over HTTP |
 
+pyKaRS (`pip install pykars`, `import kars`) is the Python client: the API
+of Kappa's `kappy`, with the Rust agents bundled.
 
-## Quick startup
+## Install
 
-If you are new to Kappa, the easiest way to start experimenting with it is using the webapp.
+- **Release archives.** Each [GitHub release](https://github.com/LifeWorks/KaRS/releases)
+  has `kars-TAG-TARGET.tar.gz` (`.zip` on Windows) with the command-line
+  tools, `kars` and the agents, for Linux x86_64 and aarch64 and Windows
+  x86_64 (macOS: see [Status](#status)). Unpack it and keep the binaries
+  together.
+- **From source.** With a Rust toolchain ([rustup](https://rustup.rs)) and a
+  C compiler:
+  ```sh
+  cd rust && cargo build --release     # binaries in rust/target/release/
+  ```
+- **Python.** `pip install pykars`.
+- **GUI.** The releases have GUI packages (Linux tar.gz and AppImage,
+  Windows zip, a static web site); from source:
+  `cd rust/gui && cargo install --path app --locked`.
 
-<p align="center">
-<img alt="Editor screenshot with contact map" src="./dev/screenshots/editor1.png" width="45%">
-<img alt= "Plot screenshot" src="./dev/screenshots/plot.png" width="45%">
-</p>
-<p align="center">
-<img alt="Editor screenshot with contact map 2" src="./dev/screenshots/editor2.png" width="45%">
-<img alt="Stories screenshot" src="./dev/screenshots/story.png" width="45%">
-</p>
+Details, `cargo install` and the requirements: [docs/kars/install.md](docs/kars/install.md).
 
+## Quick start
 
-It's available [directly in your browser](https://tools.kappalanguage.org/try/?model=https%3A//raw.githubusercontent.com/Kappa-Dev/KappaTools/master/examples/abc.ka),
-or for more performance as a downloadable [electron app](https://tools.kappalanguage.org/nightly-builds/), available for MacOS, Windows and Linux.
+With the tools on `PATH` (or `./` in front of them, in the unpacked
+archive), simulate a model for 100 time units, a plot point every 0.5:
 
-Kappa tools are also available as Command-Line Interface programs, which you can either build following the [instructions below](#core-tools),
-or find the binaries included with the [electron app](https://tools.kappalanguage.org/nightly-builds/) in subdir `resources/bin`.
-
-If you would like to use python to interact with the Kappa tools, the `kappy` lib is where to look. Here's an example of its usage with `ipython`
-
-```python
-In [2]: import kappy
-
-In [3]: model_text = "%agent: A(x)\nA(x[.]), A(x[.]) <-> A(x[1]), A(x[1]) @ 1e-2,1\n%plot: |A(x[.])|\n%init: 100 A()"
-
-In [4]: kappa_client = kappy.KappaStd()
-
-In [5]: kappa_client.add_model_string(model_text)
-Out[5]: [...]
-
-In [6]: kappa_client.project_parse()
-Out[6]: [...]
-
-In [7]: kappa_client.simulation_start(kappy.SimulationParameter(.1,"[T] > 10"))
-Out[7]: {'simulation_artifact_simulation_seed': 297327779}
-
-In [8]: kappa_client.wait_for_simulation_stop()
-Out[8]: [...]
-
-In [9]: kappa_client.simulation_plot()
-Out[9]:
-  [6.7, 48.0],
-[...]
-  [0.4, 60.0],
-  [0.3, 50.0],
-  [0.2, 64.0],
-  [0.1, 62.0],
-  [0.0, 100.0]]}
+```sh
+KaSim examples/abc.ka -l 100 -p 0.5 -o abc.csv
+kars KaSim examples/abc.ka -l 100 -p 0.5 -o abc.csv   # the same, through kars
+kars                                                  # the version and the tools
 ```
 
-See the [install instructions](#kappy) to start using kappy.
+Open the GUI on a model: `kappa-gui examples/abc.ka`.
 
-
-## User manual
-See [documentation page on kappalanguage.org](https://kappalanguage.org/documentation).
-
-Kappy [API
-documentation is online](https://kasim.readthedocs.io/en/latest/kappy.html).
-
-The latex sources of the "older" reference manual (and KaSa one) are
-available in the `man/` directory. To compile the manuel, in addition of
-a decent LaTeX distribution you need
-[gnuplot](http://www.gnuplot.info/) and
-[graphviz](http://www.graphviz.org/) to generate images (make sure
-that `dot` is in the PATH of your OS). To generate the pdf of the
-manual type
-
-`make doc`
-
-## Installation
-
-### Core tools
-
-[Released versions](https://github.com/Kappa-Dev/KaSim/releases) come with
-binaries for MacOS, Windows and Debian derivatives (as Ubuntu). [Nightly
-builds](https://tools.kappalanguage.org/nightly-builds/) of the master branch
-are built for these platforms by the continuous integration tools.
-
-#### KaRS, the Rust port (recommended)
-
-[KaRS](https://github.com/LifeWorks/KaRS) is the Kappa tools rewritten in
-Rust (KaSim, KaSa, KaStor, KaDE, the agents and a new desktop/browser GUI).
-The tools keep their names and command lines; `kars` lists them and runs
-any of them (`kars KaSim -i model.ka -l 100`). It needs only a Rust
-toolchain ([rustup](https://rustup.rs)):
-
- - `cd rust && cargo build --release` builds the command-line tools,
-   `kars` and the agents into `rust/target/release` (`--profile dist`
-   writes stripped binaries to `rust/target/dist`);
- - `cd rust/gui && cargo build --release -p kappa-gui-app` builds the GUI
-   (`kappa-gui`); `rust/gui/web/build.sh` builds its browser version;
- - `pip install pykars` installs the Python client (`import kars`, the
-   kappy API, the Rust agents bundled), next to the official `kappy` if you
-   like: [pyKaRS](#pykars) below.
-
-They follow upstream KappaTools `master` at commit `9eab3046a`
-(2026-12-23; KaSa `4.01 (incremental)`). Their output matches the OCaml
-tools' (differential tests against them);
-the differences are listed in
-[docs/rust-rewrite/DEVIATIONS.md](docs/rust-rewrite/DEVIATIONS.md) and the
-upstream bugs fixed in
-[docs/rust-rewrite/UPSTREAM_BUGS.md](docs/rust-rewrite/UPSTREAM_BUGS.md).
-Details: [rust/README.md](rust/README.md) and, for the GUI,
-[docs/rust-rewrite/GUI.md](docs/rust-rewrite/GUI.md).
-
-#### OCaml tools
-
-If you want or need your own build of the original OCaml tools,
- - Install [opam](https://opam.ocaml.org/doc/Install.html) (the OCaml
-   package manager) and initialize it (by issuing `opam init`)
- - In the source directory, install all the dependencies by `opam install 
-   --deps-only .`
- - `dune build`
-
-You can be more fine grained if you only need the command-line tools
-(and therefore could install less dependencies) by doing `opam install
---deps-only kappa-binaries` followed by `make all`
-
-If nothing worked for you so far. Well, you're pretty much on your
-own... Kappa tools depend upon the OCaml native compiler version
-4.05.0 or above as well as _dune_, _findlib_, _Lwt_ (>= 2.6.0), _Re_,
-_Fmt_, _Logs_ and _Yojson_ libraries. Find any way to install them and
-you'll be only a `make all` away from getting Kappa binaries...
-
-### Kappy
-
-You should be able to `pip install kappy`.
-
-- Under MacOS and linux (and if you're not using a python version so
-  cutting edge that we haven't notice its release yet), _wheels_ that
-  contain the core binaries should be available.
-- For other platforms/python versions, you need to get kappa agents by
-  yourself thanks to the *opam* package manager by `opam install
-  kappa-binaries kappa-agents` (or use an externaly hosted REST API)
-- In order to develop in kappy and run all its tests, you need to
-  follow the "get your own build section" above as well as install
-  _requests_ (and _future_).
-
-### pyKaRS
-
-pyKaRS is kappy for KaRS, the Rust port: `pip install pykars`, then
-`import kars` where you had `import kappy` (same API). It shares no module
-with kappy, so both can be installed in the same environment.
-
-- The platform _wheels_ bundle the agents (the Rust `KappaSwitchman`,
-  `KaMoHa`, `KaSimAgent` and `KaSaAgent`): Linux (x86_64, aarch64; glibc
-  2.17 or later), macOS (arm64, x86_64) and Windows. `KappaStd` needs
-  Linux or macOS: there is no `KappaSwitchman` on Windows, where only the
-  Python part works.
-- On other platforms the pure wheel installs the Python code only: point
-  `KappaStd(kappa_bin_path=...)` (or `KARS_DIR`; kappy's `KAPPY_DIR` is
-  read when it is unset) at a directory with the agents, e.g.
-  `rust/target/release` of a `cargo build --release`.
-- The sources are in [python/](python/README.md); building and testing a
-  wheel, and where kars looks for the agents: [rust/README.md](rust/README.md),
-  "pyKaRS". pyKaRS has no Python dependency; its tests need _pytest_.
-
-## Usage
-
-### KaSim
-
-In order to run a simulation for 100 time units printing observables values
-every 0.5 time unit, type
-
-`bin/KaSim kappa_file_1 ... kappa_file_n -l 100 -p 0.5 -o data_file`
-
-This will produce a data file of 200 point containing the
-trajectory that was produced during the simulation.
-
-Type:
-
-`bin/KaSim --help`
-
-for a complete list of options.
-
-### Kappy
-
-Do:
+From Python:
 
 ```python
-import kappy
-client = kappy.KappaStd()
-```
+import kars
 
-to get a kappa client that uses a kappa agent installed locally. Add a
-string argument specifing the `path/to/KaSimAgent` to use a specific agent.
-
-A minimal example of usage is:
-
-```python
-model = "\
-%agent: A(x[x.A]) \
-%var: n_0 100 \
-%var: k_on 1e-2 \
-'rule' A(x[.]), A(x[.]) <-> A(x[1]), A(x[1]) @ k_on, 1 \
-%plot: |A(x[.])| \
-%init: n_0 A()"
-client.add_model_string(model)
+client = kars.KappaStd()
+client.add_model_string("%agent: A(x)\n%init: 100 A()\n"
+                        "'r' A(x[.]), A(x[.]) -> A(x[1]), A(x[1]) @ 0.01\n"
+                        "%obs: 'AA' |A(x[_])|\n")
 client.project_parse()
-sim_params = kappy.SimulationParameter(pause_condition="[T] > 100",plot_period=1)
-client.simulation_start(sim_params)
+client.simulation_start(kars.SimulationParameter(0.1, "[T] > 10"))
 client.wait_for_simulation_stop()
-results = client.simulation_plot()
-client.simulation_delete()
-# Rerun with some overwritten values for algebraic variables
-client.project_parse(k_on=5e-2,n_0=500)
-client.simulation_start(sim_params)
-client.wait_for_simulation_stop()
-results' = client.simulation_plot()
+plot = client.simulation_plot()
 client.shutdown()
 ```
 
-## Tests
+For the Kappa language itself, see the
+[documentation on kappalanguage.org](https://kappalanguage.org/documentation).
 
-Launch the core/integration tests by `make check`.
+## Documentation
 
-Regenerate the reference files if you've changed something in the
-outputs by `make build-tests`
+User documentation is in [docs/kars/](docs/kars/README.md):
 
-Launch python tests by `nosetests` (after having followed the "Get
-your own build" section).
+- [Installing](docs/kars/install.md)
+- [The tools](docs/kars/tools.md): binaries, `kars`, platforms, version strings, environment variables
+- [The GUI](docs/kars/gui.md)
+- [pyKaRS, the Python client](docs/kars/python.md) (and [python/README.md](python/README.md), its PyPI page)
+- [Compatibility with the OCaml tools](docs/kars/compatibility.md)
+- [Performance and memory](docs/kars/performance.md)
+- [Developing KaRS](docs/kars/developing.md): building, tests, CI, releases, upstream syncs
+- [Changelog](docs/kars/CHANGELOG.md)
+
+For developers: [rust/README.md](rust/README.md), the developer reference,
+and [docs/rust-rewrite/](docs/rust-rewrite/README.md), the records of the
+rewrite (plan, test gates, deviations, upstream bugs).
+
+## Relation to KappaTools
+
+KaRS is a fork of [Kappa-Dev/KappaTools](https://github.com/Kappa-Dev/KappaTools)
+(formerly KaSim), the work of the Kappa developers (see [AUTHORS](AUTHORS)).
+The Kappa language, its documentation and the original tools are at
+[kappalanguage.org](https://kappalanguage.org). KaRS is distributed under
+the same licence, the GNU Lesser General Public License version 3
+([LGPL-LICENSE](LGPL-LICENSE)).
+
+- **The OCaml tree stays.** The OCaml sources (`core/`, `gui/`, `kappy/`,
+  the dune and opam files) are kept as the reference implementation: the
+  differential tests compare the Rust tools with them, and upstream work is
+  merged into them and then ported to Rust. KaRS follows upstream
+  KappaTools `master` at commit `9eab3046a` (2026-12-23). How a sync is
+  done: [docs/rust-rewrite/UPSTREAM_SYNC.md](docs/rust-rewrite/UPSTREAM_SYNC.md).
+  Upstream's README, with the instructions for building and using the OCaml
+  tools: [docs/upstream/KappaTools-README.md](docs/upstream/KappaTools-README.md).
+- **`kappy` and `pykars`.** `kappy` is the official Python client, with the
+  OCaml tools. `pykars` is its copy for KaRS, with the module `kars` and
+  the Rust agents. They share no module or file, so both can be installed
+  in the same environment ([docs/kars/python.md](docs/kars/python.md)).
+
+## Status
+
+Version 0.1.0 is the first release. Every OCaml command-line tool and agent
+is ported, and a new GUI replaces the OCaml/JavaScript one. The full
+differential test suite passes against the OCaml tools of upstream
+`9eab3046a`, with the fixed upstream bugs patched into them ([docs/rust-rewrite/TESTING.md](docs/rust-rewrite/TESTING.md)).
+
+- **macOS.** The code supports macOS (arm64 and x86_64) and the CI
+  workflows have macOS jobs, but GitHub often gives this repository's macOS
+  jobs no runner, and the release runs so far have had none. A release then
+  has no macOS archives, wheels or GUI packages (its notes name the missing
+  platforms), and PyPI has only the pure pyKaRS wheel for macOS. On macOS, build from source
+  ([docs/kars/install.md](docs/kars/install.md)).
+- **Windows.** Every tool but `KappaSwitchman` works; `kars.KappaStd` and
+  the GUI's KappaSwitchman engine therefore need Linux or macOS
+  ([docs/kars/tools.md](docs/kars/tools.md#platforms)).

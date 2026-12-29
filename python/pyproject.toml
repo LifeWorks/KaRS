@@ -7,7 +7,8 @@
 # is the same. docs/rust-rewrite/UPSTREAM_SYNC.md says how upstream kappy
 # changes are carried into kars.
 #
-# Two kinds of wheel come out of this file (rust/README.md, "pyKaRS"):
+# Two kinds of wheel come out of this file (rust/README.md, "pyKaRS";
+# docs/kars/python.md for users):
 #
 # - a platform wheel, pykars-V-py3-none-PLAT.whl, that bundles the Rust
 #   agents (KappaSwitchman, KaMoHa, KaSimAgent, KaSaAgent) in kars/bin/.
@@ -37,7 +38,8 @@ description = "KaRS (the Kappa tools in Rust) from Python: the kappy API as the 
 readme = "README.md"
 license = "LGPL-3.0-only"
 license-files = ["LGPL-LICENSE"]
-authors = [{ name = "Kappa-Dev", email = "kappa-dev@listes.sc.univ-paris-diderot.fr" }]
+authors = [{ name = "Kappa-Dev (kappy and KappaTools)" }]
+maintainers = [{ name = "LifeWorks (KaRS)" }]
 requires-python = ">=3.8"
 dependencies = []
 classifiers = [
@@ -45,6 +47,7 @@ classifiers = [
   "Operating System :: POSIX :: Linux",
   "Operating System :: MacOS",
   "Operating System :: Microsoft :: Windows",
+  "Intended Audience :: Science/Research",
   "Topic :: Scientific/Engineering :: Bio-Informatics",
 ]
 
@@ -53,6 +56,9 @@ test = ["pytest"]
 
 [project.urls]
 Homepage = "https://github.com/LifeWorks/KaRS"
+Documentation = "https://github.com/LifeWorks/KaRS/blob/main/docs/kars/python.md"
+Changelog = "https://github.com/LifeWorks/KaRS/blob/main/docs/kars/CHANGELOG.md"
+Issues = "https://github.com/LifeWorks/KaRS/issues"
 Kappa = "https://kappalanguage.org"
 Upstream = "https://github.com/Kappa-Dev/KappaTools"
 
@@ -72,4 +78,4 @@ exclude = ["kars/bin", "__pycache__", "*.pyc"]
 
 [tool.pykars]
 # used only when neither the environment nor git gives a version (see above)
-fallback-version = "4.1.2"
+fallback-version = "0.1.0"

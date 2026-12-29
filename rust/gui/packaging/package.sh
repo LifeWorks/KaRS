@@ -64,7 +64,7 @@ KaRS GUI $version ($2)
 
 The Kappa graphical interface of KaRS, the Kappa tools in Rust (editor,
 simulation, plots, static analyses, stories), written with egui. Source
-and documentation: https://github.com/LifeWorks/KaRS (docs/rust-rewrite/GUI.md).
+and documentation: https://github.com/LifeWorks/KaRS (docs/kars/gui.md).
 
   kappa-gui [MODEL.ka | URL]     the app
   kappa-gui-server [--port N]    the engine over HTTP (POST /api), for scripts

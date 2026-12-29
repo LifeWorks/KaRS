@@ -84,7 +84,7 @@ jobs:
       - name: Build
         working-directory: rust
         run: |
-          BINS="kars KaSim KaSimAgent KaSa KaSaAgent KaDE KaStor KaMoHa"
+          BINS="kars KaSim KaSimAgent KaSa KaSaAgent KaSaIncremental KaDE KaStor KaMoHa"
           case "$TARGET" in *windows*) ;; *) BINS="$BINS KappaSwitchman" ;; esac
           echo "BINS=$BINS" >> "$GITHUB_ENV"
           args=(); for b in $BINS; do args+=(--bin "$b"); done
@@ -96,7 +96,7 @@ jobs:
           mkdir -p "dist/$name"
           case "$TARGET" in *windows*) ext=.exe ;; *) ext= ;; esac
           for b in $BINS; do cp "rust/target/$TARGET/dist/$b$ext" "dist/$name/"; done
-          cp rust/README.md "dist/$name/README.md"
+          cp README.md "dist/$name/README.md"
           cp LGPL-LICENSE "dist/$name/"
           cd dist
           case "$TARGET" in
