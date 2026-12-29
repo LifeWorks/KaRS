@@ -429,7 +429,7 @@ jobs:
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body -q .body \
             | grep -v '^Not in this release' > body.md || true
           if [ -n "$missing" ]; then
-            { echo "Not in this release (the build job did not run or failed):$missing"; cat body.md; } > notes.md
+            { echo "Not in this release (the build job did not run or failed):$missing"; echo; sed '/./,$!d' body.md; } > notes.md
           else
             sed '/./,$!d' body.md > notes.md
           fi
