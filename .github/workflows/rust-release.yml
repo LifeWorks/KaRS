@@ -31,6 +31,9 @@ on:
   push:
     tags:
       - "v*"
+  # a trial run of every build job without a release (job release runs only
+  # for a pushed tag v*)
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -293,6 +296,15 @@ jobs:
 
   release:
     needs: [build, pure-wheel, gui, gui-web]
+    # also when some platform jobs did not finish (GitHub sometimes never
+    # gives the macOS jobs a hosted runner): the release then carries the
+    # archives that were built and its notes name the missing platforms
+    if: >-
+      ${{ always() && startsWith(github.ref, 'refs/tags/v')
+          && needs.pure-wheel.result == 'success'
+          && needs.gui-web.result == 'success'
+          && (needs.build.result == 'success' || needs.build.result == 'failure' || needs.build.result == 'cancelled')
+          && (needs.gui.result == 'success' || needs.gui.result == 'failure' || needs.gui.result == 'cancelled') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -307,14 +319,29 @@ jobs:
         working-directory: dist
         run: |
           ls -l
+          shopt -s nullglob
           sha256sum -- *.tar.gz *.zip *.whl *.AppImage > SHA256SUMS
           cat SHA256SUMS
+          missing=""
+          for t in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin x86_64-apple-darwin x86_64-pc-windows-msvc; do
+            f=(kars-*-"$t".*); [ ${#f[@]} -gt 0 ] || missing="$missing $t"
+          done
+          for p in linux-x86_64 linux-aarch64 macos-aarch64 macos-x86_64 windows-x86_64; do
+            f=(kars-gui-*-"$p".*); [ ${#f[@]} -gt 0 ] || missing="$missing gui-$p"
+          done
+          echo "missing:$missing"
+          if [ -n "$missing" ]; then
+            echo "Not in this release (the build job did not run or failed):$missing" > NOTES
+          else
+            : > NOTES
+          fi
 
       - name: Release
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          shopt -s nullglob
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "KaRS $GITHUB_REF_NAME" --generate-notes \
+            --title "KaRS $GITHUB_REF_NAME" --generate-notes --notes-file NOTES \
             ./*.tar.gz ./*.zip ./*.sha256 ./*.whl ./*.AppImage SHA256SUMS
