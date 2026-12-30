@@ -48,6 +48,9 @@ jobs:
   test:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    # GitHub often gives this fork's macOS jobs no runner (they are then
+    # cancelled): a macOS failure does not fail the workflow run
+    continue-on-error: ${{ startsWith(matrix.os, 'macos') }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
