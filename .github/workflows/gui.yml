@@ -60,20 +60,16 @@ jobs:
   gui:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    # GitHub often gives this fork's macOS jobs no runner (they are then
-    # cancelled): a macOS failure does not fail the workflow run
+    # a macOS failure (manual runs only) does not fail the run
     continue-on-error: ${{ startsWith(matrix.os, 'macos') }}
     timeout-minutes: 75
     strategy:
       fail-fast: false
+      # macOS only in manual runs (workflow_dispatch): GitHub often gives
+      # this fork's macOS jobs no runner, and a cancelled job fails the run
+      # even with continue-on-error
       matrix:
-        include:
-          - name: linux-x86_64
-            os: ubuntu-24.04
-          - name: macos-aarch64
-            os: macos-15
-          - name: windows-x86_64
-            os: windows-latest
+        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[{"name":"linux-x86_64","os":"ubuntu-24.04"},{"name":"macos-aarch64","os":"macos-15"},{"name":"windows-x86_64","os":"windows-latest"}]' || '[{"name":"linux-x86_64","os":"ubuntu-24.04"},{"name":"windows-x86_64","os":"windows-latest"}]') }}
     defaults:
       run:
         shell: bash

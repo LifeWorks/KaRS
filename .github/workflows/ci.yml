@@ -147,8 +147,9 @@ jobs:
 
   webapp-macos:
     runs-on: macos-15
-    # KaRS fork: GitHub often gives this fork's macOS jobs no runner
-    continue-on-error: true
+    # KaRS fork: only upstream (GitHub often gives this fork's macOS jobs no
+    # runner, and a cancelled job fails the run)
+    if: github.repository == 'Kappa-Dev/KappaTools'
     steps:
       - name: Checkout
         uses: actions/checkout@v6

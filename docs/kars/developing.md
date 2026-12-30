@@ -71,14 +71,20 @@ the toolchain of the test gates:
 
 | Workflow | When | What |
 |---|---|---|
-| `rust.yml` | pushes and pull requests that touch `rust/` (not `rust/gui/`) | build, clippy `-D warnings` and `cargo test` with `KAPPA_ORACLE=none` on Linux x86_64 and aarch64, macOS arm64 and Windows x86_64 |
-| `gui.yml` | changes to `rust/gui/` or `rust/crates/` | the GUI's build, clippy and tests on Linux, macOS and Windows; the browser build and its test; a Linux package dry run |
-| `pykars.yml` | changes to `python/` or `dev/pykars/` | a platform wheel built and tested on Linux, macOS and Windows; on Linux also next to the official `kappy` and the pure wheel |
+| `rust.yml` | pushes and pull requests that touch `rust/` (not `rust/gui/`) | build, clippy `-D warnings` and `cargo test` with `KAPPA_ORACLE=none` on Linux x86_64 and aarch64 and Windows x86_64; macOS arm64 in manual runs |
+| `gui.yml` | changes to `rust/gui/` or `rust/crates/` | the GUI's build, clippy and tests on Linux and Windows (macOS in manual runs); the browser build and its test; a Linux package dry run |
+| `pykars.yml` | changes to `python/` or `dev/pykars/` | a platform wheel built and tested on Linux and Windows (macOS in manual runs); on Linux also next to the official `kappy` and the pure wheel |
 | `rust-release.yml` | a pushed tag `v*`, or a manual run | the release (below) |
-| `ci.yml` | upstream's workflow for the OCaml tree | unchanged apart from guarded deploy steps |
+| `ci.yml` | upstream's workflow for the OCaml tree | unchanged apart from guarded deploy steps and `webapp-macos` (upstream only) |
 
 No workflow needs OCaml or the golden set. Details:
 [rust/README.md](../../rust/README.md#continuous-integration-and-releases).
+
+macOS runs only in manual runs (`gh workflow run rust.yml`, likewise
+`gui.yml` and `pykars.yml`), where a macOS failure does not fail the run:
+GitHub often gives this repository's macOS jobs no runner, and a job
+cancelled that way fails the whole run, even with `continue-on-error`.
+Upstream's `ci.yml` skips its `webapp-macos` job outside Kappa-Dev.
 
 ## Releases
 
