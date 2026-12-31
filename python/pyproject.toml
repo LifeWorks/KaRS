@@ -78,4 +78,4 @@ exclude = ["kars/bin", "__pycache__", "*.pyc"]
 
 [tool.pykars]
 # used only when neither the environment nor git gives a version (see above)
-fallback-version = "0.1.0"
+fallback-version = "0.2.0"

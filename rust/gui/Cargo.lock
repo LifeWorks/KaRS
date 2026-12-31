@@ -1896,7 +1896,7 @@ dependencies = [
 
 [[package]]
 name = "kamoha"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-grammar",
@@ -1908,7 +1908,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-cflow"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-grammar",
@@ -1923,14 +1923,14 @@ dependencies = [
 
 [[package]]
 name = "kappa-ds"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ocaml-compat",
 ]
 
 [[package]]
 name = "kappa-grammar"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-sitegraph",
@@ -1940,7 +1940,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-gui-api"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1948,7 +1948,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-gui-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "eframe",
  "egui",
@@ -1974,7 +1974,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-gui-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "js-sys",
  "kamoha",
@@ -2006,7 +2006,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-gui-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-gui-api",
  "kappa-gui-core",
@@ -2016,7 +2016,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-gui-web"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "eframe",
  "js-sys",
@@ -2031,7 +2031,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-gui-worker"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-gui-core",
  "wasm-bindgen",
@@ -2039,7 +2039,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-kasa"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-grammar",
@@ -2054,7 +2054,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-logging"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "libc",
@@ -2063,7 +2063,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-mvbdu"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-logging",
@@ -2074,7 +2074,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-numerical"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-kasa",
@@ -2086,7 +2086,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-params"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-logging",
@@ -2096,7 +2096,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-reachability"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-grammar",
@@ -2112,7 +2112,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-sim"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-grammar",
@@ -2124,7 +2124,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-sitegraph"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "ocaml-compat",
@@ -2132,7 +2132,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-symmetries"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-logging",
@@ -2144,7 +2144,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-terms"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-sitegraph",
@@ -2153,7 +2153,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-toolset"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-logging",
@@ -2163,7 +2163,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-trace"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-sitegraph",
@@ -2173,7 +2173,7 @@ dependencies = [
 
 [[package]]
 name = "kasa"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-grammar",
@@ -2196,7 +2196,7 @@ dependencies = [
 
 [[package]]
 name = "kasim"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-grammar",
@@ -2210,7 +2210,7 @@ dependencies = [
 
 [[package]]
 name = "kastor"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-cflow",
  "kappa-ds",
@@ -2898,7 +2898,7 @@ dependencies = [
 
 [[package]]
 name = "ocaml-compat"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "js-sys",
  "libc",

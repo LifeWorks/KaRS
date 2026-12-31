@@ -283,7 +283,7 @@ dependencies = [
 
 [[package]]
 name = "kade"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-grammar",
@@ -305,7 +305,7 @@ dependencies = [
 
 [[package]]
 name = "kade-oracle"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kade",
  "kappa-ds",
@@ -322,7 +322,7 @@ dependencies = [
 
 [[package]]
 name = "kamoha"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-grammar",
@@ -334,7 +334,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-cflow"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-grammar",
@@ -353,7 +353,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-ds"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ocaml-compat",
  "oracle-client",
@@ -363,7 +363,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-grammar"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-sitegraph",
@@ -375,7 +375,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-kasa"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-grammar",
@@ -392,7 +392,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-logging"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "libc",
@@ -403,7 +403,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-mvbdu"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-logging",
@@ -416,7 +416,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-numerical"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-kasa",
@@ -430,7 +430,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-odes"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-logging",
@@ -441,7 +441,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-params"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-logging",
@@ -453,7 +453,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-reachability"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-grammar",
@@ -471,7 +471,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-sim"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-grammar",
@@ -485,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-sitegraph"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "ocaml-compat",
@@ -495,7 +495,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-symmetries"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-grammar",
@@ -511,7 +511,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-terms"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-sitegraph",
@@ -522,7 +522,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-toolset"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-logging",
@@ -534,7 +534,7 @@ dependencies = [
 
 [[package]]
 name = "kappa-trace"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-sitegraph",
@@ -546,15 +546,15 @@ dependencies = [
 
 [[package]]
 name = "kappa-yacc"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "kars"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "kasa"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-grammar",
@@ -579,7 +579,7 @@ dependencies = [
 
 [[package]]
 name = "kasim"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-ds",
  "kappa-grammar",
@@ -596,7 +596,7 @@ dependencies = [
 
 [[package]]
 name = "kastor"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kappa-cflow",
  "kappa-ds",
@@ -679,7 +679,7 @@ dependencies = [
 
 [[package]]
 name = "ocaml-compat"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "js-sys",
  "libc",
@@ -699,7 +699,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "oracle-client"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "lzma-rs",
  "serde_json",
@@ -889,7 +889,7 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
 name = "switchman"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kamoha",
  "kappa-ds",
@@ -968,7 +968,7 @@ dependencies = [
 
 [[package]]
 name = "trace-diff"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
 ]

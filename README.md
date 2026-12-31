@@ -118,7 +118,8 @@ the same licence, the GNU Lesser General Public License version 3
 
 ## Status
 
-Version 0.1.0 is the first release. Every OCaml command-line tool and agent
+Version 0.2.0 is the current release (0.1.0 was the first; changes in
+[docs/kars/CHANGELOG.md](docs/kars/CHANGELOG.md)). Every OCaml command-line tool and agent
 is ported, and a new GUI replaces the OCaml/JavaScript one. The full
 differential test suite passes against the OCaml tools of upstream
 `9eab3046a`, with the fixed upstream bugs patched into them ([docs/rust-rewrite/TESTING.md](docs/rust-rewrite/TESTING.md)).

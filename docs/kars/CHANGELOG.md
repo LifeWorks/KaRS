@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## v0.2.0
+
+Fixes only, against the same upstream version as v0.1.0 (KappaTools
+`master` at `9eab3046a`).
 
 ### Fixed
 

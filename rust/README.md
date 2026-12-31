@@ -32,7 +32,7 @@ patches, the syntax-4 sanity checks), merged into `core/`
   on all but two cases
   ([docs/kars/performance.md](../docs/kars/performance.md)).
 
-Status (v0.1.0): the port is complete. Every tool is ported; of the 155
+Status (v0.2.0): the port is complete. Every tool is ported; of the 155
 recorded upstream bugs, 150 are fixed in Rust, 3 needed no change and 2
 are not fixed by decision
 ([UPSTREAM_BUGS.md](../docs/rust-rewrite/UPSTREAM_BUGS.md)); the
@@ -398,7 +398,7 @@ workflow sets it to the tag, so the wheel of `v4.1.3` is `4.1.3`, and the
 bundled binaries' `--version` says `v4.1.3`, DV-2); `git describe --tags
 --match 'v[0-9]*'` of the checkout (`v4.1.3` → `4.1.3`, 5 commits later
 `4.1.3.post5+g<sha>`, `.dirty` with local changes); the version an sdist
-recorded; else `fallback-version` of `python/pyproject.toml` (0.1.0) `+g<sha>`. The crate version (0.1.0) is not used.
+recorded; else `fallback-version` of `python/pyproject.toml` (0.2.0) `+g<sha>`. The crate version (0.2.0) is not used.
 
 The protocols, the scheduling of a running simulation, and the details
 of every agent are described in
