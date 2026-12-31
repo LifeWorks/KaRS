@@ -2338,3 +2338,34 @@ included), the internal `kappa-*` crates, the OCaml tree.
   LifeWorks/KaRS; then `git remote set-url origin
   https://github.com/LifeWorks/KaRS.git`), and, if wanted, renaming the
   local folder.
+
+### Batch ub20: the last upstream bugs fixed in Rust (2026-12-30)
+
+User decision (2026-12-30): fix the bugs still reproduced in Rust only,
+not in the OCaml tools, nothing reported upstream. Fixed: UB-158 (KaSa
+reports the syntax-4 check errors with a location, exit 3), UB-159 (no
+`adding init`), UB-160 (the checks of `%var`, `%obs`, `%init` located at
+their expression), UB-162 (the precondition of a path without steps tests
+the pattern again), UB-163 (a permanently disabled rule no longer stops
+the fixpoint), UB-164 (the parallel-bonds closure: the disjunction over its
+entries), UB-167 (the switchman reads the conditionally dead agents),
+UB-168 (after an incremental parse the switchman loads the whole patched
+project into the simulator), UB-169 (the non weakly reversible transitions
+after another reachability result); UB-170 counted as fixed (the Rust
+error exit, DV-5). UPSTREAM_BUGS.md: 155 entries, 150 fixed in Rust, 3
+with nothing to fix, 2 not fixed by decision (UB-104, UB-156), none
+reproduced. The gates stay strict: one line-neutral OCaml patch per bug in
+the known-diff registry, patched oracle `runs/20/patched-20/bin`
+(KNOWN_DIFFS.md, "Patched fixes of batch ub20", with the reach of each
+fix). Verification: the sync gate (`runs/20/gates/out1`) `check.py` 0
+unexpected, 0 expected, workspace 343 and GUI 87 tests (TESTING.md, "Last
+green run").
+
+The Phase 8 parser memory gap (deferred on 2026-12-16 to a shared-AST
+redesign after Phase 8: big_1 586 against 420 MB, n_phos_sites_10 117
+against 67 MB) is closed without that redesign: the memory redesign after
+Phase 10 (f390e36c0, 6f93cb5e4, c10451f8c, a65845e35) removed it, and the
+final measurement (S4, 17g, docs/kars/performance.md) has Rust below
+OCaml on these models (KaSa `big_1` 371 against 413 MB, `n_phos_sites_9`
+2644 against 3406 MB, `n_phos_sites_10` 12728 against 16828 MB, at about
+half the time).

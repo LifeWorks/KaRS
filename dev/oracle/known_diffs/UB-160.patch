@@ -1,0 +1,15 @@
+--- a/core/grammar/kparser4.mly
++++ b/core/grammar/kparser4.mly
+@@ -451,10 +451,10 @@
+   | Ast.PLOT (_,pos) 
+   | Ast.PERT (_,pos) -> pos  
+   | Ast.SIG ag -> get_pos_parametric_agent ag 
++  | Ast.INIT ((_,(_,pos),_),_) -> pos (* UB-160: their expression *)
++  | Ast.OBS (_,(_,pos)) | Ast.DECLARE (_,(_,pos)) -> pos
+   | Ast.CONFIG _ 
+   | Ast.VOLSIG _ 
+-  | Ast.INIT _ 
+-  | Ast.OBS _ | Ast.DECLARE _ 
+   | Ast.CONFLICT _ 
+   | Ast.SEQUENTIAL_BOND _ -> e 
+ 

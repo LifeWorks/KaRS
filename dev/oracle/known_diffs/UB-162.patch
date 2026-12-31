@@ -1,0 +1,11 @@
+--- a/core/KaSa_rep/reachability_analysis/views_domain.ml
++++ b/core/KaSa_rep/reachability_analysis/views_domain.ml
+@@ -2356,7 +2356,7 @@
+           let agent_type = agent.Cckappa_sig.agent_name in
+           let error, bool =
+             match modified_agents with
+-            | None -> error, false
++            | None -> error, true (* UB-162: every agent *)
+             | Some modified_agents ->
+               Covering_classes_main.is_there_new_cv_in_agent ~modified_agents
+                 parameters error agent_type

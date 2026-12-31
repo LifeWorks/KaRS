@@ -1,0 +1,11 @@
+--- a/core/grammar/kappaParser.mly
++++ b/core/grammar/kappaParser.mly
+@@ -404,7 +404,7 @@
+   | INIT init_with_guard working_set_newline 
+     {let guard,a,id = $2 in 
+      fun (r,i) -> 
+-     let () = print_endline "adding init" in
++     let () = () in (* UB-159: no "adding init" print *)
+      let r, i = $3 (r,i) in r, (Some 1, (guard,a,id))::i}
+   | INIT error
+ 	{ raise (ExceptionDefn.Syntax_Error

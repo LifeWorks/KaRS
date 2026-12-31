@@ -1,0 +1,19 @@
+{
+  "ub": "UB-169",
+  "status": "fixed",
+  "commit": "",
+  "summary": "Upstream 9eab3046a: Export.compute_separating_transitions sets compute_separating_transitions in the parameters and calls get_reachability_analysis, but no longer compute_reachability_result first, so an analysis memoized without the separating transitions is reused and KaSaAgent's NON_WEAKLY_REVERSIBLE_TRANSITIONS answers the warning 'Reachability analysis has not filled separating transisitions'. Fixed: the analysis is computed again with the parameter, as in the base version (UB-169.patch on top of the other export.ml patches, line-neutral); Rust kasa export_api.rs get_separating_transitions. Part of the patched KaSa (patched_kasa), strict.",
+  "oracle_patch": "UB-169.patch",
+  "patched_kasa": true,
+  "patched_oracle": {
+    "tools": [
+      "KaSa",
+      "KaSaAgent",
+      "KaSaIncremental",
+      "KappaSwitchman"
+    ],
+    "mode": "strict",
+    "env": "KNOWN_DIFFS_PATCHED_BIN"
+  },
+  "rules": []
+}

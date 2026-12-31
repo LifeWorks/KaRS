@@ -992,9 +992,10 @@ pub fn conditionally_dead_agents_of_json(j: &Json) -> JResult<AgentDeadnessCondi
     conditionally_dead_agents_of_json_gen(j, false)
 }
 
-/// `Public_data.conditionally_dead_agents_of_json (fun a -> JsonUtil.to_int
-/// a) (fun a -> JsonUtil.to_int a)` of the clients of KaSa when `strict`
-/// (UB-167: the rule ids that KaSa writes as `{"rule_id": n}` raise)
+/// `Public_data.conditionally_dead_agents_of_json`; `strict`: the rule ids
+/// read as integers only (upstream's clients of KaSa, UB-167: the rule ids
+/// that KaSa writes as `{"rule_id": n}` raise; the switchman no longer reads
+/// them so)
 pub fn conditionally_dead_agents_of_json_gen(j: &Json, strict: bool) -> JResult<AgentDeadnessConditions> {
     match j {
         Json::Assoc(l) if l.len() == 1 && l[0].0 == CONDITIONALLY_DEAD_AGENTS => catch_nf(

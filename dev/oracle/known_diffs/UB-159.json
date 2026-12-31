@@ -1,0 +1,41 @@
+{
+  "ub": "UB-159",
+  "status": "fixed",
+  "commit": "",
+  "summary": "Upstream 9eab3046a's syntax-3 grammar (kappaParser.mly, rule working_set: INIT init_with_guard working_set_newline) prints 'adding init' on stdout for each %init of a %working_set block (a debug print), when the whole file parses, before 'done'. Fixed: the print is removed (UB-159.patch, kappaParser.mly, line-neutral); Rust kappa-grammar parser3.rs and driver.rs no longer count and log them. Compared strictly against the patched oracle; KaDE gates rerun the case with the patched KaDE (hook UB-159.py).",
+  "oracle_patch": "UB-159.patch",
+  "patched_kasa": true,
+  "patched_oracle": {
+    "tools": [
+      "KaSim",
+      "KaSa",
+      "KaDE",
+      "KaSimAgent",
+      "KaSaAgent",
+      "KaMoHa",
+      "KappaSwitchman",
+      "KaSaIncremental",
+      "kappa_oracle",
+      "oracle_trace"
+    ],
+    "mode": "strict",
+    "env": "KNOWN_DIFFS_PATCHED_BIN"
+  },
+  "rules": [
+    {
+      "gates": [
+        "kade_compare",
+        "kafuzz-kade"
+      ],
+      "artifacts": [
+        "file *",
+        "stdout",
+        "stderr",
+        "exit"
+      ],
+      "expect": {
+        "hook": "UB-159.py"
+      }
+    }
+  ]
+}

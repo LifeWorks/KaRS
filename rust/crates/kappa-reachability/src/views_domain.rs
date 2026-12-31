@@ -1635,9 +1635,9 @@ fn compute_precondition_enable(precondition: Precondition, c: EnableCtx) -> Prec
 
 /// `build_bdu_test_pattern ?start_cv ?modified_agents parameters error
 /// pattern site_correspondence dynamic`: only the agents with a new
-/// covering class in `modified_agents` (9eab3046a; UB-162: the only caller,
-/// `precondition_empty_aux`, gives no `modified_agents`, so that the list
-/// is always empty) (17d2, uncommitted)
+/// covering class in `modified_agents` (9eab3046a), every agent without
+/// `modified_agents` (UB-162: upstream kept none, and its only caller,
+/// `precondition_empty_aux`, gives no `modified_agents`) (17d2)
 fn build_bdu_test_pattern(
     modified_agents: Option<&covering_classes_main::ModifiedAgents>,
     parameters: &Parameters,
@@ -1656,7 +1656,7 @@ fn build_bdu_test_pattern(
             Agent::Agent(agent) => {
                 let agent_type = agent.agent_name;
                 let (error, bool) = match modified_agents {
-                    None => (error, false),
+                    None => (error, true),
                     Some(modified_agents) => {
                         covering_classes_main::is_there_new_cv_in_agent(modified_agents, parameters, error, agent_type)
                     }

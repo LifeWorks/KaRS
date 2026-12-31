@@ -1,0 +1,20 @@
+{
+  "ub": "UB-163",
+  "status": "fixed",
+  "commit": "",
+  "summary": "Upstream 9eab3046a: Analyzer.main's fixpoint loop returns (error, static, dynamic) at the first rule of the working list that is permanently disabled in the current working set, instead of going on with the next rule, so the rules left in the working list are never applied (unsound). Fixed: the rule is skipped (aux error dynamic) (UB-163.patch, analyzer.ml, line-neutral); Rust kappa-reachability analyzer.rs main and fixpoint (continue). Part of the patched KaSa (patched_kasa), strict.",
+  "oracle_patch": "UB-163.patch",
+  "patched_kasa": true,
+  "patched_oracle": {
+    "tools": [
+      "KaSa",
+      "KaSaAgent",
+      "KaSaIncremental",
+      "oracle_kasa_reachability",
+      "oracle_kasa_influence"
+    ],
+    "mode": "strict",
+    "env": "KNOWN_DIFFS_PATCHED_BIN"
+  },
+  "rules": []
+}

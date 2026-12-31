@@ -261,8 +261,10 @@ fn necessarily_double(idx: CAgentId, idy: CAgentId, (x, y): &PairAgentSitesState
 }
 
 /// `can_only_be_parallel_bond parameters error dynamic mvbdu acc`: the
-/// guards under which the double bond is parallel, conjoined with `acc`
-/// (an mvbdu since 9eab3046a) (17d2, uncommitted)
+/// guards under which the stored value `mvbdu` can be a non-parallel bond,
+/// conjoined with `acc` (an mvbdu since 9eab3046a; UB-164: upstream
+/// conjoined the parallel part of the value, so that one entry that does not
+/// prove the pair parallel cancelled the others) (17d2)
 fn can_only_be_parallel_bond(
     parameters: &Parameters,
     error: Errors,
@@ -271,8 +273,10 @@ fn can_only_be_parallel_bond(
     acc: &Mvbdu,
 ) -> (Errors, Mvbdu) {
     let bdu_handler = ah::get_mvbdu_handler(dynamic).clone();
-    let (error, bdu_handler, can_only_be_parallel) = pbt::add_first_variable_to_mvbdu(parameters, bdu_handler, error, true, mvbdu);
-    let (error, bdu_handler, mvbdu) = vb::mvbdu_and(parameters, bdu_handler, error, &can_only_be_parallel, acc);
+    let (error, bdu_handler, can_be_non_parallel) = pbt::add_first_variable_to_mvbdu(parameters, bdu_handler, error, false, mvbdu);
+    let (error, bdu_handler, can_be_non_parallel) =
+        pbt::mvbdu_project_abstract_away_first_variable(parameters, bdu_handler, error, &can_be_non_parallel);
+    let (error, bdu_handler, mvbdu) = vb::mvbdu_and(parameters, bdu_handler, error, &can_be_non_parallel, acc);
     ah::set_mvbdu_handler(bdu_handler, dynamic);
     (error, mvbdu)
 }
@@ -426,11 +430,14 @@ impl ParallelBondsDomain {
                         }
                         let (e, closure_list) =
                             map::find_default_without_logs(parameters, error, Vec::new(), &(z2, t2), closure);
-                        // upstream's `aux`/`aux2` (9eab3046a): the guards
-                        // under which the closure proves the pair parallel,
-                        // starting from `mvbdu_true`; a closure entry whose
-                        // tuple has no value ends `aux2` with `mvbdu_true`
-                        // ("TO DO USE THE GUARDS" upstream) (17d2, uncommitted)
+                        // upstream's `aux`/`aux2` (9eab3046a): `acc_aux`, the
+                        // guards under which no closure entry proves the pair
+                        // parallel, starting from `mvbdu_true`; a closure
+                        // entry whose tuple has no value proves it under every
+                        // guard (`mvbdu_false`); the value is then "parallel,
+                        // or anything under `acc_aux`" (UB-164: the
+                        // disjunction over the entries of the base version;
+                        // upstream conjoined them) (17d2)
                         let mut e = e;
                         let mut acc_aux = mvbdu_true.clone();
                         for h in &closure_list {
@@ -456,7 +463,7 @@ impl ParallelBondsDomain {
                                     match map::find_option_without_logs(parameters, e, &tuple, store_value) {
                                         (e2, None) => {
                                             e = e2;
-                                            acc2 = mvbdu_true.clone();
+                                            acc2 = mvbdu_false.clone();
                                             break;
                                         }
                                         (e2, Some(mvbdu)) => {
@@ -470,8 +477,10 @@ impl ParallelBondsDomain {
                             }
                             acc_aux = acc2;
                         }
-                        let update_value = acc_aux;
                         let bdu_handler = ah::get_mvbdu_handler(dynamic).clone();
+                        let (e, bdu_handler, parallel) =
+                            pbt::add_first_variable_to_mvbdu(parameters, bdu_handler, e, true, &mvbdu_true);
+                        let (e, bdu_handler, update_value) = vb::mvbdu_or(parameters, bdu_handler, e, &parallel, &acc_aux);
                         // UB-154: when the second agent's site is not bound
                         // back, the first agent's partner is another agent:
                         // a non-parallel pair (upstream: nothing recorded, an

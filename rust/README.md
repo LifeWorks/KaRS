@@ -33,9 +33,9 @@ patches, the syntax-4 sanity checks), merged into `core/`
   ([docs/kars/performance.md](../docs/kars/performance.md)).
 
 Status (v0.1.0): the port is complete. Every tool is ported; of the 155
-recorded upstream bugs, 140 are fixed in Rust, 3 needed no change, 2 are
-not fixed by decision and 10 (new in upstream `9eab3046a`, but UB-170) are
-reproduced ([UPSTREAM_BUGS.md](../docs/rust-rewrite/UPSTREAM_BUGS.md)); the
+recorded upstream bugs, 150 are fixed in Rust, 3 needed no change and 2
+are not fixed by decision
+([UPSTREAM_BUGS.md](../docs/rust-rewrite/UPSTREAM_BUGS.md)); the
 full gate suite is green against the patched OCaml oracle. Phases 11–12
 froze the oracle into golden files and removed every OCaml tool from the
 Rust build; Phase 13 (13, a2cbf9958) added `cargo install`, the `dist`
@@ -310,8 +310,8 @@ Status (13, a2cbf9958).
 ## Differences from the OCaml tools
 
 Any difference that is not listed is a bug. The user-visible summary (the
-deviations DV-1 to DV-5, the fixed upstream bugs by effect, the bugs still
-reproduced, the upstream `.ref` files that no longer match) is
+deviations DV-1 to DV-5, the fixed upstream bugs by effect, the upstream
+`.ref` files that no longer match) is
 [docs/kars/compatibility.md](../docs/kars/compatibility.md). The full
 records: [`docs/rust-rewrite/DEVIATIONS.md`](../docs/rust-rewrite/DEVIATIONS.md)
 and [`docs/rust-rewrite/UPSTREAM_BUGS.md`](../docs/rust-rewrite/UPSTREAM_BUGS.md);

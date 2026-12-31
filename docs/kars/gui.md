@@ -163,10 +163,10 @@ Static analyses > "Enable incremental analysis" (**off by default**). Then:
   change.
 
 With the KappaSwitchman engine, the static-analysis views are computed in
-the app and do not show a rule disabled through the switchman, and the
-next simulation after an incremental parse runs the current chapter
-alone, as in KappaTools (upstream bug UB-168, reproduced by the Rust
-switchman).
+the app and do not show a rule disabled through the switchman. The next
+simulation after an incremental parse runs the whole patched project
+(KappaTools runs the current chapter alone: upstream bug UB-168, fixed in
+KaRS).
 
 ## Browser build
 

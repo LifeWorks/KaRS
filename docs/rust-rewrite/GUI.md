@@ -892,9 +892,9 @@ there). The egui app has the same features:
   summary), KaMoHa keeps KaSa's patched whole project
   (`Catalog::update_ast`, `ProjectOverwriteAst`); any other parse starts
   a new KaSa session (`INIT`). The simulation of the next `Start` is the
-  patched whole project (the switchman loads the KaSim agent with the
-  chapter alone: UB-168, reproduced by the Rust switchman, not by the
-  in-process engine).
+  patched whole project, in process and through the switchman (UB-168,
+  fixed in batch ub20: upstream's switchman loaded the KaSim agent with the
+  chapter alone).
 - **Non relational properties.** Upstream's views domain also lists its
   non relational properties among the refinement lemmas (the patch adds
   their signatures for new agents and sites, 050cc2ea3): the constraints
@@ -914,7 +914,8 @@ there). The egui app has the same features:
   sends `ProjectParse` with `force` false (upstream's 4th argument) and
   clears a current chapter set by an earlier `UpdateProject`.
 - **Non weakly reversible transitions.** Upstream 9eab3046a answers an
-  error once the analysis has run (UB-169); the engine (in process and
+  error once the analysis has run (UB-169, fixed in KaRS in batch ub20);
+  the engine (in process and
   for the `KappaSwitchman` engine) computes the warnings on a new KaSa
   session of the project (`views::Kasa::separating_transitions`), so the
   preference "Show non weakly reversible transitions" keeps working

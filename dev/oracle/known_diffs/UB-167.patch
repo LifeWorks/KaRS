@@ -1,0 +1,11 @@
+--- a/core/api/kasa_client.ml
++++ b/core/api/kasa_client.ml
+@@ -230,7 +230,7 @@
+       self#message request
+       >>= Api_common.result_bind_with_lwt ~ok:(fun x ->
+               (Public_data.conditionally_dead_agents_of_json
+-                 (fun a -> JsonUtil.to_int a)
++                 (fun a -> match a with `Assoc [ ("rule_id", n) ] -> JsonUtil.to_int n | _ -> JsonUtil.to_int a) (* UB-167: Ckappa_sig.rule_id_to_json *)
+                  (fun a -> JsonUtil.to_int a))
+                 x
+               |> Result_util.ok |> Lwt.return)

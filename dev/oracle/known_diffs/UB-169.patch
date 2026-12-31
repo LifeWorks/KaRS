@@ -1,0 +1,11 @@
+--- a/core/KaSa_rep/export/export.ml
++++ b/core/KaSa_rep/export/export.ml
+@@ -2065,7 +2065,7 @@
+         Remanent_parameters.set_compute_separating_transitions parameters true
+       in
+       let state' = set_parameters parameters' state in
+-      let state', _ = get_reachability_analysis state' in
++      let state', _ = compute_reachability_result _show_title state' in let state', _ = get_reachability_analysis state' in (* UB-169 *)
+       let state = set_parameters parameters state' in
+       match Remanent_state.get_separating_transitions state with
+       | Some l -> state, l

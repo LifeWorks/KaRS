@@ -1,6 +1,6 @@
 # Upstream KappaTools bugs found during the Rust rewrite (KaRS)
 
-Status (end of the rewrite, 2026-12-25; updated 2026-12-26 (ub155, 2117e3d42)): **141 entries; 136 fixed in Rust, 0 open, 3 with nothing to fix, 2 not fixed by decision, UB-104 and UB-156 (ub104, 222fed15f).** Fixed: every entry whose row below says "fixed in Rust" (commits from 7c8b2aa5a to 08ed64bb9, listed in PLAN.md §11, "After Phase 10"; UB-155, UB-154 and UB-130 in batch ub155 (2117e3d42)). Nothing to fix: UB-30 (not a bug any more: its cause was UB-18), UB-37 (Rust already equivalent to the fix) and UB-69 (not a bug). Not fixed by decision (ub104, 222fed15f): UB-104 (re-rated None after an audit: `site_test_bound` is not lost, and the only arcs it hides start from rules that can never apply, so the upstream output is the sound one; KaSa and KaSim evidence in its entry) and UB-156 (Low, latent: wrong id offsets in the dead-quark products of the influence map, reachable only through a UB-104 fix). Fixed in batch ub155 (ub155, 2117e3d42): UB-155 (Medium; KaStor's canonical form of a story was empty whenever two causes tied, so non-isomorphic stories were merged; exact canonical form), UB-154 (Medium; found live on the `Fst` side: a non-parallel pair dropped, so an unsound "always parallel" line; KaSim evidence for every changed line) with UB-130 (Low). The GitHub issue of UB-104 (#89) can be closed as "won't fix" with the evidence of its entry (ub104, 222fed15f) (UB-156 is #141); #115 (UB-130), #139 (UB-154) and #140 (UB-155) are closed; every other issue is closed. Triaged 2026-12-22 (severity, affected outputs, Rust location, complete fix, fix order). Added (17c, 856303c8f): UB-157 (High), UB-158 (Low), UB-159 (Cosmetic), UB-160 (Low), new in upstream 9eab3046a, reproduced in Rust, not fixed (main session decides; not reported upstream). Since (17d, 03f5753b6): 145 entries, 137 fixed in Rust: UB-157 fixed through the known-diff mechanism (`UB-157.patch`, line-neutral; the check is kept for counter tests in a rule's right-hand side); UB-158, UB-159, UB-160 still reproduced; no new entry in 17d. Added (17d2, 60f38573f): UB-161 (Low, fixed in Rust through `UB-161.patch`), UB-162 (Medium), UB-163 (Low) and UB-164 (Low), new in upstream 9eab3046a, reproduced (149 entries). Added (17e2, 7110648d3): UB-165 (Low) and UB-166 (Low), in the model-patch code of upstream 9eab3046a (`update file`, `PATCH`), reproduced (151 entries); the UB-47 fix now also covers `Common_static.remove_rule_list` (new in 9eab3046a), see UB-47. Upstream sync (17f, 7057a2bb6): UB-165 fixed and UB-166 fixed in part in Rust (known-diff patches); UB-167, UB-168 and UB-169 new, reproduced, not fixed. Phase 17g (17g, ef4540b87): **155 entries; 140 fixed in Rust, 3 with nothing to fix, 2 not fixed by decision (UB-104, UB-156), 10 reproduced and not fixed** (UB-158, UB-159, UB-160, UB-162, UB-163, UB-164, UB-167, UB-168, UB-169, UB-170); UB-166 fixed completely (the variables of the patched model in `Diff.fuse`); UB-170 (Low; KaStor dies in the GC on a malformed trace whose step refers to an agent id that is not allocated, unsafe negative index; base version too) new, reproduced as an error exit, not fixed.
+Status (end of the rewrite, 2026-12-25; updated 2026-12-26 (ub155, 2117e3d42)): **141 entries; 136 fixed in Rust, 0 open, 3 with nothing to fix, 2 not fixed by decision, UB-104 and UB-156 (ub104, 222fed15f).** Fixed: every entry whose row below says "fixed in Rust" (commits from 7c8b2aa5a to 08ed64bb9, listed in PLAN.md §11, "After Phase 10"; UB-155, UB-154 and UB-130 in batch ub155 (2117e3d42)). Nothing to fix: UB-30 (not a bug any more: its cause was UB-18), UB-37 (Rust already equivalent to the fix) and UB-69 (not a bug). Not fixed by decision (ub104, 222fed15f): UB-104 (re-rated None after an audit: `site_test_bound` is not lost, and the only arcs it hides start from rules that can never apply, so the upstream output is the sound one; KaSa and KaSim evidence in its entry) and UB-156 (Low, latent: wrong id offsets in the dead-quark products of the influence map, reachable only through a UB-104 fix). Fixed in batch ub155 (ub155, 2117e3d42): UB-155 (Medium; KaStor's canonical form of a story was empty whenever two causes tied, so non-isomorphic stories were merged; exact canonical form), UB-154 (Medium; found live on the `Fst` side: a non-parallel pair dropped, so an unsound "always parallel" line; KaSim evidence for every changed line) with UB-130 (Low). The GitHub issue of UB-104 (#89) can be closed as "won't fix" with the evidence of its entry (ub104, 222fed15f) (UB-156 is #141); #115 (UB-130), #139 (UB-154) and #140 (UB-155) are closed; every other issue is closed. Triaged 2026-12-22 (severity, affected outputs, Rust location, complete fix, fix order). Added (17c, 856303c8f): UB-157 (High), UB-158 (Low), UB-159 (Cosmetic), UB-160 (Low), new in upstream 9eab3046a, reproduced in Rust, not fixed (main session decides; not reported upstream). Since (17d, 03f5753b6): 145 entries, 137 fixed in Rust: UB-157 fixed through the known-diff mechanism (`UB-157.patch`, line-neutral; the check is kept for counter tests in a rule's right-hand side); UB-158, UB-159, UB-160 still reproduced; no new entry in 17d. Added (17d2, 60f38573f): UB-161 (Low, fixed in Rust through `UB-161.patch`), UB-162 (Medium), UB-163 (Low) and UB-164 (Low), new in upstream 9eab3046a, reproduced (149 entries). Added (17e2, 7110648d3): UB-165 (Low) and UB-166 (Low), in the model-patch code of upstream 9eab3046a (`update file`, `PATCH`), reproduced (151 entries); the UB-47 fix now also covers `Common_static.remove_rule_list` (new in 9eab3046a), see UB-47. Upstream sync (17f, 7057a2bb6): UB-165 fixed and UB-166 fixed in part in Rust (known-diff patches); UB-167, UB-168 and UB-169 new, reproduced, not fixed. Phase 17g (17g, ef4540b87): **155 entries; 140 fixed in Rust, 3 with nothing to fix, 2 not fixed by decision (UB-104, UB-156), 10 reproduced and not fixed** (UB-158, UB-159, UB-160, UB-162, UB-163, UB-164, UB-167, UB-168, UB-169, UB-170); UB-166 fixed completely (the variables of the patched model in `Diff.fuse`); UB-170 (Low; KaStor dies in the GC on a malformed trace whose step refers to an agent id that is not allocated, unsafe negative index; base version too) new, reproduced as an error exit, not fixed. Batch ub20 (2026-12-30, the user's decision: fix them in Rust only, nothing reported upstream): **155 entries; 150 fixed in Rust, 3 with nothing to fix, 2 not fixed by decision (UB-104, UB-156), none reproduced**: UB-158, UB-159, UB-160, UB-162, UB-163, UB-164, UB-167, UB-168 and UB-169 fixed through the known-diff mechanism (a line-neutral OCaml patch each, the oracle `runs/20/patched-20`); UB-170 counted as fixed in KaRS (its error exit, DV-5).
 
 The rewrite first reproduced OCaml bit for bit (PLAN.md, decision 2), so
 the Rust port reproduced every bug below *on purpose*, and a differential
@@ -2031,9 +2031,9 @@ known diff).
 - **Severity:** Low: bad message on invalid (or, with UB-157, valid) input.
 - **Affects:** KaSa (and KaSaAgent's parse of files) with syntax 4.
 - **OCaml:** `Cli_init.get_ast_from_list_of_files` lets the `Malformed_Decl` of `Klexer4.compile` (UB-157 and the other checks of `kparser4.mly`) escape; KaSa's main catches only `Syntax_Error`, so the process ends with `Fatal error: exception Kappa_data_structures.ExceptionDefn.Malformed_Decl(_)` (exit 2): no message, no location; the log stops after `Parsing m.ka...` (no `done`).
-- **Rust:** reproduced, `rust/crates/kasa/src/export.rs` `get_ast_from_list_of_files` (`ParseOutcome::MalformedDecl` -> `Fatal::Text`).
+- **Rust:** fixed, `rust/crates/kasa/src/export.rs` `get_ast_from_list_of_files` (`ParseOutcome::MalformedDecl`: the message and its location on stderr, exit 3, as a syntax error; not logged). Patch UB-158.patch (`export.ml` `compute_compilation`).
 - **Fix:** print the message and location as for `Syntax_Error` (`Pp.error`, exit 3).
-- **Status:** **not fixed (reproduced)** (17c, 856303c8f).
+- **Status:** **fixed** (ub20); before: not fixed (reproduced).
 - **Fix size:** S. **Depends on / group:** UB-157.
 
 ## UB-159: syntax 3 prints `adding init` for each `%init` of a working set (Cosmetic) (17c, 856303c8f)
@@ -2041,9 +2041,9 @@ known diff).
 - **Severity:** Cosmetic: a debug print on stdout.
 - **Affects:** every tool parsing syntax-3 files with a `%working_set` block holding `%init` lines.
 - **OCaml:** `core/grammar/kappaParser.mly`, rule `working_set: INIT init_with_guard working_set_newline`: `let () = print_endline "adding init" in` in the closure applied when the block is reduced; printed only when the whole file parses, before `done`.
-- **Rust:** reproduced, `rust/crates/kappa-grammar/src/parser3.rs` counts them, `driver::get_ast_from_list_of_files` logs the lines before `done`. The oracle (`dev/oracle/kappa_oracle.ml` `v3_start_rule`, `oracle_trace.ml`) sends stdout to /dev/null during a syntax-3 parse so that its JSON lines stay intact.
+- **Rust:** fixed, `rust/crates/kappa-grammar/src/parser3.rs` and `driver.rs` no longer count and log the prints. Patch UB-159.patch (`kappaParser.mly`). The oracle (`kappa_oracle.ml`, `oracle_trace.ml`) still sends stdout to /dev/null during a syntax-3 parse (harmless).
 - **Fix:** remove the print.
-- **Status:** **not fixed (reproduced)** (17c, 856303c8f).
+- **Status:** **fixed** (ub20); before: not fixed (reproduced).
 - **Fix size:** S.
 
 ## UB-160: the syntax-4 parser checks of unlocated sentences point at the whole file (Low) (17c, 856303c8f)
@@ -2051,9 +2051,9 @@ known diff).
 - **Severity:** Low: bad location.
 - **Affects:** the messages of the `kparser4.mly` checks (UB-157 and the others) for `%var`, `%obs`, the expression of `%init`, `%conflict`, `%sequential_bond`, `%config`, `%volume`.
 - **OCaml:** `get_pos_sentence` returns the position of the whole model (`e`, `Loc.of_pos (symbol_start_pos ()) (rhs_end_pos 2)` in the `model` action) for these sentences, and the checks of `%var`/`%obs` expressions use it, so KaSim prints `File "m.ka", lines 1-24, characters 0-0:`.
-- **Rust:** reproduced, `rust/crates/kappa-grammar/src/v4_checks.rs` `get_pos_sentence`.
+- **Rust:** fixed, `rust/crates/kappa-grammar/src/v4_checks.rs` `get_pos_sentence`: `%var`, `%obs` and `%init` are located at their expression (the only sentences whose checks used the position). Patch UB-160.patch (`kparser4.mly`).
 - **Fix:** locate `DECLARE`/`OBS` by their label, `INIT` by its mixture or expression.
-- **Status:** **not fixed (reproduced)** (17c, 856303c8f).
+- **Status:** **fixed** (ub20); before: not fixed (reproduced).
 - **Fix size:** S. **Depends on / group:** UB-157.
 
 ## UB-161: `Misc_sa.inter_list_with_and` returns a decreasing list (Low) (17d2, 60f38573f)
@@ -2071,9 +2071,9 @@ known diff).
 - **Severity:** Medium: the answer for such a path is the empty list of states, with a spurious warning.
 - **Affects:** KaSa's reachability analysis (views domain): `precondition_empty_pattern`, used by `maybe_reachable` (the influence-map refinement and the pattern queries).
 - **OCaml:** upstream 9eab3046a makes `build_bdu_test_pattern` collect only the agents with a new covering class in `?modified_agents` (an incremental filter). Its only caller, `precondition_empty_aux`, does not pass `modified_agents`, so every agent is skipped and the list is empty. The conjunction then stays `bdu_true`, `extensional_of_mvbdu` gives one empty assignment, which raises "state is empty", and the result is `Val []`.
-- **Rust:** reproduced, `rust/crates/kappa-reachability/src/views_domain.rs` `build_bdu_test_pattern` (with `modified_agents: None`) and `precondition_empty_aux`.
+- **Rust:** fixed, `rust/crates/kappa-reachability/src/views_domain.rs` `build_bdu_test_pattern`: without `modified_agents` every agent is kept. Patch UB-162.patch (`views_domain.ml`).
 - **Fix:** with no `modified_agents`, keep every agent (the behaviour before 9eab3046a).
-- **Status:** **not fixed (reproduced)** (17d2, 60f38573f).
+- **Status:** **fixed** (ub20); before: not fixed (reproduced).
 - **Fix size:** S. **Depends on / group:** none.
 
 ## UB-163: the fixpoint iteration stops at a permanently disabled rule (Low) (17d2, 60f38573f)
@@ -2081,9 +2081,9 @@ known diff).
 - **Severity:** Low: needs a `%working_set` whose rule is permanently disabled; then the analysis stops before the fixpoint (unsound: the rules still in the working list are never applied).
 - **Affects:** KaSa's reachability analysis (`Analyzer.main`).
 - **OCaml:** in the loop over `Domain.next_rule`, `if b then error, static, dynamic` (b: `rule_is_permanently_disabled_in_current_working_set`) returns from the recursive `aux` instead of calling `aux error dynamic` again.
-- **Rust:** reproduced, `rust/crates/kappa-reachability/src/analyzer.rs` `main` (`break`).
+- **Rust:** fixed, `rust/crates/kappa-reachability/src/analyzer.rs` `main` and `fixpoint` (`continue`). Patch UB-163.patch (`analyzer.ml`).
 - **Fix:** skip the rule and go on (`aux error dynamic`).
-- **Status:** **not fixed (reproduced)** (17d2, 60f38573f).
+- **Status:** **fixed** (ub20); before: not fixed (reproduced).
 - **Fix size:** S. **Depends on / group:** none.
 
 ## UB-164: the parallel-bonds closure conjoins its entries (Low) (17d2, 60f38573f)
@@ -2091,9 +2091,9 @@ known diff).
 - **Severity:** Low: lost precision (sound): a pair of bonds that the closure proved parallel gets no value.
 - **Affects:** KaSa's parallel-bonds domain (pairs of bonds, `--compute-potential-cycles`).
 - **OCaml:** upstream 9eab3046a turned the values of the domain into mvbdus over the guards. In `apply_gen`, the closure fold (`aux`/`aux2`, "TO DO USE THE GUARDS") now starts from `mvbdu_true` and conjoins `can_only_be_parallel_bond` (the parallel part of each stored value) over every matching closure entry, where the base version stopped at the first entry that proves the pair parallel (`if is_parallel_bond then true`). One entry that is not parallel then makes the conjunction empty; an entry with no stored value resets it to `mvbdu_true`. On `tests/integration/scc/scc4/scc4.ka` the line `R(y[z.R],z[y.R]) => [ ... ]` is gone and `--compute-potential-cycles` reports `(R,z)--(R,y)`, which the base version (with the UB-154 fix) excluded. The patched OCaml (with `UB-154.patch`) prints the same.
-- **Rust:** reproduced, `rust/crates/kappa-reachability/src/parallel_bonds.rs` (`apply_gen`); `kasa/tests/ub154_parallel_bonds.rs` `ub154_closure_keeps_the_dimer_precision` now pins the upstream output.
+- **Rust:** fixed, `rust/crates/kappa-reachability/src/parallel_bonds.rs`: `can_only_be_parallel_bond` gives the guards under which an entry's value can be non-parallel (first variable false, projected away), the closure fold conjoins them (an entry without a value: `mvbdu_false`), and the update is "parallel, or anything under those guards": the disjunction over the entries of the base version. `kasa/tests/ub154_parallel_bonds.rs` `ub154_closure_keeps_the_dimer_precision` pins the base output again (no potential polymer on scc4). Patch UB-164.patch (`parallel_bonds.ml`, on top of UB-154.patch).
 - **Fix:** a disjunction over the entries (the guards under which one entry proves the pair parallel), as in the base version.
-- **Status:** **not fixed (reproduced)** (17d2, 60f38573f). The cause is read from the code; not yet confirmed by a patched build.
+- **Status:** **fixed** (ub20); before: not fixed (reproduced).
 - **Fix size:** S. **Depends on / group:** UB-154.
 
 ## UB-165: `project_keep_only` repeats itself on a patched mvbdu (Low) (17e2, 7110648d3)
@@ -2121,9 +2121,9 @@ known diff).
 - **Severity:** Low: the KappaSwitchman dies (the agents with it) on a `CONDITIONALLY_DEAD_AGENTS` request whose answer has an agent occurring in a rule; the GUI's constraints subtab asks for it.
 - **Affects:** KappaSwitchman (`switchman_client`, through `Kasa_client`), every client decoding the answer with `Public_data.conditionally_dead_agents_of_json JsonUtil.to_int JsonUtil.to_int`.
 - **OCaml:** upstream 9eab3046a made the agent kinds of the conditionally dead agents generic (`('rule, 'var) agent_kind`); KaSa (`export.ml`) writes the rule ids of their origins with `Ckappa_sig.rule_id_to_json`, an object `{"rule_id": n}`, while the clients read them with `JsonUtil.to_int`, which raises `Yojson.Basic.Util.Type_error ("Not a correct `int`: couldn't import from json.", _)`; the switchman does not catch it: `Fatal error: exception Yojson.Basic.Util.Type_error(...)`. Found by `switchman_compare.py` (17f, session `random-1111003462`).
-- **Rust:** reproduced: `rust/crates/kappa-kasa/src/public_data_json.rs` `conditionally_dead_agents_of_json_gen(_, true)` (the clients' strict reader), used by the switchman (`rust/crates/switchman/src/lib.rs`); KaSa keeps writing `{"rule_id": n}`.
+- **Rust:** fixed, `rust/crates/switchman/src/lib.rs` reads the answer with `conditionally_dead_agents_of_json` (an integer or `{"rule_id": n}`), and still writes integers. Patch UB-167.patch (`kasa_client.ml`).
 - **Fix:** read the rule ids with `Ckappa_sig.rule_id_of_json` in the clients (or write them as integers).
-- **Status:** **not fixed (reproduced)** (17f, 7057a2bb6).
+- **Status:** **fixed** (ub20); before: not fixed (reproduced).
 - **Fix size:** S.
 
 ## UB-168: an incremental parse loads the simulator with the current chapter alone (Medium) (17f, 7057a2bb6)
@@ -2131,9 +2131,9 @@ known diff).
 - **Severity:** Medium: after an edit of the current chapter (kappy `update_model_*` then `project_parse()`, the GUI's edit with incremental analysis on) the simulation runs a different model from the one the user has, silently.
 - **Affects:** KappaSwitchman `ProjectParse` (`kappaswitchman_agents_client.ml` `project_parse`), kappy, the old GUI.
 - **OCaml:** `Kfiles.parse` with a patched AST and a current chapter parses that file only and returns `(compil, Some file)`; `project_parse` gives that partial `compil` to `secret_simulation_load` (the KaSim agent) before patching KaSa with it and overwriting KaMoHa's AST with KaSa's whole patched project (`project_overwrite_ast`). The KaSim agent never gets the patched whole project. Probe (runs/17/f/probe/ub168.py, PBS 377505): `sig.ka` (`%agent`, `%init`, `%obs`) and `rules.ka` the current chapter; after an update of `rules.ka` and `project_parse()` the simulation's plot legend is `['[T]']` (no observable), on the OCaml and on the Rust stack.
-- **Rust:** reproduced (`rust/crates/switchman/src/lib.rs` `project_parse`: `SimulationLoad` with the parse). The GUI's in-process engine (`kappa-gui-core` `Engine::update`) simulates KaSa's patched whole project instead (documented in GUI.md).
+- **Rust:** fixed, `rust/crates/switchman/src/lib.rs` (`after_parse`, the `Patch` continuation, `moha_filled`, `sim_filled`): after a patch, the KaSim agent is loaded once `ProjectOverwriteAst` has answered, with KaSa's patched whole project; without a patch the load is posted first, as before. Patch UB-168.patch (`kappaswitchman_agents_client.ml`).
 - **Fix:** load the KaSim agent after `project_overwrite_ast`, with the overwritten whole AST.
-- **Status:** **not fixed (reproduced)** (17f, 7057a2bb6).
+- **Status:** **fixed** (ub20); before: not fixed (reproduced).
 - **Fix size:** S.
 
 ## UB-169: the non weakly reversible transitions need a fresh analysis (Medium) (17f, 7057a2bb6)
@@ -2141,9 +2141,9 @@ known diff).
 - **Severity:** Medium: the editor's warnings "Rule ... may induce non weakly reversible events" are never shown in the old UI (it asks for the dead rules first); KaSaAgent answers an error.
 - **Affects:** KaSaAgent `NON_WEAKLY_REVERSIBLE_TRANSITIONS` (and KaSa's `get_separating_transitions` after any other reachability result); the KaSa CLI is not affected (it computes them in its first analysis when asked).
 - **OCaml:** `export.ml` `compute_separating_transitions` sets `compute_separating_transitions` in the parameters and calls `get_reachability_analysis`; the base version called `compute_reachability_result` first, which reran the analysis with the parameter; upstream 9eab3046a dropped that call (and turned the former `assert false` into a warning), so a memoized analysis without separating transitions is returned and the answer is `warn ... "Reachability analysis has not filled separating transisitions" Exit []`. Probe (runs/17/f/probe/ub169.py, PBS 377533): through KappaSwitchman, `DEAD_RULES` then `NON_WEAKLY_REVERSIBLE_TRANSITIONS`: the base OCaml stack answers the transition of rule `'p'`, the 9eab3046a OCaml stack and the Rust stack the error; asked first, all three answer the transition.
-- **Rust:** reproduced (`rust/crates/kasa/src/export_api.rs`). The GUI (kappa-gui-core) computes its "non weakly reversible" warnings on a new KaSa session of the project (`views::Kasa::separating_transitions`), in process and for the `KappaSwitchman` engine.
+- **Rust:** fixed, `rust/crates/kasa/src/export_api.rs` `get_separating_transitions` calls `compute_reachability_result` before `get_reachability_analysis`, as the base version did. Patch UB-169.patch (`export.ml`).
 - **Fix:** call `compute_reachability_result` again before `get_reachability_analysis` (the base version), or recompute when the memoized result has no separating transitions.
-- **Status:** **not fixed (reproduced)** (17f, 7057a2bb6).
+- **Status:** **fixed** (ub20); before: not fixed (reproduced).
 - **Fix size:** S.
 
 ## UB-170: a malformed trace corrupts KaStor's heap (Low) (17g)
@@ -2153,7 +2153,7 @@ known diff).
 - **OCaml:** `core/cflow/blackboard.ml` `import` fills each predicate's column with `PB.A.set array seid info` counting `seid` down from `size - 2` over the predicate's event list (`aux2`); when the list holds more events than the column's size, as on this trace, the index goes below 0. `PB.A` is `Mods.DynArray` (`core/dataStructures/dynamicArray.ml`, `set`: `if length a > i then G.set ...`, true for every negative `i`) on `LargeArray`, whose `get`/`set` are `Array.unsafe_get`/`Array.unsafe_set` (`core/dataStructures/largeArray.ml` lines 63-76): the write lands before the array, on its header or the previous block. What follows depends on the heap: on n102 every run (60 of 60, PBS 377640, patched-17f and the unpatched 9eab3046a build) segfaults in the major GC (`do_some_marking`, `major_gc.c:713`, called from `Blackboard.import`'s `aux1`, `blackboard.ml:974`; gdb backtrace in the job log); on other nodes OCaml sometimes goes on and raises `Invalid_argument("index out of bounds")` later, as Rust does, which made `malformed_traces_match` intermittent (the new-corpus class of the sync gates since 17d2). The same unchecked accessors are UB-144's (KaMoHa's negative file positions).
 - **Rust:** not reproduced, not emulated (DEVIATIONS.md DV-5, item 6): `kappa-cflow/src/blackboard_generation.rs` `aset` ignores a write at a negative index and `aget` reads the default there, and the run ends with `Invalid_argument("index out of bounds")` (exit 2) at a later checked access. `malformed_traces_match` does not compare a case whose OCaml run died of a signal while the Rust run did not (`compare_gen` with `ocaml_crash_ok`, `Outcome::CrashOcaml`, noted as `OCAML CRASH (UB-170, not compared)`); every other mutant is still compared byte for byte.
 - **Fix:** make `DynArray.get`/`set` raise `Invalid_argument` for `i < 0` (or use the checked `Array.get`/`set` in `LargeArray`), as UB-144 proposes; and reject a trace whose predicate event lists disagree with the step counts.
-- **Status:** **not fixed (outcome not reproducible; Rust deviates as for UB-144)** (17g).
+- **Status:** **fixed in KaRS** (ub20): the Rust tools never corrupt memory on such a trace; they exit with an error (DV-5). No OCaml patch: the OCaml outcome is not reproducible, so the gates do not compare these cases (`malformed_traces_match`).
 - **Fix size:** S. **Depends on / group:** UB-144 (the same accessors).
 
 ## Not bugs (recorded so they are not "fixed" by mistake)

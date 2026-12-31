@@ -166,7 +166,8 @@ enum SaTarget {
     Init(usize),
     Locator(usize),
     /// `project_parse` of a patched project (17f): `patch_static_analyser
-    /// filename out >>= ... project_overwrite_ast`, then the locators
+    /// filename out >>= ... project_overwrite_ast`, then the simulation load
+    /// of the overwritten AST (UB-168), then the locators
     Patch(usize),
 }
 
@@ -372,9 +373,15 @@ pub struct Switchman {
     /// (`[id,["ProjectParse",...] junk`): they go on in the background
     bg: Vec<(usize, kappa_terms::pattern::SharingLevel, Overwrites)>,
     /// KaMoHa requests whose answer goes on in a continuation: the slot of
-    /// `project_overwrite_ast`'s answer, and the locators slot of its
-    /// `project_parse` (17f)
-    moha_cont: HashMap<usize, usize>,
+    /// `project_overwrite_ast`'s answer, the locators slot of its
+    /// `project_parse` (17f) and the simulation load to post then (UB-168)
+    moha_cont: HashMap<usize, (usize, Option<Vec<u8>>)>,
+    /// the pattern sharing and the overwrites of a patched `project_parse`
+    /// (by its locators slot), for its simulation load (UB-168)
+    patch_load: HashMap<usize, (kappa_terms::pattern::SharingLevel, Overwrites)>,
+    /// simulation loads whose answer goes on to the locators of a patched
+    /// `project_parse` (by the load's slot) (UB-168)
+    sim_cont: HashMap<usize, usize>,
 }
 
 /// The handles of `kappaswitchman_mpi.ml` (how an answer is written)
@@ -421,6 +428,8 @@ impl Switchman {
             current_id: None,
             bg: Vec::new(),
             moha_cont: HashMap::new(),
+            patch_load: HashMap::new(),
+            sim_cont: HashMap::new(),
         }
     }
 
@@ -466,10 +475,11 @@ impl Switchman {
     }
 
     /// `project_overwrite_ast` posted as the continuation of a patch: its
-    /// answer then goes on to the locators of `locators`
-    fn moha_then(&mut self, request: &[u8], locators: usize) {
+    /// answer then goes on to the simulation load `load` (UB-168) and the
+    /// locators of `locators`
+    fn moha_then(&mut self, request: &[u8], locators: usize, load: Option<Vec<u8>>) {
         let s = self.new_slot();
-        self.moha_cont.insert(s, locators);
+        self.moha_cont.insert(s, (locators, load));
         if self.is_running() {
             let mut m = format!("[{},", self.moha_id).into_bytes();
             m.extend_from_slice(request);
@@ -487,13 +497,38 @@ impl Switchman {
     /// A KaMoHa answer came into slot `s`: the continuation waiting for it
     /// (`process_kasa_locator` of a patched `project_parse`)
     fn moha_filled(&mut self, s: usize) {
-        let Some(locators) = self.moha_cont.remove(&s) else { return };
+        let Some((locators, load)) = self.moha_cont.remove(&s) else { return };
         match self.slots[s].take() {
             Some(Err(e)) => {
                 self.kasa_locator = Vec::new();
                 self.slots[locators] = Some(Err(e));
             }
-            _ => self.locator_request(locators),
+            _ => match load {
+                // UB-168: the simulation loads the overwritten AST
+                Some(req) => {
+                    let l = self.sim(&req);
+                    self.sim_cont.insert(l, locators);
+                    self.sim_filled(l);
+                }
+                None => self.locator_request(locators),
+            },
+        }
+    }
+
+    /// A KaSim answer came into slot `s` (or not yet): the locators waiting
+    /// for the simulation load of a patched `project_parse` (UB-168)
+    fn sim_filled(&mut self, s: usize) {
+        if self.slots[s].is_none() {
+            return;
+        }
+        let Some(locators) = self.sim_cont.remove(&s) else { return };
+        let Some(r) = self.slots[s].take() else { return };
+        match sim_result(b"SimulationLoad", r) {
+            Err(e) => {
+                self.kasa_locator = Vec::new();
+                self.slots[locators] = Some(Err(e));
+            }
+            Ok(_) => self.locator_request(locators),
         }
     }
 
@@ -726,6 +761,7 @@ impl Switchman {
         let Some(id) = id else { return Err(lb.atd("Missing record field id").to_ocaml()) };
         if let Some(s) = self.sim_box.remove(&id) {
             self.slots[s] = Some(data);
+            self.sim_filled(s);
         }
         Ok(())
     }
@@ -787,6 +823,7 @@ impl Switchman {
             // (an exception fails the chain), then project_overwrite_ast
             SaTarget::Patch(s) => match out {
                 Err(e) => {
+                    self.patch_load.remove(&s);
                     self.kasa_locator = Vec::new();
                     self.slots[s] = Some(Err(e));
                 }
@@ -795,13 +832,21 @@ impl Switchman {
                         let mut r = b"[\"ProjectOverwriteAst\",".to_vec();
                         r.extend(cbytes(&ast));
                         r.push(b']');
-                        self.moha_then(&r, s);
+                        let load = self
+                            .patch_load
+                            .remove(&s)
+                            .map(|(sharing, ov)| sim_load_request(&compil_to_json_string(&ast), sharing, &ov));
+                        self.moha_then(&r, s, load);
                     }
                     Err(e) => {
+                        self.patch_load.remove(&s);
                         self.slots[s] = Some(Err((Errs::Raw(ocaml_compat::ostr::into_bytes(jexn(e).to_ocaml())), "FATAL")))
                     }
                 },
-                Ok(_) => self.locator_request(s),
+                Ok(_) => {
+                    self.patch_load.remove(&s);
+                    self.locator_request(s)
+                }
             },
             SaTarget::Locator(s) => {
                 let r = match out {
@@ -959,7 +1004,10 @@ impl Switchman {
     /// `project_parse` once the AST came: the load and the KaSa locators
     /// are started (their slots); with `patch_file`, the AST is the current
     /// chapter only: the static analysis is patched (and KaMoHa's AST
-    /// replaced by the patched one) instead of started again
+    /// replaced by the patched one) instead of started again, and the
+    /// simulation loads the patched whole project after that (UB-168:
+    /// upstream loaded the current chapter alone; the load slot is then
+    /// filled at once)
     fn after_parse(
         &mut self,
         out: &ParsingCompil,
@@ -967,26 +1015,17 @@ impl Switchman {
         sharing: kappa_terms::pattern::SharingLevel,
         overwrites: &[(String, kappa_ds::nbr::Nbr)],
     ) -> (usize, usize) {
-        // secret_simulation_load (posted first)
         let ast = compil_to_json_string(out);
-        let mut req = String::from("[\"SimulationLoad\",{\"pattern_sharing\":");
-        sharing.to_json().write(&mut req);
-        req.push_str(",\"ast\":");
-        req.push_str(&ast);
-        req.push_str(",\"variable_overwritten\":[");
-        for (i, (n, v)) in overwrites.iter().enumerate() {
-            if i > 0 {
-                req.push(',');
+        let (load, locators) = match patch_file {
+            Some(_) => {
+                let load = self.new_slot();
+                let locators = self.new_slot();
+                self.patch_load.insert(locators, (sharing, overwrites.to_vec()));
+                (self.fill(load, ok(V::Raw(b"null".to_vec()))), locators)
             }
-            req.push('[');
-            Json::String(n.clone()).write(&mut req);
-            req.push(',');
-            v.to_yojson().write(&mut req);
-            req.push(']');
-        }
-        req.push_str("]}]");
-        let load = self.sim(&ocaml_compat::ostr::into_bytes(req));
-        let locators = self.new_slot();
+            // secret_simulation_load (posted first)
+            None => (self.sim(&sim_load_request(&ast, sharing, overwrites)), self.new_slot()),
+        };
         match patch_file {
             Some(filename) => {
                 // Kasa_client.patch_static_analyser: `List [`String "PATCH";
@@ -1194,10 +1233,11 @@ impl Switchman {
             ),
             "CONDITIONALLY_DEAD_AGENTS" => Kasa(
                 Box::new(|x| {
-                    // UB-167: the rule ids read as integers (KaSa writes them
-                    // as `{"rule_id": n}` here: the switchman dies)
+                    // the rule ids that KaSa writes as `{"rule_id": n}` are
+                    // read as KaSa reads them (UB-167: upstream's client read
+                    // integers only, and the switchman died)
                     Ok(V::Raw(jbytes(&pj::conditionally_dead_agents_to_json_gen(
-                        &pj::conditionally_dead_agents_of_json_gen(x, true)?,
+                        &pj::conditionally_dead_agents_of_json(x)?,
                         false,
                     ))))
                 }),
@@ -1548,6 +1588,27 @@ fn sim_result(expected: &[u8], r: Res<V>) -> Res<V> {
         }
         o => o,
     }
+}
+
+/// `secret_simulation_load patternSharing ast overwrites`'s request
+fn sim_load_request(ast: &str, sharing: kappa_terms::pattern::SharingLevel, overwrites: &[(String, kappa_ds::nbr::Nbr)]) -> Vec<u8> {
+    let mut req = String::from("[\"SimulationLoad\",{\"pattern_sharing\":");
+    sharing.to_json().write(&mut req);
+    req.push_str(",\"ast\":");
+    req.push_str(ast);
+    req.push_str(",\"variable_overwritten\":[");
+    for (i, (n, v)) in overwrites.iter().enumerate() {
+        if i > 0 {
+            req.push(',');
+        }
+        req.push('[');
+        Json::String(n.clone()).write(&mut req);
+        req.push(',');
+        v.to_yojson().write(&mut req);
+        req.push(']');
+    }
+    req.push_str("]}]");
+    ocaml_compat::ostr::into_bytes(req)
 }
 
 /// `Btype.hash_variant`

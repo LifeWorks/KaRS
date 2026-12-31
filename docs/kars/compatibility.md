@@ -49,38 +49,23 @@ gates still check the fixed tools strictly, against OCaml tools patched
 with the same fixes
 ([docs/rust-rewrite/KNOWN_DIFFS.md](../rust-rewrite/KNOWN_DIFFS.md)).
 
-State at upstream `9eab3046a` (Phase 17g): UPSTREAM_BUGS.md has 155
-entries.
+State at upstream `9eab3046a` (batch ub20, 2026-12-30): UPSTREAM_BUGS.md
+has 155 entries.
 
-- **140 fixed in KaRS.** Many have no visible effect (latent bugs, debug
+- **150 fixed in KaRS.** Many have no visible effect (latent bugs, debug
   outputs, error logs). The table below lists them by effect.
 - **3 need no change**: UB-30 (its cause was UB-18), UB-37 (already
   equivalent in Rust) and UB-69 (not a bug).
 - **2 not fixed by decision**: UB-104 (the upstream output is the sound
   one) and UB-156 (latent, reachable only through a UB-104 fix).
-- **10 reproduced, not fixed**, all new in upstream `9eab3046a` except
-  UB-170. KaRS behaves as the OCaml tools do:
-
-  | Bug | Severity | Problem |
-  |---|---|---|
-  | UB-158 | Low | KaSa on a syntax-4 file that fails the new parser checks stops with an uncaught `Malformed_Decl`, without a message or location. |
-  | UB-159 | Cosmetic | With syntax 3, each `%init` of a `%working_set` block prints `adding init` on stdout. |
-  | UB-160 | Low | The syntax-4 checks of `%var`, `%obs`, `%init` expressions, `%conflict` and `%config` are located at the whole file. |
-  | UB-162 | Medium | KaSa reachability (views domain): the precondition of a path without steps never tests the pattern. |
-  | UB-163 | Low | KaSa reachability stops at the first rule of the working list that is disabled in the current working set. |
-  | UB-164 | Low | KaSa reachability (pairs of bonds): the closure no longer proves a pair parallel when another entry does not. |
-  | UB-167 | Low | `CONDITIONALLY_DEAD_AGENTS` kills the switchman when an agent occurs in a rule. |
-  | UB-168 | Medium | After an incremental parse, the switchman loads the KaSim agent with the current chapter alone. |
-  | UB-169 | Medium | KaSaAgent's `NON_WEAKLY_REVERSIBLE_TRANSITIONS` answers an error once the reachability analysis has run (the GUI computes the transitions itself). |
-  | UB-170 | Low | KaStor on a malformed trace corrupts the heap in OCaml; KaRS exits with an error (DV-5). |
+- The last ten (nine new in upstream `9eab3046a`, and UB-170) were fixed
+  in KaRS only, in batch ub20; the OCaml tools still have them.
 
 UPSTREAM_BUGS.md has the current state, the severity, the cause and the
 fix of every entry.
 
 ### Fixed upstream bugs, by effect
 
-| Bug | Tool | Effect of the fix |
-|---|---|---|
 | Bug | Tool | Effect of the fix |
 |---|---|---|
 | UB-1, UB-9 | KaSim and agents | `ValMap` double rotations lost weights, so rule instances of unary-rate rules were drawn with the wrong probabilities. Trajectories of models with unary-rate rules change. |
@@ -152,14 +137,26 @@ fix of every entry.
 | UB-157 | KaSim, KaSa, KaDE and agents (syntax 4) | Upstream `9eab3046a` rejected every counter value of a `%init`, `%var`, `%obs`, `%plot`, perturbation mixture or rule right-hand side ("Counter should not be tested in the rhs of a rule."), so counter models no longer loaded. KaRS keeps the check only for counter tests in a rule's right-hand side. Fixed in Phase 17d (03f5753b6). |
 | UB-161 | KaSa reachability (views domain) | The intersection of guarded state lists came out decreasing, so the chained intersection of a precondition dropped common states. Fixed in Phase 17d2 (60f38573f). |
 | UB-165, UB-166 | KaSaIncremental `update file`, KaSaAgent `PATCH` | After a model patch, the reachability analysis could die with `Stack overflow` (UB-165), and an influence-map request after a patch with fewer `%var` or `%obs` declarations killed the agent (UB-166). Fixed in Phases 17f (7057a2bb6) and 17g (ce6c83265). |
+| UB-158 | KaSa (syntax 4) | A model that failed the syntax-4 parser checks made KaSa stop with an uncaught `Malformed_Decl`, without a message. KaSa now prints the message and its location, as for a syntax error, and exits with code 3. Fixed in batch ub20. |
+| UB-159 | every tool (syntax 3) | Each `%init` of a `%working_set` block printed `adding init` on standard output. The print is gone. Fixed in batch ub20. |
+| UB-160 | every tool (syntax 4) | The syntax-4 checks of `%var`, `%obs` and `%init` expressions pointed at the whole file (`lines 1-N`). They now point at the expression. Fixed in batch ub20. |
+| UB-162 | KaSa reachability (views domain) | The precondition of a path without steps never tested the pattern (an empty answer and a spurious warning), which weakened the influence-map refinement and the pattern queries. Fixed in batch ub20. |
+| UB-163 | KaSa reachability | With a `%working_set`, the analysis stopped at the first rule of the working list that was permanently disabled, before the fixpoint (unsound). The rule is now skipped. Fixed in batch ub20. |
+| UB-164 | KaSa pairs of bonds (`--compute-potential-cycles`) | One closure entry that did not prove a pair of bonds parallel cancelled the others, so pairs lost their value and spurious potential polymers appeared (for example on `scc4`). Fixed in batch ub20. |
+| UB-167 | KappaSwitchman (GUI constraints, kappy) | A `CONDITIONALLY_DEAD_AGENTS` request whose answer had an agent occurring in a rule killed the switchman and its agents. Fixed in batch ub20. |
+| UB-168 | KappaSwitchman (GUI, kappy) | After an incremental parse of the current chapter, the simulator was loaded with that chapter alone, so the simulation silently ran another model. It now loads the whole patched project. Fixed in batch ub20. |
+| UB-169 | KaSaAgent, KappaSwitchman | `NON_WEAKLY_REVERSIBLE_TRANSITIONS` answered an error once another reachability result had been asked for. Fixed in batch ub20. |
+| UB-170 | KaStor | On a malformed trace OCaml corrupts its heap; KaRS exits with an error (DV-5). |
 
 Because of these fixes, some upstream integration tests no longer match
 their `.ref` files when you run them with the KaRS tools: for example the
 trajectories of `tests/integration/simulation/{distance_unary_a_bn_c,mixture_and_intervention,overlapping_unaries}`
 (UB-1), the time of a warning in `cflows/abc/output/error.log.ref`
 (UB-22), the counter values of two `counter_perturbation.ka.ref`
-snapshots (UB-150), and the `- alpha-conversion` lines of the
-`cflows/*/output/LOG.ref` files (UB-75). Those `.ref` files hold the
+snapshots (UB-150), the `- alpha-conversion` lines of the
+`cflows/*/output/LOG.ref` files (UB-75), KaSa's uncaught exception in
+two `error.log.ref` files (UB-158), and the pairs of bonds of `scc/scc4`,
+`scc/scc5` and three `incremental` tests (UB-164). Those `.ref` files hold the
 outputs of the unfixed OCaml tools and are left unchanged on purpose
 ([docs/rust-rewrite/TESTING.md](../rust-rewrite/TESTING.md), "Upstream
 `.ref` files", has the full count).

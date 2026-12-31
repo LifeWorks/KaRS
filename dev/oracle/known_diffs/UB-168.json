@@ -1,0 +1,15 @@
+{
+  "ub": "UB-168",
+  "status": "fixed",
+  "commit": "",
+  "summary": "Upstream 9eab3046a: after an incremental parse (Kfiles.parse returns the current chapter only, with its file), Kappaswitchman_agents_client.project_parse loads the KaSim agent with that partial compil, before patching KaSa with it and overwriting KaMoHa's AST with KaSa's whole patched project: the simulation runs the current chapter alone. Fixed: after a patch, the KaSim agent is loaded after project_overwrite_ast, with the overwritten whole AST (UB-168.patch, kappaswitchman_agents_client.ml, line-neutral); Rust switchman lib.rs after_parse, the Patch continuation, moha_filled and sim_filled. Strict.",
+  "oracle_patch": "UB-168.patch",
+  "patched_oracle": {
+    "tools": [
+      "KappaSwitchman"
+    ],
+    "mode": "strict",
+    "env": "KNOWN_DIFFS_PATCHED_BIN"
+  },
+  "rules": []
+}

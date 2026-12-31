@@ -599,15 +599,14 @@ pub fn main(
                     lfprintf!(&log, "\tApplying %s:", rule_id_string);
                     loggers::print_newline(&log);
                 }
-                // a permanently disabled rule stops the iteration
-                // (9eab3046a; UB-163: upstream returns instead of going on
-                // with the next rule) (17d2, uncommitted)
+                // a permanently disabled rule is skipped (9eab3046a; UB-163:
+                // upstream stopped the iteration there) (17d2)
                 let (e, b) = kappa_kasa::frontend::cckappa_sig::rule_is_permanently_disabled_in_current_working_set(
                     parameters, error, rule_id, &compil,
                 );
                 error = e;
                 if b {
-                    break;
+                    continue;
                 }
                 let (e, is_enabled) = a.is_enabled(error, rule_id);
                 error = e;
@@ -826,13 +825,13 @@ impl Analyzer {
                         lfprintf!(&log, "\tApplying %s:", rule_id_string);
                         loggers::print_newline(&log);
                     }
-                    // UB-163: a permanently disabled rule stops the iteration
+                    // a permanently disabled rule is skipped (UB-163)
                     let (e, b) = kappa_kasa::frontend::cckappa_sig::rule_is_permanently_disabled_in_current_working_set(
                         parameters, error, rule_id, compil,
                     );
                     error = e;
                     if b {
-                        break;
+                        continue;
                     }
                     let (e, is_enabled) = self.is_enabled(error, rule_id);
                     error = e;

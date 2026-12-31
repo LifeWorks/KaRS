@@ -1,0 +1,15 @@
+{
+  "ub": "UB-167",
+  "status": "fixed",
+  "commit": "",
+  "summary": "Upstream 9eab3046a made the agent kinds of the conditionally dead agents generic; KaSa writes the rule ids of their origins with Ckappa_sig.rule_id_to_json ({\"rule_id\": n}), while Kasa_client.get_conditionally_dead_agents reads them with JsonUtil.to_int, which raises Type_error: the KappaSwitchman dies (the agents with it) on a CONDITIONALLY_DEAD_AGENTS request whose answer has an agent occurring in a rule. Fixed: the client reads {\"rule_id\": n} as well as an integer (UB-167.patch, kasa_client.ml, line-neutral); Rust switchman lib.rs reads the answer with kappa-kasa public_data_json conditionally_dead_agents_of_json. Strict.",
+  "oracle_patch": "UB-167.patch",
+  "patched_oracle": {
+    "tools": [
+      "KappaSwitchman"
+    ],
+    "mode": "strict",
+    "env": "KNOWN_DIFFS_PATCHED_BIN"
+  },
+  "rules": []
+}

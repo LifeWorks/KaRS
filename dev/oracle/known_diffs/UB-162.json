@@ -1,0 +1,20 @@
+{
+  "ub": "UB-162",
+  "status": "fixed",
+  "commit": "",
+  "summary": "Upstream 9eab3046a: Views_domain.build_bdu_test_pattern collects only the agents with a new covering class in ?modified_agents, and keeps no agent without it; its only caller, precondition_empty_aux (maybe_reachable: the influence-map refinement and the pattern queries), passes no modified_agents, so the test of a path without steps never tests the pattern (one empty assignment, a spurious 'state is empty' warning). Fixed: without modified_agents every agent is kept, as before 9eab3046a (UB-162.patch, views_domain.ml, line-neutral); Rust kappa-reachability views_domain.rs build_bdu_test_pattern. Part of the patched KaSa (patched_kasa), strict.",
+  "oracle_patch": "UB-162.patch",
+  "patched_kasa": true,
+  "patched_oracle": {
+    "tools": [
+      "KaSa",
+      "KaSaAgent",
+      "KaSaIncremental",
+      "oracle_kasa_reachability",
+      "oracle_kasa_influence"
+    ],
+    "mode": "strict",
+    "env": "KNOWN_DIFFS_PATCHED_BIN"
+  },
+  "rules": []
+}

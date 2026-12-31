@@ -1,0 +1,18 @@
+{
+  "ub": "UB-158",
+  "status": "fixed",
+  "commit": "",
+  "summary": "Upstream 9eab3046a: the Malformed_Decl of the syntax-4 parser checks (kparser4.mly, UB-157 and the others) escapes Klexer4.compile and Cli_init.get_ast_from_list_of_files; KaSa's compute_compilation only logs and re-raises it, so KaSa (and KaSaAgent, KaSaIncremental on files) ends with 'Fatal error: exception Kappa_data_structures.ExceptionDefn.Malformed_Decl(_)' (exit 2), without message or location. Fixed: compute_compilation prints it as a syntax error (Pp.error, the message and its location on stderr) and exits 3 (UB-158.patch, export.ml, line-neutral); Rust kasa export.rs get_ast_from_list_of_files. Part of the patched KaSa (patched_kasa), strict.",
+  "oracle_patch": "UB-158.patch",
+  "patched_kasa": true,
+  "patched_oracle": {
+    "tools": [
+      "KaSa",
+      "KaSaAgent",
+      "KaSaIncremental"
+    ],
+    "mode": "strict",
+    "env": "KNOWN_DIFFS_PATCHED_BIN"
+  },
+  "rules": []
+}

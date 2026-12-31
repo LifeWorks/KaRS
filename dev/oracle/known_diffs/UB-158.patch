@@ -1,0 +1,11 @@
+--- a/core/KaSa_rep/export/export.ml
++++ b/core/KaSa_rep/export/export.ml
+@@ -311,7 +311,7 @@
+                ( errors,
+                  Cli_init.get_ast_from_list_of_files ~current_chapter
+                    ~rules_in_ws ~removed_rules syntax_version files )
+-           with exn ->
++           with ExceptionDefn.Malformed_Decl (m, p) -> let () = Pp.error Format.pp_print_string (m, p) in exit 3 (* UB-158 *) | exn ->
+              let errors, () =
+                Exception.warn parameters errors ~message:"Ill-formed model"
+                  __POS__ exn ()

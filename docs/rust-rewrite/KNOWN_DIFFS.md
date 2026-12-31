@@ -1,5 +1,13 @@
 # Known differences: accepting the effect of fixed upstream bugs in the oracle gates
 
+Status (batch ub20, 2026-12-30): the registry holds 136 entries, all
+`"fixed"`; 108 carry their own OCaml patch (the `PATCHES` of the current
+combined patched oracle `runs/20/patched-20/bin`), 25 name the patch that
+covers them, 3 are explained by rules alone; 66 are `"patched_kasa":
+true`, 52 of them with a patch of their own (the oracle's `KASA_PATCHES`).
+Batch ub20 added UB-158, UB-159, UB-160, UB-162, UB-163, UB-164, UB-167,
+UB-168 and UB-169 (section "Patched fixes of batch ub20"). Before:
+
 Status (end of the rewrite, 2026-12-25; updated (ub155, 2117e3d42)): the registry holds 123 entries,
 all `"fixed"`: one per fixed upstream bug that changes some output (the
 fixed bugs without an observable effect and the Rust-only ones have no
@@ -1303,6 +1311,43 @@ others print the patched analysis), `kasa_agent_diff.py` 6 of 790 streams
 of seed 0 and 13 of 1567 of seed 3 (influence maps after a `PATCH`). Rust =
 patched OCaml everywhere (PBS 377506, 377507, 377516, 377517).
 Justification: UPSTREAM_BUGS.md, UB-165 and UB-166.
+
+### Patched fixes of batch ub20 (UB-158, UB-159, UB-160, UB-162, UB-163, UB-164, UB-167, UB-168, UB-169)
+
+**Status: Fixed in Rust (ub20, 2026-12-30; the user's decision: fix the
+bugs that upstream 9eab3046a brought in Rust only, nothing reported
+upstream).** One line-neutral OCaml patch per bug, so that the gates stay
+strict: `UB-158.patch` (export.ml `compute_compilation`: a
+`Malformed_Decl` of the syntax-4 checks is printed as a syntax error, exit
+3), `UB-159.patch` (kappaParser.mly: no `adding init`), `UB-160.patch`
+(kparser4.mly `get_pos_sentence`: `%var`, `%obs`, `%init` located at their
+expression), `UB-162.patch` (views_domain.ml `build_bdu_test_pattern`:
+every agent without `modified_agents`), `UB-163.patch` (analyzer.ml: a
+permanently disabled rule is skipped), `UB-164.patch` (parallel_bonds.ml,
+on top of `UB-154.patch`: the disjunction over the closure entries),
+`UB-167.patch` (kasa_client.ml: a rule id as `{"rule_id": n}` or an
+integer), `UB-168.patch` (kappaswitchman_agents_client.ml: after a patch,
+the KaSim agent is loaded after `project_overwrite_ast` with the whole
+patched AST), `UB-169.patch` (export.ml, on top of the other export.ml
+patches: `compute_reachability_result` before `get_reachability_analysis`).
+Entries: `"oracle_patch"`, strict against `$KNOWN_DIFFS_PATCHED_BIN`;
+`"patched_kasa": true` for every one but UB-167 and UB-168 (the switchman
+alone); UB-159 and UB-160 also have a KaDE hook (`UB-159.py`,
+`UB-160.py`, `patched_kade.py`), which explained no KaDE case of the gate.
+Patched oracle `runs/20/patched-20/bin` (`runs/20/scripts/patched.sh`,
+PBS 382054): patched-17g + the nine patches. UB-170 has no entry: the Rust
+tools exit with an error where OCaml corrupts its heap (DV-5), and the
+gates do not compare those cases.
+
+Reach (patched-17g against patched-20, both OCaml, known diffs off;
+`runs/20/scripts/reach.sh`, `reach2.sh`, PBS 382180, 382189): integration
+6 tests (`scc/scc4`, `scc/scc5`, `kasa_preprocessing/complex`,
+`incremental/{egfr_paper_example,egfr_paper_example2,test9}`), kasa cli 5
+of 140 cases, kasa incremental 603 of 2839 cases, kasa agent 183 of 1549
+streams, switchman 318 of 1533 sessions (for example
+`NON_WEAKLY_REVERSIBLE_TRANSITIONS` now answers instead of the warning of
+UB-169). Rust = patched-20 everywhere (sync gate `runs/20/gates/out1`,
+`check.py`: 0 unexpected).
 
 ## Option alias substitution (UB-141)
 

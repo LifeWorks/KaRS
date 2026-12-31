@@ -150,6 +150,16 @@ pub(crate) fn get_gen<T: Clone>(
     Ok((State { parameters, ..state }, output))
 }
 
+/// `Pp.error Format.pp_print_string (msg, loc)` on stderr
+fn pp_error(m: &[u8], loc: &kappa_ds::loc::Loc) {
+    ocaml_compat::stdio::with_err(|f| {
+        f.print_string(loc.to_ocaml_string());
+        f.print_space();
+        f.print_string(m);
+        f.print_newline();
+    });
+}
+
 /// `Cli_init.get_ast_from_list_of_files syntax_version files`; `Err`: the
 /// failure and, for an OCaml exception (not `exit`, not a lexer that does
 /// not terminate), the exception that `compute_compilation` catches
@@ -175,10 +185,8 @@ fn get_ast_from_list_of_files(
     };
     driver::get_ast_from_list_of_files(syntax, files, current_chapter, rules_in_ws, removed_rules, read, &mut |l| log(l)).map_err(|o| {
         let exn = match &o {
-            // `Malformed_Decl (msg, loc)`: `msg ^ Loc.to_string loc` in the log
-            ParseOutcome::MalformedDecl(m, l) => {
-                Some(Exn::MalformedDecl(format!("{}{}", String::from_utf8_lossy(m), l.to_ocaml_string())))
-            }
+            // `Malformed_Decl`: located message and exit 3, not logged (UB-158)
+            ParseOutcome::MalformedDecl(..) => None,
             ParseOutcome::InternalError(..) => Some(Exn::Other("ExceptionDefn.Internal_Error(_)".into())),
             ParseOutcome::Escaped(s) => Some(match s.split_once('\u{0}') {
                 Some(("Sys_error", m)) => Exn::SysError(m.to_string()),
@@ -188,21 +196,20 @@ fn get_ast_from_list_of_files(
             ParseOutcome::Errors(_) | ParseOutcome::Diverges | ParseOutcome::Ok(_) => None,
         };
         let fatal = match o {
+        // Klexer4.compile / KappaLexer.compile: the first error, exit 3; the
+        // sanity checks of the syntax-4 grammar (`Malformed_Decl`) are
+        // reported in the same way (UB-158: they used to escape KaSa)
         ParseOutcome::Errors(l) => {
-            // Klexer4.compile / KappaLexer.compile: the first error, exit 3
             if let Some((m, loc)) = l.first() {
-                ocaml_compat::stdio::with_err(|f| {
-                    f.print_string(loc.to_ocaml_string());
-                    f.print_space();
-                    f.print_string(m);
-                    f.print_newline();
-                });
+                pp_error(m, loc);
             }
             Fatal::Exit(3)
         }
+        ParseOutcome::MalformedDecl(m, loc) => {
+            pp_error(&m, &loc);
+            Fatal::Exit(3)
+        }
         ParseOutcome::InternalError(..) => Fatal::Text("ExceptionDefn.Internal_Error(_)".into()),
-        // the sanity checks of the syntax-4 grammar: uncaught in KaSa (UB-158)
-        ParseOutcome::MalformedDecl(..) => Fatal::Text("Kappa_data_structures.ExceptionDefn.Malformed_Decl(_)".into()),
         ParseOutcome::Escaped(s) => match s.split_once('\u{0}') {
             Some(("Sys_error", m)) => Fatal::Exn(Exn::SysError(m.to_string())),
             _ if s.starts_with("Sys_error") => Fatal::Text(s),

@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+The last upstream bugs that KaRS still reproduced are fixed (in KaRS only;
+the OCaml tools keep them). Details:
+[compatibility.md](compatibility.md#fixed-upstream-bugs-by-effect).
+
+- KaSa reports a model that fails the syntax-4 parser checks with a
+  message and its location (exit code 3) instead of an uncaught exception
+  (UB-158).
+- Syntax 3 no longer prints `adding init` for each `%init` of a
+  `%working_set` block (UB-159).
+- The syntax-4 checks of `%var`, `%obs` and `%init` expressions point at
+  the expression, not at the whole file (UB-160).
+- KaSa reachability: the precondition of a path without steps tests the
+  pattern again (UB-162); a rule permanently disabled in the working set
+  no longer stops the analysis before its fixpoint (UB-163); the pairs of
+  bonds keep the precision of their closure, so no spurious potential
+  polymer (UB-164).
+- KappaSwitchman: `CONDITIONALLY_DEAD_AGENTS` no longer kills it (UB-167);
+  after an incremental parse the simulator runs the whole patched project,
+  not the current chapter alone (UB-168).
+- `NON_WEAKLY_REVERSIBLE_TRANSITIONS` answers after other reachability
+  results (UB-169).
+
 ## v0.1.0
 
 The first release of KaRS, the Kappa tools rewritten in Rust. It follows

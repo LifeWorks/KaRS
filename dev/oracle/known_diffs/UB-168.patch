@@ -1,0 +1,28 @@
+--- a/core/agents/kappaswitchman_agents_client.ml
++++ b/core/agents/kappaswitchman_agents_client.ml
+@@ -138,8 +138,8 @@
+       self#secret_project_parse force
+       >>= Api_common.result_bind_with_lwt ~ok:(fun (out, patch_file) ->
+               (* load the sim so that kasa can run on it *)
+-              let load =
+-                self#secret_simulation_load patternSharing out overwrites
++              let load ast =
++                self#secret_simulation_load patternSharing ast overwrites (* UB-168: after a patch, the whole patched project *)
+               in
+               match patch_file with
+               | Some filename ->
+@@ -147,11 +147,11 @@
+                 let kasa =
+                   self#patch_static_analyser filename out
+                   >>= Api_common.result_bind_with_lwt ~ok:(fun ast ->
+-                          self#project_overwrite_ast ast)
++                          self#project_overwrite_ast ast >>= Api_common.result_bind_with_lwt ~ok:(fun () -> load ast))
+                 in
+-                process_kasa_locator kasa load
++                process_kasa_locator kasa (Lwt.return (Result_util.ok ()))
+               | None ->
+-                let init_kasa = self#init_static_analyser out in
++                let load = load out in let init_kasa = self#init_static_analyser out in
+                 process_kasa_locator init_kasa load)
+ 
+     method get_influence_map_node_at ~filename pos : _ Api.lwt_result =

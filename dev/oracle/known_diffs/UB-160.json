@@ -1,0 +1,40 @@
+{
+  "ub": "UB-160",
+  "status": "fixed",
+  "commit": "",
+  "summary": "Upstream 9eab3046a's syntax-4 parser checks (kparser4.mly get_pos_sentence) locate the sentences %var, %obs and %init at the whole model (Loc of the model action), so a check failing in their expression prints 'File \"m.ka\", lines 1-N, characters 0-0:'. Fixed: these sentences are located at their expression (UB-160.patch, kparser4.mly, line-neutral); Rust kappa-grammar v4_checks.rs get_pos_sentence. Compared strictly against the patched oracle; KaDE gates rerun the case with the patched KaDE (hook UB-160.py).",
+  "oracle_patch": "UB-160.patch",
+  "patched_kasa": true,
+  "patched_oracle": {
+    "tools": [
+      "KaSim",
+      "KaSa",
+      "KaDE",
+      "KaSimAgent",
+      "KaSaAgent",
+      "KaMoHa",
+      "KappaSwitchman",
+      "kappa_oracle",
+      "oracle_trace"
+    ],
+    "mode": "strict",
+    "env": "KNOWN_DIFFS_PATCHED_BIN"
+  },
+  "rules": [
+    {
+      "gates": [
+        "kade_compare",
+        "kafuzz-kade"
+      ],
+      "artifacts": [
+        "file *",
+        "stdout",
+        "stderr",
+        "exit"
+      ],
+      "expect": {
+        "hook": "UB-160.py"
+      }
+    }
+  ]
+}

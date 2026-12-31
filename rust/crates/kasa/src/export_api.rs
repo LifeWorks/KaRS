@@ -641,7 +641,7 @@ pub fn get_conditionally_dead_agents(state: State) -> Result<(State, kappa_kasa:
 }
 
 /// `get_separating_transitions`: the reachability analysis is run again
-/// with the separating transitions on
+/// with the separating transitions on (UB-169)
 pub fn get_separating_transitions(state: State) -> Result<(State, kappa_kasa::public_data::SeparatingTransitions), Fatal> {
     get_gen(
         Gen {
@@ -650,12 +650,15 @@ pub fn get_separating_transitions(state: State) -> Result<(State, kappa_kasa::pu
             ..Gen::default()
         },
         |s| s.separating_transitions.clone(),
-        |_show, state| {
+        |show, state| {
             let parameters = state.parameters.clone();
             let parameters2 = rp::set_compute_separating_transitions(&parameters, true);
             let state2 = State { parameters: parameters2, ..state };
-            // upstream 9eab3046a: no recomputation of the analysis, and a
-            // warning instead of `assert false` (17d, uncommitted)
+            // the analysis is computed again with the parameter (UB-169:
+            // upstream 9eab3046a dropped this, so that an analysis memoized
+            // without the separating transitions answered an error); a
+            // warning instead of `assert false` (upstream, 17d)
+            let (state2, _) = export::compute_reachability_result(show, state2)?;
             let (state2, _) = export::get_reachability_analysis(state2)?;
             let state = State { parameters, ..state2 };
             match state.separating_transitions.clone() {

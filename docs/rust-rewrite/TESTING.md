@@ -172,6 +172,32 @@ file.
 
 ### Last green run
 
+Batch ub20 (2026-12-30; the nine fixes of UB-158..UB-169, KNOWN_DIFFS.md
+"Patched fixes of batch ub20"): the sync gate on the main checkout against
+`runs/20/patched-20/bin` (scripts `runs/20/scripts/gates.sh`,
+`gates2.sh`, outputs `runs/20/gates/out1`): build 382151 (clippy 0
+warnings), testsA 382166 (132 binaries, 0 non-zero, 341 passed,
+`fuzz_regressions` 20/20), testsB 382167 (`oracle_influence` 2 passed,
+3098 s), rest1 382072 (integration 159/0 and 277/0, kasa cli 140/0, kasa
+incremental 2851 cases 0 FAIL + 12 SKIP, kade compare SAME 67 / 123 +
+KNOWN 8 / 1764 + KNOWN 693, DIFF 0, upstream `.ref` check 0), rest2 382073
+(kasa agent SAME 1549, lockstep 57 OK, kamoha 3901 + 3 UB-151, agents cli
+81/82 + 1 known), rest3 382074 (direct 446/446, switchman 39/39,
+python/tests 14 passed, malformed 540/540, astfuzz 2000/2000 x 2,
+switchman compare 1532 + 1 SAME(timeout)); `check.py` **0 unexpected, 0
+expected**. Workspace, GUI and wheels 382075 (fresh target): clippy and
+wasm32 clippy clean, `KAPPA_ORACLE=none cargo test --workspace` 343
+passed, GUI 87 passed, pykars wheels tested (also next to kappy 4.1.2).
+The first testsA (382070) failed 18 Layer-2 tests: test binaries and
+`oracle-client` built before the folder rename (Phase 18) still named the
+old path of the oracle; every file that reads `CARGO_MANIFEST_DIR` was
+touched and the parts rerun. `REF-OCAML-FAILS` (informational): 60 and 85
+files (17g: 58 and 77), the new ones from UB-158 (the `error.log` of
+`compiler/site_mismatch` and `kasa_preprocessing/complex`: upstream's own
+`.ref` files record KaSa's uncaught `Malformed_Decl`) and UB-164 (the
+pairs of bonds of `scc/scc4`, `scc/scc5`, `incremental/egfr_paper_example`,
+`egfr_paper_example2`, `test9`: the base version's line is back).
+
 Phase 17g (17g, ef4540b87): the sync gate (`dev/oracle/sync_expected/gates.sh`
 parts build, testsA, testsB, rest1, rest2, rest3) on the merged tree
 (upstream `9eab3046a`) against `runs/17/g/patched-17g/bin`; `check.py`

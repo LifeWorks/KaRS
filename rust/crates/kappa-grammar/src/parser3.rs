@@ -109,18 +109,15 @@ pub fn apply(items: Vec<Item>, compil: ParsingCompil) -> ParsingCompil {
     r
 }
 
-/// `KappaParser.start_rule KappaLexer.token lexbuf compil`. `adding_init`
-/// counts the `print_endline "adding init"` of the working-set `%init`s
-/// (the caller prints them: they come out while the file is parsed).
+/// `KappaParser.start_rule KappaLexer.token lexbuf compil`, without the
+/// `print_endline "adding init"` of the working-set `%init`s (UB-159).
 pub(crate) fn start_rule(
     lb: &mut LexBuf,
     env: &mut Env<V>,
     compil: ParsingCompil,
-    adding_init: &mut usize,
 ) -> Result<ParsingCompil, ParseOutcome> {
     let mut p = Parser3::default();
     let r = yyparse_env(&mut p, START_RULE, lb, None, env);
-    *adding_init += p.adding_init;
     match r {
         Ok(v @ (V::Items(_) | V::RevItems(_))) => match v.items() {
             Ok(items) => Ok(apply(items, compil)),
@@ -135,12 +132,9 @@ pub(crate) fn start_rule(
     }
 }
 
-/// The syntax-3 grammar; `adding_init` counts the debugging prints of the
-/// working-set `%init`s (`print_endline "adding init"` in the grammar).
+/// The syntax-3 grammar.
 #[derive(Default)]
-pub struct Parser3 {
-    pub(crate) adding_init: usize,
-}
+pub struct Parser3 {}
 
 fn rule_keys() -> &'static [String] {
     static K: OnceLock<Vec<String>> = OnceLock::new();
@@ -231,12 +225,11 @@ impl Parser3 {
                 V::RevItems(rcons(Item::Rule((None, None, g, r)), env.take(2).items_rev()?))
             }
             "start_rule: WORKING_SET OP_BRA working_set CL_BRA newline" => {
-                // `$3 ([],[])` runs when the line is reduced: one print per
-                // `%init`, and the labels' `rhs_pos 1`, evaluated inside the
+                // `$3 ([],[])` runs when the line is reduced (UB-159: without
+                // a print per `%init`); the labels' `rhs_pos 1`, evaluated inside the
                 // closures of `working_set`, is the position of this rule's
                 // `WORKING_SET` token
                 let mut ws_rev = env.take(3).items_rev()?;
-                self.adding_init += ws_rev.iter().filter(|i| matches!(i, Item::Init(_))).count();
                 let p1 = rhs_pos(env, 1);
                 for item in ws_rev.iter_mut() {
                     if let Item::Rule((_, Some((_, l)), _, _)) = item {

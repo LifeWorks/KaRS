@@ -541,7 +541,9 @@ fn get_pos_sentence<'a>(e: &'a Loc, a: &'a ParsingInstruction) -> &'a Loc {
         I::Rule(_, _, (_, pos), _) | I::GuardParam((_, pos), _) | I::TokenSig((_, pos)) | I::Plot((_, pos)) => pos,
         I::Pert((_, pos)) => pos,
         I::Sig(ParametricAgent::Absent(pos)) | I::Sig(ParametricAgent::Present((_, pos), _, _)) => pos,
-        I::Config(_) | I::VolSig(..) | I::Init(..) | I::Obs(_) | I::Declare(_) | I::Conflict(..) | I::SequentialBond(..) => e,
+        // UB-160: located at their expression, not at the whole model
+        I::Init((_, (_, pos), _), _) | I::Obs((_, (_, pos))) | I::Declare((_, (_, pos))) => pos,
+        I::Config(_) | I::VolSig(..) | I::Conflict(..) | I::SequentialBond(..) => e,
     }
 }
 

@@ -1,0 +1,11 @@
+--- a/core/KaSa_rep/reachability_analysis/analyzer.ml
++++ b/core/KaSa_rep/reachability_analysis/analyzer.ml
+@@ -321,7 +321,7 @@
+                 parameters error rule_id compil
+             in
+             if b then
+-              error, static, dynamic
++              aux error dynamic (* UB-163: skip it *)
+             else (
+               let error, dynamic, is_enabled =
+                 Domain.is_enabled static dynamic error rule_id

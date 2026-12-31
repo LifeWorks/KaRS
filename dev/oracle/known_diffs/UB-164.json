@@ -1,0 +1,19 @@
+{
+  "ub": "UB-164",
+  "status": "fixed",
+  "commit": "",
+  "summary": "Upstream 9eab3046a turned the values of the parallel-bonds domain into mvbdus over the guards; apply_gen's closure fold (aux/aux2, 'TO DO USE THE GUARDS') conjoins the parallel part of the value of every matching closure entry, starting from mvbdu_true (and an entry without a value resets it to mvbdu_true), where the base version took the pair as parallel as soon as one entry proved it. Fixed (UB-164.patch on top of UB-154.patch, parallel_bonds.ml, line-neutral): the fold conjoins the guards under which each entry can be non-parallel (an entry without a value: mvbdu_false), and the update is 'parallel, or anything under those guards', the disjunction of the base version. Rust kappa-reachability parallel_bonds.rs (can_only_be_parallel_bond, apply_gen). Part of the patched KaSa (patched_kasa), strict.",
+  "oracle_patch": "UB-164.patch",
+  "patched_kasa": true,
+  "patched_oracle": {
+    "tools": [
+      "KaSa",
+      "KaSaAgent",
+      "KaSaIncremental",
+      "oracle_kasa_reachability"
+    ],
+    "mode": "strict",
+    "env": "KNOWN_DIFFS_PATCHED_BIN"
+  },
+  "rules": []
+}

@@ -99,7 +99,7 @@ pub fn parse_sources_compil(syntax: Syntax, sources: &[(String, Vec<u8>)]) -> Re
 /// `List.fold_left (Klexer4.compile Format.std_formatter ~all_rules_in_ws:false
 /// ~rules_in_ws:[]) Ast.empty_compil files` (or `KappaLexer.compile`) with
 /// its logging: `log` receives the `Parsing f...` / `done` lines (in order,
-/// without newline) and the `adding init` prints of syntax 3, `read` opens
+/// without newline; UB-159: no `adding init` prints), `read` opens
 /// a file (`Err` is the text of the escaping exception, e.g. `Sys_error`).
 pub fn parse_files_logged(
     syntax: Syntax,
@@ -133,14 +133,10 @@ pub fn get_ast_from_list_of_files(
         let mut lb = LexBuf::new(f, src);
         compil.filenames.insert(0, f.clone());
         log(&format!("Parsing {f}..."));
-        let mut adding_init = 0;
         let r = match syntax {
             Syntax::V4 => model4(&mut lb, &mut env4, all_rules_in_ws, rules_in_ws, compil),
-            Syntax::V3 => compile3(&mut lb, &mut env3, all_rules_in_ws, rules_in_ws, compil, &mut adding_init),
+            Syntax::V3 => compile3(&mut lb, &mut env3, all_rules_in_ws, rules_in_ws, compil),
         };
-        for _ in 0..adding_init {
-            log("adding init");
-        }
         match r {
             Ok(c) => {
                 log("done");
@@ -216,7 +212,7 @@ fn parse_with_checks(
         compil.filenames.insert(0, f.clone());
         let r = match syntax {
             Syntax::V4 => model4_with(&mut lb, &mut env4, false, &[], compil, checks),
-            Syntax::V3 => compile3(&mut lb, &mut env3, false, &[], compil, &mut 0),
+            Syntax::V3 => compile3(&mut lb, &mut env3, false, &[], compil),
         };
         match r {
             Ok(c) => compil = c,
@@ -245,11 +241,10 @@ fn compile3(
     all_rules_in_ws: bool,
     rules_in_ws: &[i64],
     mut compil: ParsingCompil,
-    adding_init: &mut usize,
 ) -> Result<ParsingCompil, ParseOutcome> {
     let rules = std::mem::take(&mut compil.rules);
     let init = std::mem::take(&mut compil.init);
-    let mut out = crate::parser3::start_rule(lb, env, compil, adding_init)?;
+    let mut out = crate::parser3::start_rule(lb, env, compil)?;
     let new_rules = std::mem::replace(&mut out.rules, rules);
     let new_init = std::mem::replace(&mut out.init, init);
     Ok(crate::cst::compute_ws_values(all_rules_in_ws, rules_in_ws, new_rules, new_init, out).0)

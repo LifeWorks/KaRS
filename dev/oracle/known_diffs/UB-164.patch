@@ -1,0 +1,29 @@
+--- a/core/KaSa_rep/reachability_analysis/parallel_bonds.ml
++++ b/core/KaSa_rep/reachability_analysis/parallel_bonds.ml
+@@ -834,7 +834,7 @@
+   let can_only_be_parallel_bond parameters error dynamic mvbdu acc =
+     let bdu_handler = get_mvbdu_handler dynamic in
+     let error, bdu_handler, can_only_be_parallel =
+-      add_first_variable_to_mvbdu parameters bdu_handler error true mvbdu
++      add_first_variable_to_mvbdu parameters bdu_handler error false mvbdu in let error, bdu_handler, can_only_be_parallel = mvbdu_project_abstract_away_first_variable parameters bdu_handler error can_only_be_parallel (* UB-164: the guards where it can be non parallel *)
+     in
+     let error, bdu_handler, mvbdu =
+       Ckappa_sig.Views_bdu.mvbdu_and parameters bdu_handler error
+@@ -1095,7 +1095,7 @@
+                               let error, dynamic, precondition, bool =
+                                 let rec aux error dynamic precondition l acc =
+                                   match l with
+-                                  | [] -> error, dynamic, precondition, acc
++                                  | [] -> let bdu_handler = get_mvbdu_handler dynamic in let error, bdu_handler, p = add_first_variable_to_mvbdu parameters bdu_handler error true mvbdu_true in let error, bdu_handler, acc = Ckappa_sig.Views_bdu.mvbdu_or parameters bdu_handler error p acc in error, set_mvbdu_handler bdu_handler dynamic, precondition, acc (* UB-164: parallel, or anything where no entry proves it *)
+                                   | h :: t ->
+                                     (* TO DO USE THE GUARDS *)
+                                     let ( site_bond_test,
+@@ -1159,7 +1159,7 @@
+                                                   store_value
+                                               with
+                                               | error, None ->
+-                                                error, mvbdu_true, dynamic
++                                                error, mvbdu_false, dynamic (* UB-164: proved parallel everywhere *)
+                                               | error, Some mvbdu ->
+                                                 let ( error,
+                                                       dynamic,
