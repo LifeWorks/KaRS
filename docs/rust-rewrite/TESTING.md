@@ -118,6 +118,18 @@ variant (2 cores, 96 GB, timeout `SLOW_TIMEOUT`, default 40000 s),
 `slow_influence.sh status` reports them (exit 0 when all passed). Each
 set's time is printed on stderr (`set I FILES syntax S: T s`).
 
+Results (runs/19, `submit_slow.sh`, timeout 171000 s against
+`runs/17/g/patched-17g/bin`, PBS 378491–378500; the other slow sets
+passed in 17e, UPSTREAM_SYNC.md): `n_phos_sites_9` passes in all 5 variants (95457–110766 s
+each, the OCaml oracle most of it). `n_phos_sites_10` **was not
+compared**: in all 5 variants (PBS 378496–378500) the OCaml oracle had not
+finished after 171000 s (47.5 h, 60 GB resident), so the Rust side never
+ran (`exit 124`; not a failure of Rust). One variant runs again with no
+practical limit, against the patched oracle of batch ub20
+(`runs/20/patched-20/bin`) and the ub20 test binary (copied to
+`runs/21/bin`): `runs/21/scripts/submit10.sh`, PBS 382573 (capybara, 180
+GB, 300 h, output `runs/21/slow/t/slow-influence/`).
+
 The test suite contains:
 
 - unit and property tests;

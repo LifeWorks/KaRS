@@ -5,7 +5,7 @@ https://github.com/LifeWorks/KaRS, formerly LifeWorks/SimPheno; Python
 client pyKaRS, `pip install pykars`, `import kars`). The phase records
 below keep the names of their time ("the Rust port", kappy).
 
-Status: plan v1 (2026-12-08); current status below (end of the rewrite, 2026-12-25) · Baseline: OCaml commit `7f8fd869c` (KappaTools 4.1.3)
+Status: plan v1 (2026-12-08); **rewrite complete (2026-12-31, section "Rewrite complete" at the end)**; current status below (end of the rewrite, 2026-12-25) · Baseline: OCaml commit `7f8fd869c` (KappaTools 4.1.3)
 
 ## Current status (end of the rewrite, 2026-12-25)
 
@@ -2369,3 +2369,16 @@ final measurement (S4, 17g, docs/kars/performance.md) has Rust below
 OCaml on these models (KaSa `big_1` 371 against 413 MB, `n_phos_sites_9`
 2644 against 3406 MB, `n_phos_sites_10` 12728 against 16828 MB, at about
 half the time).
+
+### Rewrite complete (2026-12-31)
+
+With batch ub20 the last open item of the plan is closed: every tool is
+ported, every upstream bug KaRS reproduced is fixed in Rust (150 of 155;
+3 needed nothing, UB-104 and UB-156 not fixed by decision), the parser
+memory gap is gone, the gates are green against `runs/20/patched-20/bin`
+and the golden set is `b9-v1`. The slow influence comparisons
+(TESTING.md, part B): `n_phos_sites_9` identical in all 5 variants;
+`n_phos_sites_10` not comparable within 47.5 h (the OCaml oracle does not
+finish), one variant rerunning with a 300 h limit (PBS 382573); its
+result will be added there. Future work follows UPSTREAM_SYNC.md (new
+upstream versions) and needs no further phase of this plan.
