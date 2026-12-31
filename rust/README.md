@@ -304,7 +304,7 @@ Status (13, a2cbf9958).
   `cargo clippy --workspace --all-targets -- -D warnings` is clean with
   the new version.
 - Neither workflow needs OCaml or the golden set. The differential gates
-  (TESTING.md) stay on the cluster: the golden set (`b8-v1`, upstream `9eab3046a`, 826 MB; (17g, ef4540b87); before: `b7-v1`) is
+  (TESTING.md) stay on the cluster: the golden set (`b9-v1`, upstream `9eab3046a` with batch ub20, 825 MB; before: `b8-v1` (17g, ef4540b87)) is
   not published.
 
 ## Differences from the OCaml tools

@@ -203,7 +203,7 @@ parts build, testsA, testsB, rest1, rest2, rest3) on the merged tree
 (upstream `9eab3046a`) against `runs/17/g/patched-17g/bin`; `check.py`
 0 unexpected, 0 expected, every class list empty. Jobs and results:
 UPSTREAM_SYNC.md, "Gates (17g)". Golden replay of set `b8-v1`: see
-"Set b8-v1". The run below is the last one of the base version.
+"Set b8-v1" (after batch ub20: set `b9-v1`, "Set b9-v1"). The run below is the last one of the base version.
 
 Batch ub155 ((ub155, 2117e3d42); tree 122f6785c plus the batch's
 changes; scripts and outputs in `/data/fengs/kappa-hpc/runs/11/ub155/`,
@@ -533,7 +533,7 @@ One set of environment variables drives every harness and the Rust tests.
 | Variable | Meaning |
 |---|---|
 | none of the two below | live mode, the default: the harness runs OCaml as before |
-| `KAPPA_GOLDEN=SET` | replay mode: the OCaml outputs come from the golden set `SET` (a directory such as `/data/fengs/kappa-hpc/golden/b8-v1`, the current set, upstream `9eab3046a` (17g, ef4540b87; before: `b7-v1` (ub155, 2117e3d42), `b6-v1`)); the OCaml binary arguments are ignored and may not exist |
+| `KAPPA_GOLDEN=SET` | replay mode: the OCaml outputs come from the golden set `SET` (a directory such as `/data/fengs/kappa-hpc/golden/b9-v1`, the current set, upstream `9eab3046a` with batch ub20 (before: `b8-v1` (17g, ef4540b87), `b7-v1` (ub155, 2117e3d42), `b6-v1`)); the OCaml binary arguments are ignored and may not exist |
 | `KAPPA_GOLDEN_RECORD=STAGE` | record mode: the harness runs live and also writes the OCaml outputs to `STAGE/<flavour>/<harness>/` (uncompressed); `golden.py pack` compresses a stage into a set |
 | `KAPPA_GOLDEN_FLAVOUR` | `patched` (default) or `unpatched`. In record mode it must agree with `KNOWN_DIFFS_PATCHED_BIN` (set for patched, unset for unpatched) |
 | `KAPPA_GOLDEN_CACHE` | where the archives are extracted (default `$TMPDIR/kappa-golden`) |
@@ -541,7 +541,7 @@ One set of environment variables drives every harness and the Rust tests.
 
 The two flavours are the two oracles of section 1. **patched** is what the
 gate compares with: the harness run with
-`KNOWN_DIFFS_PATCHED_BIN=runs/17/g/patched-17g/bin` (set `b8-v1`; `b7-v1`: runs/11/patched-b7, `b6-v1`: patched-b6), so each harness records
+`KNOWN_DIFFS_PATCHED_BIN=runs/20/patched-20/bin` (set `b9-v1`; `b8-v1`: runs/17/g/patched-17g; `b7-v1`: runs/11/patched-b7, `b6-v1`: patched-b6), so each harness records
 exactly the OCaml side it uses in the gate (for KaDE: the unpatched KaDE
 plus the hook reruns of the patched one). **unpatched** is the same
 harness run without the patched oracle: the reach measurements and the
@@ -741,6 +741,35 @@ agent direct 453/453 with `fuzz099` from the record, switchman 39/39,
 malformed 540, astfuzz 2000 × 2, switchman compare 1499),
 `g11a-tests.sh` 375502 (KaStor CLI 5 passed, interactive 124 OK).
 Scripts: `runs/11/ub155/{greplay,g11a-rest1,g11a-rest2,g11a-tests,gcargo}.sh`.
+
+### Set b9-v1 (ub20)
+
+`/data/fengs/kappa-hpc/golden/b9-v1` (manifest
+`dev/oracle/golden/b9-v1.json`) replaces `b8-v1` after batch ub20 (the
+fixes of UB-158..UB-169 change the patched oracle's outputs). Both
+flavours recorded again on the main checkout (patched:
+`runs/20/patched-20/bin`; unpatched: `runs/17/sync/_build`, the same
+upstream `9eab3046a` OCaml as for `b8-v1`), serially in one job
+(`runs/20/scripts/golden.sh`: `rec.sh` A, B, C, D, F and `recL.sh` A, B
+per flavour, `pack.sh`; PBS 382271, 2 h 33 min), the Rust tests of
+`rust/target` (so the Layer-2 requests name `rust/target/tmp`; replay
+with `CARGO_TARGET_DIR` there). 123 archives, `golden.py verify` OK;
+825 MB archived (`/data/fengs/kappa-hpc/archive/golden-b9-v1.tar`,
+`b9-v1.json`, `SHA256SUMS`, PBS 382418). The unpatched Layer-2 recordings
+end non-zero in the same 22 binaries (and the 3 `oracle_influence`
+shards) as for `b8-v1`: the Rust side has the fixes. In one patched
+`oracle_influence` shard, `n_nodes_does_not_depend_on_earlier_models`
+failed because the three shards share its directory; the two other shards
+recorded it, and the unsharded replay passes. Replay with the oracle
+hidden (`runs/20/scripts/hide.sh`, `replay1.sh`, `replay2.sh`; PBS
+382409, 382410), patched: integration 159 / 277, kasa cli 140, kasa
+incremental 2839 + 12 SKIP, kade SAME 67 / 123 + KNOWN 8 / 1764 + KNOWN
+693, `.ref` 0, kasa agent SAME 1549, lockstep 57, kamoha 3901 + 3 KNOWN,
+agents cli 80 + 2 KNOWN (UB-152, timing), direct 446 / 446, switchman
+39 / 39, kappy OK, malformed 540, astfuzz 2000 x 2, switchman compare
+1532 + 1 SAME(timeout), Layer 2 132 binaries 341 passed,
+`oracle_influence` 2 passed, `cargo test --workspace` 343 passed with
+OCaml and Python hidden, interactive 124: the live gate's results.
 
 ### Set b8-v1 (17g, ef4540b87)
 

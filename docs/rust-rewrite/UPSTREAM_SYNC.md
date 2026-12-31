@@ -16,7 +16,7 @@ since the base.
   into modify/delete conflicts.
 - **The reference for porting.** Every Rust module is checked against the
   OCaml tools byte for byte (the oracle, the harnesses, the lockstep traces).
-  The golden set (`b8-v1`, upstream `9eab3046a`) only covers the version
+  The golden set (`b9-v1`, upstream `9eab3046a` with batch ub20) only covers the version
   it was recorded from: a new upstream
   feature needs a new OCaml oracle build to record what the Rust port must
   produce.
@@ -136,7 +136,9 @@ done   # only the changes listed above may remain
 
 The golden set is the only reference left if the OCaml tools cannot be built.
 It lives on the cluster (`/data/fengs/kappa-hpc/golden/`); archives of
-`b8-v1` (upstream `9eab3046a`, the current set (17g, ef4540b87);
+`b9-v1` (upstream `9eab3046a` with batch ub20, the current set;
+`golden-b9-v1.tar`, 825 MB, PBS 382418; TESTING.md, "Set b9-v1"), of
+`b8-v1` (upstream `9eab3046a` (17g, ef4540b87);
 `golden-b8-v1.tar`, 827 MB, PBS 377797) and of `b7-v1` (the base version;
 `golden-b7-v1.tar`, 713 MB) with their manifests and checksums
 (`SHA256SUMS`) are in `/data/fengs/kappa-hpc/archive/`. They are kept on
